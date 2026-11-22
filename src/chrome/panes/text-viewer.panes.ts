@@ -23,6 +23,25 @@ export const textViewerPanes: PanelPane[] = [
       ],
     },
   },
+  {
+    id: "show",
+    kind: "pane",
+    icon: "¶",
+    label: "show",
+    tooltip: "Which nodes the text shows",
+    body: {
+      layout: "stack",
+      cells: [
+        {
+          type: "toggle",
+          param: "textOnly",
+          label: "text only",
+          tooltip:
+            "Read the document's text: only nodes that carry text, such as a book's paragraphs, without their titles and fields; a node without text scrolls to the first paragraph linked to it",
+        },
+      ],
+    },
+  },
 ];
 
 registerPanes("text-viewer", textViewerPanes);

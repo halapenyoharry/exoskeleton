@@ -314,3 +314,19 @@ test("VITE_WEB_DEFAULT_PRESET still overrides the first-visit web preset when se
     else process.env.VITE_WEB_DEFAULT_PRESET = prev;
   }
 });
+
+test("inspect-text puts the text viewer, text only, to the right of 3D Inspect on desktop and below it on a phone", () => {
+  const desktop = resolvePresetPlacements("inspect-text", "desktop");
+  assert.deepStrictEqual(
+    desktop?.map((p) => [p.id, p.reference ?? null, p.direction]),
+    [
+      ["json-graph3d-inspect", null, "right"],
+      ["text-viewer", "json-graph3d-inspect", "right"],
+    ],
+  );
+  assert.deepStrictEqual(desktop?.[1].params, { textOnly: true });
+  const phone = resolvePresetPlacements("inspect-text", "phone");
+  assert.strictEqual(phone?.[1].direction, "below");
+  assert.deepStrictEqual(phone?.[1].params, { textOnly: true });
+  assert.strictEqual(webDefaultPresetId("inspect-text"), "inspect-text");
+});

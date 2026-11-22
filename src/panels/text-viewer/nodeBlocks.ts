@@ -42,6 +42,29 @@ export function buildNodeBlocks(doc: unknown): NodeBlock[] {
   });
 }
 
+/** With `textOnly`, keep only the blocks that carry text (a book's paragraphs),
+ *  so the panel reads as the document's full text; otherwise every block. */
+export function visibleBlocks(blocks: NodeBlock[], textOnly: boolean): NodeBlock[] {
+  return textOnly ? blocks.filter((b) => b.content !== null && b.content.trim() !== "") : blocks;
+}
+
+/** The block to scroll to for `nodeId`: its own block when it is shown, else
+ *  the first shown block (in reading order) linked to it, such as the first
+ *  paragraph that mentions an entity. Null when neither exists. */
+export function blockIdForNode(
+  nodeId: string,
+  shown: NodeBlock[],
+  links: { source: string; target: string }[],
+): string | null {
+  if (shown.some((b) => b.id === nodeId)) return nodeId;
+  const neighbours = new Set<string>();
+  for (const l of links) {
+    if (l.source === nodeId) neighbours.add(l.target);
+    else if (l.target === nodeId) neighbours.add(l.source);
+  }
+  return shown.find((b) => neighbours.has(b.id))?.id ?? null;
+}
+
 export type NodeBroadcastChannel = "selection" | "focus";
 
 /**

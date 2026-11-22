@@ -2,11 +2,14 @@ import { useEffect, useState, useMemo, useRef } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { useJsonDoc } from "../../data/useJsonDoc";
 import {
+  blockIdForNode,
   buildNodeBlocks,
   shouldFollowNodeBroadcast,
   shouldScrollOnBroadcast,
+  visibleBlocks,
   type NodeBroadcastChannel,
 } from "./nodeBlocks";
+import { detectGraph } from "../../data/json-utils/graphDetect.ts";
 import ReactMarkdown from "react-markdown";
 import {
   broadcastNodeSelection,
@@ -23,11 +26,16 @@ import "./TextViewerPanel.css";
 export interface TextViewerParams {
   documentId: string;
   scrollOnHover: boolean;
+  /** Show only nodes that carry text (a book's paragraphs), without their titles
+   *  and fields, so the panel reads as the full text; a node without text
+   *  scrolls to the first one linked to it. */
+  textOnly: boolean;
 }
 
 export const textViewerDefaults: TextViewerParams = {
   documentId: "default",
   scrollOnHover: true,
+  textOnly: false,
 };
 
 export default function TextViewerPanel(props: IDockviewPanelProps<TextViewerParams>) {
@@ -62,15 +70,30 @@ export default function TextViewerPanel(props: IDockviewPanelProps<TextViewerPar
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const nodeRefs = useRef<Map<string, HTMLDivElement>>(new Map());
 
+  // Prepare all nodes text blocks in sequence
+  const nodeBlocks = useMemo(
+    () => visibleBlocks(buildNodeBlocks(jsonDoc), params.textOnly),
+    [jsonDoc, params.textOnly],
+  );
+  const links = useMemo(
+    () => (jsonDoc && typeof jsonDoc === "object" ? (detectGraph(jsonDoc)?.links ?? []) : []),
+    [jsonDoc],
+  );
+  // The latest blocks and links, read by the broadcast listener below.
+  const shownRef = useRef({ nodeBlocks, links });
+  shownRef.current = { nodeBlocks, links };
+
   // Listen to cross-panel sync events
   useEffect(() => {
     const handleNodeEvent = (channel: NodeBroadcastChannel, nodeId: string | null) => {
       if (!areGraphsConnected() || getActiveDocumentId() !== documentId) return;
       if (!shouldFollowNodeBroadcast(channel, params.scrollOnHover)) return;
-      setSelectedNodeId(nodeId);
+      const { nodeBlocks: shown, links: docLinks } = shownRef.current;
+      const blockId = nodeId ? blockIdForNode(nodeId, shown, docLinks) : null;
+      setSelectedNodeId(blockId ?? nodeId);
 
-      if (shouldScrollOnBroadcast(channel, nodeId, params.scrollOnHover) && nodeId) {
-        const el = nodeRefs.current.get(nodeId);
+      if (shouldScrollOnBroadcast(channel, nodeId, params.scrollOnHover) && blockId) {
+        const el = nodeRefs.current.get(blockId);
         if (el) {
           el.scrollIntoView({ behavior: "smooth", block: "center" });
         }
@@ -98,9 +121,6 @@ export default function TextViewerPanel(props: IDockviewPanelProps<TextViewerPar
     broadcastNodeSelection(documentId, nodeId, props.api.id, label);
     broadcastNodeFocus(documentId, nodeId, props.api.id);
   };
-
-  // Prepare all nodes text blocks in sequence
-  const nodeBlocks = useMemo(() => buildNodeBlocks(jsonDoc), [jsonDoc]);
 
   return (
     <div className="text-viewer-container">
@@ -134,15 +154,18 @@ export default function TextViewerPanel(props: IDockviewPanelProps<TextViewerPar
                   style={blockStyle}
                   onClick={() => handleNodeClick(block.id, String(block.title))}
                 >
-                  <h3 className="text-viewer-block-title" style={titleStyle}>
-                    {String(block.title)}
-                  </h3>
+                  {!params.textOnly && (
+                    <h3 className="text-viewer-block-title" style={titleStyle}>
+                      {String(block.title)}
+                    </h3>
+                  )}
                   {block.content && (
                     <div className="text-viewer-block-content">
                       <ReactMarkdown>{block.content}</ReactMarkdown>
                     </div>
                   )}
-                  <div className="text-viewer-block-attrs">
+                  {/* Text only reads as the document: its words, without node fields. */}
+                  <div className="text-viewer-block-attrs" hidden={params.textOnly}>
                     <span className="text-viewer-pill">id: {block.id}</span>
                     {Object.entries(block.allAttrs).map(([k, v]) => {
                       if (

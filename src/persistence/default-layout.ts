@@ -23,6 +23,7 @@ import {
   shouldSeedPresetDocument,
 } from "./presets.ts";
 import { CURRENT_VERSION } from "./storage.ts";
+import { openSeedDocument, seedDocumentUrl } from "../data/seed-document.ts";
 import { leaves, pruneRoot, type GridNode, type LeafData } from "./deck.ts";
 import {
   DOCUMENT_PANEL_ID,
@@ -592,7 +593,7 @@ export function buildPreset(
       const horizontal = direction === "left" || (direction === "right" && Boolean(p.reference));
       const initialSize =
         p.size !== undefined ? (horizontal ? { width: p.size } : { height: p.size }) : undefined;
-      const panel = addRegistryPanel(api, entry, undefined, position, initialSize);
+      const panel = addRegistryPanel(api, entry, p.params, position, initialSize);
       if (panel && p.size !== undefined) {
         sized.push({ panel, size: p.size, horizontal });
       }
@@ -669,11 +670,15 @@ function hasContent(v: unknown): boolean {
   return true;
 }
 
-/** JSON Lab and Everything open drawing something: if the active document is
- *  empty, load chapter one of The Epic of Elinor Jones ("Berry Thief"). Never
- *  overwrites an existing document. */
+/** A build with VITE_SEED_DOCUMENT_URL opens its own document on any preset;
+ *  otherwise JSON Lab and Everything open drawing something. Either way it
+ *  happens only when the active document is empty: the build's document, or
+ *  chapter one of The Epic of Elinor Jones ("Berry Thief"). Never overwrites
+ *  an existing document. */
 function seedPresetDocument(presetId: string) {
-  if (!shouldSeedPresetDocument(presetId) || typeof window === "undefined") return;
+  if (typeof window === "undefined") return;
+  const seedUrl = seedDocumentUrl();
+  if (!seedUrl && !shouldSeedPresetDocument(presetId)) return;
   void (async () => {
     try {
       const [{ getJson }, { getActiveDocumentId }, { openLibraryDocument }] = await Promise.all([
@@ -682,6 +687,10 @@ function seedPresetDocument(presetId: string) {
         import("../data/library.ts"),
       ]);
       if (hasContent(getJson(getActiveDocumentId()))) return;
+      if (seedUrl) {
+        await openSeedDocument(seedUrl);
+        return;
+      }
       await openLibraryDocument("berry-thief");
     } catch (e) {
       console.warn("[exoskeleton] could not seed the preset document:", e);

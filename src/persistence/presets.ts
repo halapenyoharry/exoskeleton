@@ -5,6 +5,8 @@ export interface Placement {
   direction?: PlacementDirection;
   reference?: string;
   size?: number;
+  /** Panel params this preset sets on top of the panel's own defaults. */
+  params?: Record<string, unknown>;
 }
 
 export type PresetPlatform = "phone" | "desktop";
@@ -93,6 +95,33 @@ export const presets: LayoutPreset[] = [
       ],
     },
     documentOpen: true,
+  },
+  {
+    id: "inspect-text",
+    name: "3D Inspect with full text",
+    description:
+      "The 3D Inspect graph with the document's full text on its right. Click a node to find it in the text.",
+    panelIds: ["json-graph3d-inspect", "text-viewer"],
+    layouts: {
+      desktop: [
+        { id: "json-graph3d-inspect", direction: "right" },
+        {
+          id: "text-viewer",
+          reference: "json-graph3d-inspect",
+          direction: "right",
+          params: { textOnly: true },
+        },
+      ],
+      phone: [
+        { id: "json-graph3d-inspect", direction: "right" },
+        {
+          id: "text-viewer",
+          reference: "json-graph3d-inspect",
+          direction: "below",
+          params: { textOnly: true },
+        },
+      ],
+    },
   },
   {
     id: "av-lab",

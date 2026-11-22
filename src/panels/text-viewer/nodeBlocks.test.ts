@@ -60,3 +60,47 @@ test("text-viewer controls pane registers scroll on hover toggle", () => {
   assert.strictEqual(cell?.param, "scrollOnHover");
   assert.strictEqual(cell?.label, "scroll on hover");
 });
+
+test("visibleBlocks with textOnly keeps only blocks that carry text, in order", async () => {
+  const { visibleBlocks } = await import("./nodeBlocks.ts");
+  const blocks = buildNodeBlocks({
+    nodes: [
+      { id: "e1", label: "Entity" },
+      { id: "p1", label: "p1", attrs: { text: "First paragraph." } },
+      { id: "p2", label: "p2", attrs: { text: "   " } },
+      { id: "p3", label: "p3", attrs: { text: "Third paragraph." } },
+    ],
+    links: [{ source: "p1", target: "e1" }],
+  });
+  assert.deepStrictEqual(
+    visibleBlocks(blocks, true).map((b) => b.id),
+    ["p1", "p3"],
+  );
+  assert.strictEqual(visibleBlocks(blocks, false).length, 4);
+});
+
+test("blockIdForNode finds the node's own block, else the first shown block linked to it", async () => {
+  const { blockIdForNode, visibleBlocks } = await import("./nodeBlocks.ts");
+  const doc = {
+    nodes: [
+      { id: "e1", label: "Entity" },
+      { id: "e2", label: "Unmentioned" },
+      { id: "p1", label: "p1", attrs: { text: "One." } },
+      { id: "p2", label: "p2", attrs: { text: "Two mentions the entity." } },
+      { id: "p3", label: "p3", attrs: { text: "Three also does." } },
+    ],
+    links: [
+      { source: "p3", target: "e1" },
+      { source: "p2", target: "e1" },
+    ],
+  };
+  const shown = visibleBlocks(buildNodeBlocks(doc), true);
+  assert.strictEqual(blockIdForNode("p1", shown, doc.links), "p1");
+  assert.strictEqual(blockIdForNode("e1", shown, doc.links), "p2");
+  assert.strictEqual(blockIdForNode("e2", shown, doc.links), null);
+});
+
+test("text-viewer panes carry the text only toggle", () => {
+  const cells = textViewerPanes.flatMap((p) => (p.body && "cells" in p.body ? p.body.cells : []));
+  assert.ok(cells.some((c) => "param" in c && c.param === "textOnly"));
+});

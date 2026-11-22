@@ -1,12 +1,16 @@
 // Exoskeleton service worker. Same-origin only; no external fetches.
+// Addresses are relative to this file, so the app works at a site's root
+// (exo-skeleton.org) and under a path (haroldyoung.net/exoskeleton/) alike.
 const VERSION = 'exo-v1';
 const SHELL = `${VERSION}-shell`;
 const ASSETS = `${VERSION}-assets`;
+const HOME = new URL('./', self.location).href;
+const ASSETS_PATH = new URL('assets/', self.location).pathname;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(SHELL)
-      .then((c) => c.addAll(['/', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png']))
+      .then((c) => c.addAll([HOME, 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png']))
       .then(() => self.skipWaiting())
   );
 });
@@ -31,15 +35,15 @@ self.addEventListener('fetch', (event) => {
       fetch(req)
         .then((res) => {
           const copy = res.clone();
-          caches.open(SHELL).then((c) => c.put('/', copy));
+          caches.open(SHELL).then((c) => c.put(HOME, copy));
           return res;
         })
-        .catch(() => caches.match('/'))
+        .catch(() => caches.match(HOME))
     );
     return;
   }
 
-  if (url.pathname.startsWith('/assets/')) {
+  if (url.pathname.startsWith(ASSETS_PATH)) {
     // Stale-while-revalidate (hashed filenames).
     event.respondWith(
       caches.open(ASSETS).then(async (cache) => {
