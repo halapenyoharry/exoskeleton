@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { EditorView } from "@codemirror/view";
 import type { IDockviewPanelProps } from "dockview-react";
+import { useEffect, useRef, useState } from "react";
+import { onPanelMenu } from "../panel-menu";
 import {
   errorText,
   fileNameFor,
@@ -8,44 +10,187 @@ import {
   readTextFileAt,
   saveTextFile,
 } from "../utils/file-io";
-import { onPanelMenu } from "../panel-menu";
+import {
+  detectLineEnding,
+  editBetween,
+  fromPlainBox,
+  type LineEnding,
+  plainBoxCanHold,
+  toDocPosition,
+  toPlainBox,
+} from "../utils/text-exact";
 import { useFlash } from "../utils/useFlash";
+import {
+  createEditorState,
+  surfaceCompartment,
+  surfaceFor,
+  textOf,
+  type ViewMode,
+} from "./editor/editor-state";
+import "./editor/editor-tokens.css";
 import "./EditorPanel.css";
 
-// TODO: replace this textarea with @marktext/muya for live-preview markdown.
-// Muya 0.2.5 on npm is the latest published but flagged "not for production"
-// — leaving the textarea as the working stub until Muya is fork-stabilized
-// or swapped for an alternative (milkdown, lexical, codemirror+remark, etc).
+// The one rule of this panel: the file on disk is the only truth, and the
+// editor never rewrites what was typed. Markdown is drawn over the raw text
+// (see editor/markdown-surface.ts); the text itself is never converted into
+// another document and back, so opening a file and saving it with no edits
+// leaves it byte for byte the same.
+
+/** The views of the one buffer, plus the plain text box kept as a fallback. */
+export type EditorMode = ViewMode | "plain";
+
+const MODES: { id: EditorMode; label: string; hint: string }[] = [
+  { id: "source", label: "source", hint: "Every Markdown symbol visible, coloured" },
+  { id: "live", label: "live", hint: "Symbols hide except on the line the cursor is on" },
+  { id: "reading", label: "reading", hint: "Fully rendered, read-only" },
+  { id: "plain", label: "plain", hint: "The plain text box, no Markdown drawing" },
+];
+
+/** The view a panel opens in until the person picks another. */
+export const DEFAULT_MODE: EditorMode = "live";
+
+function modeFrom(value: unknown): EditorMode {
+  return MODES.some((m) => m.id === value) ? (value as EditorMode) : DEFAULT_MODE;
+}
 
 /** Persisted via Dockview params (same pattern as LanWebview's url):
- *  the open file's PATH survives restarts; unsaved buffer contents don't. */
+ *  the open file's PATH and the chosen view survive restarts; unsaved buffer
+ *  contents don't. */
 export interface EditorParams {
   filePath?: string;
+  viewMode?: EditorMode;
 }
+
+const UNTITLED = "# untitled\n\nstart writing.\n";
 
 export default function EditorPanel(props: IDockviewPanelProps<EditorParams>) {
   const [path, setPath] = useState<string | null>(null);
-  const [text, setText] = useState("# untitled\n\nstart writing.\n");
   const [dirty, setDirty] = useState(false);
+  const [mode, setMode] = useState<EditorMode>(() => modeFrom(props.params?.viewMode));
+  const [plainText, setPlainText] = useState("");
   const { flash, show, clear } = useFlash();
+
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const viewRef = useRef<EditorView | null>(null);
+  /** The text as last read from or written to the file. */
+  const savedTextRef = useRef(UNTITLED);
+  const endingRef = useRef<LineEnding>("lf");
+  const modeRef = useRef<EditorMode>(mode);
+  /** The drawing to return to when leaving the plain text box. */
+  const drawnModeRef = useRef<ViewMode>(mode === "plain" ? "live" : mode);
+  const plainRef = useRef("");
+
+  /** The text as it should be written to disk right now. */
+  function currentText(): string {
+    if (modeRef.current === "plain") return fromPlainBox(plainRef.current, endingRef.current);
+    const view = viewRef.current;
+    return view ? textOf(view.state) : savedTextRef.current;
+  }
+
+  const onDocChanged = useRef((_text: string) => {});
+  onDocChanged.current = (text) => setDirty(text !== savedTextRef.current);
+
+  function stateFor(text: string) {
+    return createEditorState(text, drawnModeRef.current, [
+      EditorView.updateListener.of((u) => {
+        if (u.docChanged) onDocChanged.current(textOf(u.state));
+      }),
+    ]);
+  }
+
+  // One CodeMirror view for the life of the panel. Opening a file gives it a
+  // fresh state; switching views only reconfigures the same state.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: created once; later changes go through refs
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    const view = new EditorView({ state: stateFor(savedTextRef.current), parent: host });
+    viewRef.current = view;
+    return () => {
+      view.destroy();
+      viewRef.current = null;
+    };
+  }, []);
+
+  /** Put a whole file's text into the buffer as the new saved baseline. */
+  function loadText(text: string) {
+    savedTextRef.current = text;
+    endingRef.current = detectLineEnding(text);
+    viewRef.current?.setState(stateFor(text));
+    plainRef.current = toPlainBox(text);
+    setPlainText(plainRef.current);
+    setDirty(false);
+    if (modeRef.current === "plain" && !plainBoxCanHold(text)) {
+      show(
+        "info",
+        "This file's line endings can't live in the plain text box, so it opened in the source view.",
+      );
+      applyMode(drawnModeRef.current);
+    }
+  }
 
   // Reopen the persisted file on mount. If it's gone (moved/deleted),
   // fall back to the untitled buffer and drop the stale param.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs once on mount
   useEffect(() => {
     const initial = props.params?.filePath;
     if (!initial || !inTauri()) return;
-    readTextFileAt(initial)
+    readTextFileAt(initial, { exact: true })
       .then((content) => {
         setPath(initial);
-        setText(content);
-        setDirty(false);
+        loadText(content);
       })
       .catch((e) => {
         show("error", `Couldn't reopen ${initial}: ${errorText(e)}`);
         props.api.updateParameters({ filePath: undefined });
       });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  /** Switch the view without touching the text, cursor, scroll or history. */
+  function applyMode(next: EditorMode) {
+    const view = viewRef.current;
+    const leavingPlain = modeRef.current === "plain" && next !== "plain";
+    if (leavingPlain && view) {
+      // Bring edits made in the plain box back into the one buffer, as a
+      // change only where the text differs (so the cursor stays put).
+      const edited = fromPlainBox(plainRef.current, endingRef.current);
+      const before = textOf(view.state);
+      if (edited !== before) {
+        const edit = editBetween(before, edited);
+        const sep = view.state.lineBreak;
+        view.dispatch({
+          changes: {
+            from: toDocPosition(before, edit.from, sep),
+            to: toDocPosition(before, edit.to, sep),
+            insert: edit.insert,
+          },
+        });
+      }
+    }
+    if (next === "plain") {
+      plainRef.current = toPlainBox(currentText());
+      setPlainText(plainRef.current);
+    } else {
+      drawnModeRef.current = next;
+      view?.dispatch({ effects: surfaceCompartment.reconfigure(surfaceFor(next)) });
+    }
+    modeRef.current = next;
+    setMode(next);
+    props.api.updateParameters({ viewMode: next });
+  }
+
+  function chooseMode(next: EditorMode) {
+    if (next === modeRef.current) return;
+    if (next === "plain" && !plainBoxCanHold(currentText())) {
+      show(
+        "error",
+        "The plain text box can't hold this file's line endings exactly, so it stays in the editor.",
+      );
+      return;
+    }
+    applyMode(next);
+    if (next !== "plain") window.requestAnimationFrame(() => viewRef.current?.focus());
+  }
 
   function rememberPath(picked: string) {
     setPath(picked);
@@ -54,14 +199,15 @@ export default function EditorPanel(props: IDockviewPanelProps<EditorParams>) {
 
   async function openFile() {
     try {
-      const [file] = await openTextFiles([
-        { name: "Markdown", extensions: ["md", "markdown", "txt"] },
-      ]);
+      const [file] = await openTextFiles(
+        [{ name: "Markdown", extensions: ["md", "markdown", "txt"] }],
+        false,
+        { exact: true },
+      );
       if (!file) return;
       if (file.path) rememberPath(file.path);
       else setPath(file.name);
-      setText(file.text);
-      setDirty(false);
+      loadText(file.text);
       show("ok", `Opened ${file.name}`);
     } catch (err) {
       show("error", errorText(err));
@@ -70,6 +216,7 @@ export default function EditorPanel(props: IDockviewPanelProps<EditorParams>) {
 
   async function saveFile(asNew = false) {
     try {
+      const text = currentText();
       const result = await saveTextFile(
         text,
         fileNameFor(path?.split(/[/\\]/).pop() ?? "untitled", "md"),
@@ -78,7 +225,9 @@ export default function EditorPanel(props: IDockviewPanelProps<EditorParams>) {
       );
       if (!result) return;
       if (result.method === "dialog") rememberPath(result.path);
-      setDirty(false);
+      savedTextRef.current = text;
+      // Anything typed while the save was in flight is still unsaved.
+      setDirty(currentText() !== text);
       show(
         "ok",
         result.method === "dialog" ? `Saved to ${result.path}` : `Downloaded ${result.path}`,
@@ -91,8 +240,7 @@ export default function EditorPanel(props: IDockviewPanelProps<EditorParams>) {
   // Menu + toolbar items. Latest handlers via ref so state is never stale.
   const newFile = () => {
     setPath(null);
-    setText("");
-    setDirty(false);
+    loadText("");
     props.api.updateParameters({ filePath: undefined });
   };
   const actions = {
@@ -130,7 +278,8 @@ export default function EditorPanel(props: IDockviewPanelProps<EditorParams>) {
         </button>
       </div>
       {/* Status line lives in the content, not the toolbar, so it stays
-          visible when the toolbar is replaced by header actions. */}
+          visible when the toolbar is replaced by header actions. The view
+          picker lives here for the same reason. */}
       <div className="editor-status">
         <span style={{ flex: 1, color: "#4a6a78", fontStyle: dirty ? "italic" : "normal" }}>
           {path ?? "untitled"}
@@ -147,16 +296,40 @@ export default function EditorPanel(props: IDockviewPanelProps<EditorParams>) {
             {flash.text}
           </span>
         )}
+        <fieldset className="editor-modes" aria-label="View">
+          {MODES.map((m) => (
+            <button
+              type="button"
+              key={m.id}
+              title={m.hint}
+              aria-pressed={mode === m.id}
+              className={mode === m.id ? "editor-mode editor-mode-on" : "editor-mode"}
+              onClick={() => chooseMode(m.id)}
+            >
+              {m.label}
+            </button>
+          ))}
+        </fieldset>
       </div>
-      <textarea
-        className="editor-textarea"
-        value={text}
-        onChange={(e) => {
-          setText(e.target.value);
-          setDirty(true);
-        }}
-        spellCheck={false}
-      />
+      <div className="exo-editor editor-body">
+        <div
+          ref={hostRef}
+          className="editor-host"
+          style={{ display: mode === "plain" ? "none" : undefined }}
+        />
+        {mode === "plain" && (
+          <textarea
+            className="editor-textarea"
+            value={plainText}
+            onChange={(e) => {
+              plainRef.current = e.target.value;
+              setPlainText(e.target.value);
+              setDirty(fromPlainBox(e.target.value, endingRef.current) !== savedTextRef.current);
+            }}
+            spellCheck={false}
+          />
+        )}
+      </div>
     </>
   );
 }

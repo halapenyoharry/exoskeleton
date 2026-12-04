@@ -1,3 +1,24 @@
+/* The editing area. Sizes, fonts and colors come from editor-tokens.css. */
+
+.editor-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  background: var(--ed-bg);
+}
+
+.editor-host {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+
+.editor-host > .cm-editor {
+  flex: 1;
+  min-width: 0;
+}
+
 .editor-textarea {
   flex: 1;
   margin: 0;
@@ -5,10 +26,41 @@
   border: none;
   outline: none;
   resize: none;
-  font: inherit;
-  color: #c5e8ee;
-  background: #0d1326;
-  caret-color: #18ffff;
+  font-family: var(--ed-font-mono);
+  font-size: var(--ed-font-size);
+  line-height: var(--ed-line-height);
+  color: var(--ed-color-text);
+  background: var(--ed-bg);
+  caret-color: var(--ed-color-caret);
   white-space: pre-wrap;
   tab-size: 2;
+}
+
+/* The view picker sits at the end of the status line. */
+.editor-modes {
+  display: inline-flex;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.editor-mode {
+  font: inherit;
+  color: #4a6a78;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+
+.editor-mode:hover {
+  color: #c5e8ee;
+}
+
+.editor-mode-on {
+  color: var(--panel-accent, #18ffff);
+  border-bottom-color: var(--panel-accent, #18ffff);
 }
