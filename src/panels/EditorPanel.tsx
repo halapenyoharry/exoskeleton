@@ -1,3 +1,4 @@
+import { Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { IDockviewPanelProps } from "dockview-react";
 import { useEffect, useRef, useState } from "react";
@@ -5,6 +6,7 @@ import { onPanelMenu } from "../panel-menu";
 import {
   errorText,
   fileNameFor,
+  fileSignature,
   inTauri,
   openTextFiles,
   readTextFileAt,
@@ -15,11 +17,13 @@ import {
   editBetween,
   fromPlainBox,
   type LineEnding,
+  lineSeparatorFor,
   plainBoxCanHold,
   toDocPosition,
   toPlainBox,
 } from "../utils/text-exact";
 import { useFlash } from "../utils/useFlash";
+import { decideOnDiskChange, decideOnSave } from "./editor/disk-sync";
 import {
   createEditorState,
   surfaceCompartment,
@@ -68,6 +72,9 @@ export default function EditorPanel(props: IDockviewPanelProps<EditorParams>) {
   const [dirty, setDirty] = useState(false);
   const [mode, setMode] = useState<EditorMode>(() => modeFrom(props.params?.viewMode));
   const [plainText, setPlainText] = useState("");
+  /** Set while the file on disk differs from the buffer's unsaved edits: the
+   *  text now on disk, waiting for the person to choose. */
+  const [conflict, setConflict] = useState<{ disk: string } | null>(null);
   const { flash, show, clear } = useFlash();
 
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -79,6 +86,11 @@ export default function EditorPanel(props: IDockviewPanelProps<EditorParams>) {
   /** The drawing to return to when leaving the plain text box. */
   const drawnModeRef = useRef<ViewMode>(mode === "plain" ? "live" : mode);
   const plainRef = useRef("");
+  const pathRef = useRef<string | null>(null);
+  pathRef.current = path;
+  /** Modified time and size when the file was last looked at. */
+  const signatureRef = useRef<string | null>(null);
+  const checkingRef = useRef(false);
 
   /** The text as it should be written to disk right now. */
   function currentText(): string {
@@ -120,6 +132,8 @@ export default function EditorPanel(props: IDockviewPanelProps<EditorParams>) {
     plainRef.current = toPlainBox(text);
     setPlainText(plainRef.current);
     setDirty(false);
+    setConflict(null);
+    signatureRef.current = null;
     if (modeRef.current === "plain" && !plainBoxCanHold(text)) {
       show(
         "info",
@@ -127,6 +141,116 @@ export default function EditorPanel(props: IDockviewPanelProps<EditorParams>) {
       );
       applyMode(drawnModeRef.current);
     }
+  }
+
+  /**
+   * Take new disk text into the buffer without losing the place: one small
+   * change where the text differs, so the cursor and scroll stay as close as
+   * they were. Not an undo step: it is the file's change, not the person's.
+   */
+  function reloadInPlace(text: string) {
+    const view = viewRef.current;
+    if (!view || modeRef.current === "plain" || lineSeparatorFor(text) !== view.state.lineBreak) {
+      // The plain box, or a file whose line endings changed kind: start the
+      // buffer over, keeping the cursor and scroll where they can be kept.
+      const head = view?.state.selection.main.head ?? 0;
+      const top = view?.scrollDOM.scrollTop ?? 0;
+      loadText(text);
+      if (view && modeRef.current !== "plain") {
+        const next = viewRef.current;
+        next?.dispatch({ selection: { anchor: Math.min(head, next.state.doc.length) } });
+        if (next) next.scrollDOM.scrollTop = top;
+      }
+      return;
+    }
+    const before = textOf(view.state);
+    const edit = editBetween(before, text);
+    const sep = view.state.lineBreak;
+    savedTextRef.current = text;
+    endingRef.current = detectLineEnding(text);
+    view.dispatch({
+      changes: {
+        from: toDocPosition(before, edit.from, sep),
+        to: toDocPosition(before, edit.to, sep),
+        insert: edit.insert,
+      },
+      annotations: Transaction.addToHistory.of(false),
+    });
+    plainRef.current = toPlainBox(text);
+    setPlainText(plainRef.current);
+    setDirty(false);
+    setConflict(null);
+  }
+
+  /**
+   * Look at the open file on disk and act on what changed (desktop app only;
+   * a browser tab has no way to watch a file and does without).
+   */
+  async function checkDisk(force: boolean) {
+    const filePath = pathRef.current;
+    if (!filePath || !inTauri() || checkingRef.current) return;
+    checkingRef.current = true;
+    try {
+      const signature = await fileSignature(filePath);
+      if (signature === null || (!force && signature === signatureRef.current)) return;
+      const disk = await readTextFileAt(filePath, { exact: true });
+      signatureRef.current = signature;
+      const decision = decideOnDiskChange({
+        disk,
+        known: savedTextRef.current,
+        buffer: currentText(),
+      });
+      if (decision === "reload") {
+        reloadInPlace(disk);
+        show("info", "Reloaded: the file changed on disk.");
+      } else if (decision === "adopt") {
+        savedTextRef.current = disk;
+        setDirty(false);
+        setConflict(null);
+      } else if (decision === "ask") {
+        setConflict({ disk });
+      } else {
+        setConflict(null);
+      }
+    } catch {
+      // Unreadable right now (being written, or gone): look again later.
+    } finally {
+      checkingRef.current = false;
+    }
+  }
+  const checkDiskRef = useRef(checkDisk);
+  checkDiskRef.current = checkDisk;
+
+  // Notice changes made by another editor, a droid, or git switching branches:
+  // look every moment or two, and straight away when the window comes back.
+  useEffect(() => {
+    if (!path || !inTauri()) return;
+    const look = (force: boolean) => void checkDiskRef.current(force);
+    const timer = window.setInterval(() => look(false), 1500);
+    const onFocus = () => look(true);
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onFocus);
+    };
+  }, [path]);
+
+  function chooseReload() {
+    if (!conflict) return;
+    reloadInPlace(conflict.disk);
+    show("info", "Reloaded from disk; your edits were dropped.");
+  }
+
+  function chooseKeepEdits() {
+    if (!conflict) return;
+    // The disk version becomes the baseline, so the next save writes the
+    // edits over it, and a further change on disk asks again.
+    savedTextRef.current = conflict.disk;
+    setDirty(currentText() !== conflict.disk);
+    setConflict(null);
+    show("info", "Keeping your edits; the next save writes them over the file on disk.");
   }
 
   // Reopen the persisted file on mount. If it's gone (moved/deleted),
@@ -217,6 +341,16 @@ export default function EditorPanel(props: IDockviewPanelProps<EditorParams>) {
   async function saveFile(asNew = false) {
     try {
       const text = currentText();
+      if (inTauri() && !asNew && path) {
+        // Never silently overwrite a file that changed on disk since it was
+        // opened or last saved.
+        const disk = await readTextFileAt(path, { exact: true }).catch(() => null);
+        if (decideOnSave({ disk, known: savedTextRef.current, buffer: text }) === "ask") {
+          setConflict({ disk: disk ?? "" });
+          show("error", "Not saved: the file changed on disk. Choose what to keep first.");
+          return;
+        }
+      }
       const result = await saveTextFile(
         text,
         fileNameFor(path?.split(/[/\\]/).pop() ?? "untitled", "md"),
@@ -226,6 +360,8 @@ export default function EditorPanel(props: IDockviewPanelProps<EditorParams>) {
       if (!result) return;
       if (result.method === "dialog") rememberPath(result.path);
       savedTextRef.current = text;
+      signatureRef.current = null;
+      setConflict(null);
       // Anything typed while the save was in flight is still unsaved.
       setDirty(currentText() !== text);
       show(
@@ -311,6 +447,17 @@ export default function EditorPanel(props: IDockviewPanelProps<EditorParams>) {
           ))}
         </fieldset>
       </div>
+      {conflict && (
+        <div className="exo-editor editor-conflict" role="alert">
+          <span>This file changed on disk, and you have unsaved edits.</span>
+          <button type="button" onClick={chooseReload}>
+            reload from disk (drops my edits)
+          </button>
+          <button type="button" onClick={chooseKeepEdits}>
+            keep my edits (next save writes them)
+          </button>
+        </div>
+      )}
       <div className="exo-editor editor-body">
         <div
           ref={hostRef}

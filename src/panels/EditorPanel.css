@@ -64,3 +64,29 @@
   color: var(--panel-accent, #18ffff);
   border-bottom-color: var(--panel-accent, #18ffff);
 }
+
+/* Shown when the file changed on disk while there are unsaved edits. */
+.editor-conflict {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--ed-color-tag);
+  background: var(--ed-color-code-bg);
+  border-bottom: 1px solid var(--ed-color-rule);
+}
+
+.editor-conflict button {
+  font: inherit;
+  color: var(--ed-color-text);
+  background: var(--ed-bg);
+  border: 1px solid var(--ed-color-rule);
+  padding: 3px 8px;
+  cursor: pointer;
+}
+
+.editor-conflict button:hover {
+  color: var(--panel-accent, #18ffff);
+}
