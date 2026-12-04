@@ -1,0 +1,41 @@
+/* The editor's look comes from this one set of named values, and from nothing
+   else. The editor's code and styles read these and carry no sizes or colors
+   of their own, so changing one value here changes it everywhere in the
+   editor. The panel can override them on its own element (the font choice
+   does), and the app's theme variables sit beside them, not under them. */
+
+.exo-editor {
+  /* type */
+  --ed-font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --ed-font-serif:
+    "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Times New Roman", serif;
+  --ed-font-mono: ui-monospace, SFMono-Regular, Menlo, "Cascadia Mono", monospace;
+  --ed-font-body: var(--ed-font-sans);
+  --ed-font-size: 15px;
+  --ed-line-height: 1.65;
+  --ed-line-length: 46rem;
+
+  /* headings, as a share of the body size */
+  --ed-h1-size: 1.9em;
+  --ed-h2-size: 1.55em;
+  --ed-h3-size: 1.3em;
+  --ed-h4-size: 1.15em;
+  --ed-h5-size: 1.05em;
+  --ed-h6-size: 1em;
+
+  /* space between blocks */
+  --ed-block-gap: 0.7em;
+
+  /* color */
+  --ed-bg: #0d1326;
+  --ed-color-text: #c5e8ee;
+  --ed-color-heading: #e4f8fb;
+  --ed-color-markup: #4a6a78;
+  --ed-color-link: #59b8ff;
+  --ed-color-tag: #e8c479;
+  --ed-color-quote: #8fb0bb;
+  --ed-color-code-bg: #131b36;
+  --ed-color-rule: #2c4452;
+  --ed-color-caret: #18ffff;
+  --ed-color-selection: #1a237e60;
+}
