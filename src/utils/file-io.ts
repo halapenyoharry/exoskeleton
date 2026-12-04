@@ -16,6 +16,7 @@
 // actions failed silently.
 
 import { isTauri } from "@tauri-apps/api/core";
+import { decodeUtf8Exact } from "./text-exact.ts";
 
 export interface FileFilter {
   name: string;
@@ -97,23 +98,40 @@ export async function saveTextFile(
   return { method: "download", path: suggestedName };
 }
 
+export interface ReadOptions {
+  /**
+   * Read the text exactly as stored: a leading byte-order mark stays, and a
+   * file that is not valid UTF-8 is refused instead of being damaged. For
+   * callers that write the text back to the same file.
+   */
+  exact?: boolean;
+}
+
+/** Read a file's text through the Tauri fs plugin, exactly or the usual way. */
+async function tauriReadText(path: string, exact: boolean): Promise<string> {
+  const fs = await import("@tauri-apps/plugin-fs");
+  if (!exact) return fs.readTextFile(path);
+  return decodeUtf8Exact(await fs.readFile(path));
+}
+
 /**
  * Ask for one or more text files and read them. Returns [] on cancel.
  */
 export async function openTextFiles(
   filters: FileFilter[],
   multiple = false,
+  options: ReadOptions = {},
 ): Promise<OpenedFile[]> {
+  const exact = options.exact === true;
   if (inTauri()) {
     const { open } = await import("@tauri-apps/plugin-dialog");
-    const { readTextFile } = await import("@tauri-apps/plugin-fs");
     const picked = await open({ multiple, directory: false, filters });
     if (!picked) return [];
     const paths = Array.isArray(picked) ? picked : [picked];
     const files: OpenedFile[] = [];
     for (const path of paths) {
       try {
-        files.push({ name: basename(path), path, text: await readTextFile(path) });
+        files.push({ name: basename(path), path, text: await tauriReadText(path, exact) });
       } catch (err) {
         throw new Error(`Could not read ${path}: ${errorText(err)}`);
       }
@@ -137,7 +155,14 @@ export async function openTextFiles(
       const list = Array.from(input.files ?? []);
       cleanup();
       try {
-        resolve(await Promise.all(list.map(async (f) => ({ name: f.name, text: await f.text() }))));
+        resolve(
+          await Promise.all(
+            list.map(async (f) => ({
+              name: f.name,
+              text: exact ? decodeUtf8Exact(new Uint8Array(await f.arrayBuffer())) : await f.text(),
+            })),
+          ),
+        );
       } catch (err) {
         reject(new Error(`Could not read the file: ${errorText(err)}`));
       }
@@ -148,12 +173,11 @@ export async function openTextFiles(
 }
 
 /** Read a file by path. Tauri only; a browser has no access to paths. */
-export async function readTextFileAt(path: string): Promise<string> {
+export async function readTextFileAt(path: string, options: ReadOptions = {}): Promise<string> {
   if (!inTauri()) {
     throw new Error("Reopening a file by path only works in the desktop app.");
   }
-  const { readTextFile } = await import("@tauri-apps/plugin-fs");
-  return readTextFile(path);
+  return tauriReadText(path, options.exact === true);
 }
 
 /**
