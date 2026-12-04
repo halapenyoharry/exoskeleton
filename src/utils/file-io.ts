@@ -115,6 +115,22 @@ async function tauriReadText(path: string, exact: boolean): Promise<string> {
 }
 
 /**
+ * A cheap fingerprint of a file on disk (modified time and size), or null when
+ * it can't be read. Tauri only. Lets a panel notice a changed file without
+ * reading it every time.
+ */
+export async function fileSignature(path: string): Promise<string | null> {
+  if (!inTauri()) return null;
+  try {
+    const { stat } = await import("@tauri-apps/plugin-fs");
+    const info = await stat(path);
+    return `${info.mtime?.getTime() ?? "?"}:${info.size}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Ask for one or more text files and read them. Returns [] on cancel.
  */
 export async function openTextFiles(
