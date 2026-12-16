@@ -1,20 +1,35 @@
-// Saving what a generator hands over. Text goes through the app's own
-// file-io; a PNG is a browser download, since file-io saves text only.
-import { fileNameFor, saveTextFile } from "../../utils/file-io.ts";
-import type { DialValue, GeneratorExport } from "./generator.ts";
+// Saving. The recipe goes through the app's own file-io as text; the picture
+// is a browser download, since file-io saves text only.
+import { fileNameFor, openTextFiles, saveTextFile } from "../../utils/file-io.ts";
+import { fromHypergraph, type Recipe, toHypergraph } from "./recipe.ts";
 
-/** The settings that reproduce a picture: which generator and every dial. */
-export function recipeText(generatorId: string, values: Record<string, DialValue>): string {
-  return JSON.stringify({ generator: generatorId, values }, null, 2);
+const JSON_FILES = [{ name: "JSON", extensions: ["json"] }];
+
+export function recipeText(recipe: Recipe): string {
+  return JSON.stringify(toHypergraph(recipe), null, 2);
 }
 
-export function exportName(generatorId: string, values: Record<string, DialValue>): string {
-  return typeof values.seed === "number" ? `${generatorId}-${values.seed}` : generatorId;
+export function recipeName(recipe: Recipe): string {
+  const top = recipe.layers[recipe.layers.length - 1]?.pattern ?? "bare";
+  return `procedural-image-${recipe.surface}-${top}`;
 }
 
-export async function saveExport(base: string, item: GeneratorExport): Promise<void> {
-  const name = fileNameFor(`${base}-${item.label}`, item.ext);
-  await saveTextFile(item.text, name, [{ name: item.ext.toUpperCase(), extensions: [item.ext] }]);
+export async function saveRecipe(recipe: Recipe): Promise<boolean> {
+  const name = fileNameFor(recipeName(recipe), "json");
+  return (await saveTextFile(recipeText(recipe), name, JSON_FILES)) !== null;
+}
+
+/** Ask for a recipe file and read it. Null when the person picked nothing. */
+export async function openRecipe(): Promise<Recipe | null> {
+  const [file] = await openTextFiles(JSON_FILES);
+  if (!file) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(file.text);
+  } catch {
+    throw new Error(`${file.name} is not valid JSON.`);
+  }
+  return fromHypergraph(parsed);
 }
 
 export function savePng(base: string, dataUrl: string): void {

@@ -1,100 +1,71 @@
-// Procedural image: one panel that loads any generator from ./generators.
+// Procedural image: a surface, and patterns applied to it in layers.
 //
-//   Splitview (horizontal) inside the panel
-//   ├ controls cell (snap: drag the sash past the minimum and it is gone)
-//   │   generator picker, that generator's dials, channel, copy and save
-//   └ view cell (LayoutPriority.High)
-//       the element the generator draws into
+// Inside the panel is a small Dockview of its own with four panes that can be
+// dragged, stacked as tabs and resized:
 //
-// Everything a pane needs lives in its own params (generator, each
-// generator's dial values, channel) and in this component's state, so any
-// number of these can be open at once and each is its own thing.
+//   view      the picture
+//   surface   which surface, its clock, and the layers on it
+//   pattern   the selected layer: which pattern, how it is applied, its dials
+//   save      the recipe to a file and back, and a picture of the view
 //
-// Channel: panes that share a channel name move dials of the same name
-// together over OSC (/procedural-image/{channel}/{dial}). An empty channel
-// keeps a pane to itself.
+// The recipe (recipe.ts) is the whole state. It lives in this pane's own
+// params beside the pane arrangement, so any number of these can be open at
+// once and each is its own thing.
 import {
-  LayoutPriority,
-  Orientation,
-  SplitviewReact,
+  DockviewDefaultTab,
+  DockviewReact,
   themeGithubDark,
+  type DockviewApi,
+  type DockviewReadyEvent,
+  type IDockviewPanelHeaderProps,
   type IDockviewPanelProps,
-  type ISplitviewPanelProps,
-  type SplitviewReadyEvent,
 } from "dockview-react";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { type OscArg, sendOsc, subscribeOsc } from "../../osc/index.ts";
 import { copyText, errorText } from "../../utils/file-io.ts";
-import { exportName, recipeText, saveExport, savePng } from "./export.ts";
-import {
-  conform,
-  defaultsOf,
-  type Dial,
-  type DialValue,
-  type Generator,
-  type GeneratorHandle,
-} from "./generator.ts";
-import { DEFAULT_GENERATOR, findGenerator, generators } from "./generators/index.ts";
+import { openRecipe, recipeName, recipeText, savePng, saveRecipe } from "./export.ts";
+import type { Dial } from "./generator.ts";
+import { conform } from "./generator.ts";
+import { type Applied, DEFAULT_PATTERN, findPattern, patterns, patternValues } from "./patterns.ts";
+import { defaultRecipe, type Layer, newLayer, type Recipe, tidy } from "./recipe.ts";
+import { createStage, type Stage } from "./stage.ts";
+import { findSurface, surfaces } from "./surfaces.ts";
 import "./ProceduralImagePanel.css";
 
 export interface ProceduralImageParams {
-  generator?: string;
-  /** Dial values, kept per generator so switching back restores them. */
-  values?: Record<string, Record<string, DialValue>>;
-  channel?: string;
+  recipe?: Recipe;
+  /** Key of the layer the pattern pane shows. */
+  selected?: string;
+  /** The arrangement of the four panes, as Dockview saves it. */
+  layout?: unknown;
 }
 
-export const proceduralImageDefaults: ProceduralImageParams = {
-  generator: DEFAULT_GENERATOR,
-  values: {},
-  channel: "",
+export const proceduralImageDefaults: ProceduralImageParams = {};
+
+const AMOUNT: Record<Applied, { label: string; max: number }> = {
+  colour: { label: "Opacity", max: 100 },
+  height: { label: "Relief", max: 200 },
+  parts: { label: "Part height", max: 200 },
 };
 
-const cleanChannel = (text: string) =>
-  text
-    .toLowerCase()
-    .replace(/[^a-z0-9-]+/g, "-")
-    .slice(0, 32);
-
-const address = (channel: string, dial: string) => `/procedural-image/${channel}/${dial}`;
-
-function toArg(value: DialValue): OscArg {
-  if (typeof value === "number") return { type: "float", value };
-  if (typeof value === "boolean") return { type: "bool", value };
-  return { type: "string", value };
-}
-
-/** Stored values laid over the generator's defaults, each checked against its dial. */
-function valuesFor(
-  generator: Generator,
-  stored: Record<string, DialValue> | undefined,
-): Record<string, DialValue> {
-  const out = defaultsOf(generator);
-  for (const dial of generator.dials) {
-    const value = stored ? conform(dial, stored[dial.id]) : undefined;
-    if (value !== undefined) out[dial.id] = value;
-  }
-  return out;
-}
-
 interface Harness {
-  generator: Generator;
-  current: Record<string, DialValue>;
-  channel: string;
-  caps: { exports: string[]; png: boolean };
+  recipe: Recipe;
+  layer: Layer | undefined;
+  notes: Record<string, string>;
   note: string;
-  pick(id: string): void;
-  change(id: string, raw: unknown): void;
+  edit(change: (recipe: Recipe) => Recipe): void;
+  editLayer(key: string, change: (layer: Layer) => Layer): void;
+  select(key: string): void;
   press(id: string): void;
-  setChannel(text: string): void;
-  setHost(el: HTMLDivElement | null): void;
-  copyRecipe(): void;
-  copyExport(label: string): void;
-  saveExport(label: string): void;
-  savePng(): void;
+  resetView(): void;
+  setCanvas(el: HTMLCanvasElement | null): void;
+  save(): void;
+  open(): void;
+  copy(): void;
+  picture(): void;
 }
 
 const HarnessCtx = createContext<Harness | null>(null);
+const useHarness = () => useContext(HarnessCtx);
 
 function TextDial({
   dial,
@@ -132,11 +103,16 @@ function TextDial({
   );
 }
 
-function DialControl({ dial }: { dial: Dial }) {
-  const h = useContext(HarnessCtx);
+function DialControl({ dial, layer }: { dial: Dial; layer: Layer }) {
+  const h = useHarness();
   if (!h) return null;
   const id = `pi-${dial.id}`;
-  const value = h.current[dial.id];
+  const value = layer.values[dial.id];
+  const change = (raw: unknown) => {
+    const next = conform(dial, raw);
+    if (next === undefined || next === value) return;
+    h.editLayer(layer.key, (l) => ({ ...l, values: { ...l.values, [dial.id]: next } }));
+  };
   switch (dial.type) {
     case "trigger":
       return (
@@ -162,7 +138,7 @@ function DialControl({ dial }: { dial: Dial }) {
             max={dial.max}
             step={dial.step}
             value={Number(value)}
-            onChange={(e) => h.change(dial.id, Number(e.target.value))}
+            onChange={(e) => change(Number(e.target.value))}
           />
         </div>
       );
@@ -180,12 +156,12 @@ function DialControl({ dial }: { dial: Dial }) {
               min={0}
               step={1}
               value={Number(value)}
-              onChange={(e) => h.change(dial.id, Number(e.target.value))}
+              onChange={(e) => change(Number(e.target.value))}
             />
             <button
               type="button"
               className="pp-btn"
-              onClick={() => h.change(dial.id, Math.floor(Math.random() * 1_000_000))}
+              onClick={() => change(Math.floor(Math.random() * 1_000_000))}
             >
               New
             </button>
@@ -202,7 +178,7 @@ function DialControl({ dial }: { dial: Dial }) {
             id={id}
             className="pp-select"
             value={String(value)}
-            onChange={(e) => h.change(dial.id, e.target.value)}
+            onChange={(e) => change(e.target.value)}
           >
             {dial.options.map((o) => (
               <option key={o.value} value={o.value}>
@@ -219,7 +195,7 @@ function DialControl({ dial }: { dial: Dial }) {
             id={id}
             type="checkbox"
             checked={Boolean(value)}
-            onChange={(e) => h.change(dial.id, e.target.checked)}
+            onChange={(e) => change(e.target.checked)}
           />
           {dial.label}
         </label>
@@ -235,292 +211,468 @@ function DialControl({ dial }: { dial: Dial }) {
             className="pi-color"
             type="color"
             value={String(value)}
-            onChange={(e) => h.change(dial.id, e.target.value)}
+            onChange={(e) => change(e.target.value)}
           />
         </div>
       );
     case "text":
-      return <TextDial dial={dial} value={String(value)} onApply={(v) => h.change(dial.id, v)} />;
+      return <TextDial dial={dial} value={String(value)} onApply={change} />;
   }
 }
 
-function ControlsCell(_props: ISplitviewPanelProps) {
-  const h = useContext(HarnessCtx);
+function layerName(layer: Layer): string {
+  return `${findPattern(layer.pattern).title} as ${layer.as}`;
+}
+
+function SurfacePane() {
+  const h = useHarness();
   if (!h) return null;
+  const { recipe } = h;
+  const surface = findSurface(recipe.surface);
+  const move = (key: string, by: number) =>
+    h.edit((r) => {
+      const at = r.layers.findIndex((l) => l.key === key);
+      const to = at + by;
+      if (at < 0 || to < 0 || to >= r.layers.length) return r;
+      const layers = [...r.layers];
+      [layers[at], layers[to]] = [layers[to], layers[at]];
+      return { ...r, layers };
+    });
   return (
-    <div className="pi-controls">
+    <div className="pi-pane">
       <div className="pi-field">
-        <label className="pi-label" htmlFor="pi-generator">
-          Generator
+        <label className="pi-label" htmlFor="pi-surface">
+          Surface
         </label>
         <select
-          id="pi-generator"
+          id="pi-surface"
           className="pp-select"
-          value={h.generator.id}
-          onChange={(e) => h.pick(e.target.value)}
+          value={surface.id}
+          onChange={(e) => h.edit((r) => ({ ...r, surface: e.target.value }))}
         >
-          {generators.map((g) => (
-            <option key={g.id} value={g.id}>
-              {g.title}
+          {surfaces.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.title}
             </option>
           ))}
         </select>
-        <p className="pi-summary">{h.generator.summary}</p>
+        <p className="pi-summary">{surface.summary}</p>
       </div>
-
-      {h.generator.dials.map((dial) => (
-        <DialControl key={`${h.generator.id}:${dial.id}`} dial={dial} />
-      ))}
-
-      <div className="pi-field pi-section">
-        <label
-          className="pi-label"
-          htmlFor="pi-channel"
-          title="Panes with the same channel name move dials of the same name together"
-        >
-          Channel
+      <label className="pi-check" htmlFor="pi-turning">
+        <input
+          id="pi-turning"
+          type="checkbox"
+          checked={recipe.turning}
+          onChange={(e) => h.edit((r) => ({ ...r, turning: e.target.checked }))}
+        />
+        Turn slowly
+      </label>
+      <label className="pi-check" htmlFor="pi-running">
+        <input
+          id="pi-running"
+          type="checkbox"
+          checked={recipe.running}
+          onChange={(e) => h.edit((r) => ({ ...r, running: e.target.checked }))}
+        />
+        Clock running
+      </label>
+      <div className="pi-field">
+        <label className="pi-label" htmlFor="pi-speed">
+          <span>Clock speed</span>
+          <span className="pi-value">{recipe.speed}×</span>
         </label>
         <input
-          id="pi-channel"
-          className="pi-number"
-          type="text"
-          value={h.channel}
-          placeholder="none"
-          onChange={(e) => h.setChannel(e.target.value)}
+          id="pi-speed"
+          className="pp-dial"
+          type="range"
+          min={0}
+          max={3}
+          step={0.1}
+          value={recipe.speed}
+          onChange={(e) => h.edit((r) => ({ ...r, speed: Number(e.target.value) }))}
         />
       </div>
+      <button type="button" className="pp-btn" onClick={h.resetView}>
+        Reset view
+      </button>
 
       <div className="pi-field pi-section">
-        <span className="pi-label">Copy and save</span>
-        <div className="pi-row">
-          <button type="button" className="pp-btn" onClick={h.copyRecipe}>
-            Copy settings
-          </button>
-          {h.caps.png && (
-            <button type="button" className="pp-btn" onClick={h.savePng}>
-              Save PNG
+        <span className="pi-label">Layers, top first</span>
+        {recipe.layers.length === 0 && <p className="pi-summary">No layers: the bare surface.</p>}
+        {[...recipe.layers].reverse().map((layer) => (
+          <div
+            key={layer.key}
+            className={`pi-layer${h.layer?.key === layer.key ? " pi-layer--on" : ""}`}
+          >
+            <input
+              type="checkbox"
+              aria-label={`Show ${layerName(layer)}`}
+              checked={layer.on}
+              onChange={(e) => h.editLayer(layer.key, (l) => ({ ...l, on: e.target.checked }))}
+            />
+            <button type="button" className="pi-layer-name" onClick={() => h.select(layer.key)}>
+              {layerName(layer)}
             </button>
-          )}
-        </div>
-        {h.caps.exports.map((label) => (
-          <div className="pi-row" key={label}>
-            <button type="button" className="pp-btn" onClick={() => h.copyExport(label)}>
-              Copy {label}
+            <button
+              type="button"
+              className="pi-mini"
+              aria-label="Move up"
+              onClick={() => move(layer.key, 1)}
+            >
+              ↑
             </button>
-            <button type="button" className="pp-btn" onClick={() => h.saveExport(label)}>
-              Save {label}
+            <button
+              type="button"
+              className="pi-mini"
+              aria-label="Move down"
+              onClick={() => move(layer.key, -1)}
+            >
+              ↓
+            </button>
+            <button
+              type="button"
+              className="pi-mini"
+              aria-label={`Remove ${layerName(layer)}`}
+              onClick={() =>
+                h.edit((r) => ({ ...r, layers: r.layers.filter((l) => l.key !== layer.key) }))
+              }
+            >
+              ×
             </button>
           </div>
         ))}
+        <button
+          type="button"
+          className="pp-btn"
+          onClick={() => {
+            const layer = newLayer(DEFAULT_PATTERN);
+            h.edit((r) => ({ ...r, layers: [...r.layers, layer] }));
+            h.select(layer.key);
+          }}
+        >
+          Add a layer
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function PatternPane() {
+  const h = useHarness();
+  if (!h) return null;
+  const layer = h.layer;
+  if (!layer) {
+    return (
+      <div className="pi-pane">
+        <p className="pi-summary">Add a layer in the surface pane to give the surface a pattern.</p>
+      </div>
+    );
+  }
+  const pattern = findPattern(layer.pattern);
+  const amount = AMOUNT[layer.as];
+  return (
+    <div className="pi-pane">
+      <div className="pi-field">
+        <label className="pi-label" htmlFor="pi-pattern">
+          Pattern
+        </label>
+        <select
+          id="pi-pattern"
+          className="pp-select"
+          value={pattern.id}
+          onChange={(e) => {
+            const next = findPattern(e.target.value);
+            h.editLayer(layer.key, (l) => ({
+              ...l,
+              pattern: next.id,
+              as: next.applies.includes(l.as) ? l.as : next.applies[0],
+              values: patternValues(next, undefined),
+            }));
+          }}
+        >
+          {patterns.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.title}
+            </option>
+          ))}
+        </select>
+        <p className="pi-summary">{pattern.summary}</p>
+      </div>
+      {pattern.applies.length > 1 && (
+        <div className="pi-field">
+          <label className="pi-label" htmlFor="pi-as">
+            Applied as
+          </label>
+          <select
+            id="pi-as"
+            className="pp-select"
+            value={layer.as}
+            onChange={(e) =>
+              h.editLayer(layer.key, (l) => ({ ...l, as: e.target.value as Applied }))
+            }
+          >
+            {pattern.applies.map((a) => (
+              <option key={a} value={a}>
+                {a}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      <div className="pi-field">
+        <label className="pi-label" htmlFor="pi-amount">
+          <span>{amount.label}</span>
+          <span className="pi-value">{Math.min(layer.amount, amount.max)}%</span>
+        </label>
+        <input
+          id="pi-amount"
+          className="pp-dial"
+          type="range"
+          min={0}
+          max={amount.max}
+          step={1}
+          value={Math.min(layer.amount, amount.max)}
+          onChange={(e) =>
+            h.editLayer(layer.key, (l) => ({ ...l, amount: Number(e.target.value) }))
+          }
+        />
+      </div>
+      <div className="pi-field pi-section">
+        {pattern.dials.map((dial) => (
+          <DialControl key={`${layer.key}:${pattern.id}:${dial.id}`} dial={dial} layer={layer} />
+        ))}
         <span className="pi-note" role="status">
-          {h.note}
+          {h.notes[layer.key] ?? ""}
         </span>
       </div>
     </div>
   );
 }
 
-function ViewCell(_props: ISplitviewPanelProps) {
-  const h = useContext(HarnessCtx);
-  return <div className="pi-view" ref={h?.setHost} />;
+function SavePane() {
+  const h = useHarness();
+  if (!h) return null;
+  return (
+    <div className="pi-pane">
+      <div className="pi-row">
+        <button type="button" className="pp-btn" onClick={h.save}>
+          Save recipe
+        </button>
+        <button type="button" className="pp-btn" onClick={h.open}>
+          Open recipe
+        </button>
+        <button type="button" className="pp-btn" onClick={h.copy}>
+          Copy recipe
+        </button>
+        <button type="button" className="pp-btn" onClick={h.picture}>
+          Save picture
+        </button>
+      </div>
+      <span className="pi-note" role="status">
+        {h.note}
+      </span>
+    </div>
+  );
 }
 
-const cells = { controls: ControlsCell, view: ViewCell };
+function ViewPane() {
+  const h = useHarness();
+  return (
+    <div className="pi-view">
+      <canvas ref={h?.setCanvas} />
+    </div>
+  );
+}
 
-// In a narrow pane (a phone, a thin column) the controls go above the picture.
-const NARROW = 460;
+const panes = { view: ViewPane, surface: SurfacePane, pattern: PatternPane, save: SavePane };
+const PANE_IDS = Object.keys(panes);
 
-function splitReady(narrow: boolean) {
-  return (e: SplitviewReadyEvent) => {
-    e.api.addPanel({
-      id: "controls",
-      component: "controls",
-      size: narrow ? 230 : 250,
-      minimumSize: narrow ? 120 : 170,
-      snap: true,
-    });
-    e.api.addPanel({ id: "view", component: "view", priority: LayoutPriority.High });
-  };
+/** The four panes are not closable: there is no menu here to bring one back. */
+function PaneTab(props: IDockviewPanelHeaderProps) {
+  return <DockviewDefaultTab {...props} hideClose />;
+}
+
+/**
+ * First arrangement. With room, the three control panes stack beside the
+ * view. In a short pane they share one column as tabs; in a narrow one they
+ * sit above the view as tabs.
+ */
+function arrange(api: DockviewApi, width: number, height: number) {
+  const narrow = width > 0 && width < 560;
+  const tabbed = narrow || (height > 0 && height < 640);
+  api.addPanel({ id: "view", component: "view", title: "view" });
+  api.addPanel({
+    id: "surface",
+    component: "surface",
+    title: "surface",
+    position: { referencePanel: "view", direction: narrow ? "above" : "left" },
+    ...(narrow ? { initialHeight: 230 } : { initialWidth: 270 }),
+  });
+  api.addPanel({
+    id: "pattern",
+    component: "pattern",
+    title: "pattern",
+    position: { referencePanel: "surface", direction: tabbed ? "within" : "below" },
+  });
+  api.addPanel({
+    id: "save",
+    component: "save",
+    title: "save",
+    position: { referencePanel: "pattern", direction: tabbed ? "within" : "below" },
+    ...(tabbed ? {} : { initialHeight: 130 }),
+  });
+  if (tabbed) api.getPanel("surface")?.api.setActive();
 }
 
 export default function ProceduralImagePanel(props: IDockviewPanelProps<ProceduralImageParams>) {
   const { api } = props;
-  const [generatorId, setGeneratorId] = useState(() => findGenerator(props.params?.generator).id);
-  const [stored, setStored] = useState(() => props.params?.values ?? {});
-  const [channel, setChannelState] = useState(() => cleanChannel(props.params?.channel ?? ""));
-  const [host, setHost] = useState<HTMLDivElement | null>(null);
+  const [recipe, setRecipe] = useState<Recipe>(() =>
+    props.params?.recipe ? tidy(props.params.recipe) : defaultRecipe(),
+  );
+  const [selected, setSelected] = useState<string | undefined>(props.params?.selected);
+  const [canvas, setCanvas] = useState<HTMLCanvasElement | null>(null);
   const [visible, setVisible] = useState(api.isVisible);
-  const [caps, setCaps] = useState<{ exports: string[]; png: boolean }>({
-    exports: [],
-    png: false,
-  });
+  const [notes, setNotes] = useState<Record<string, string>>({});
   const [note, setNote] = useState("");
-  const [narrow] = useState(() => api.width > 0 && api.width < NARROW);
-  const [onSplitReady] = useState(() => splitReady(narrow));
+  const stageRef = useRef<Stage | null>(null);
+  const layoutRef = useRef<unknown>(props.params?.layout);
+  const recipeRef = useRef(recipe);
+  recipeRef.current = recipe;
 
-  const generator = findGenerator(generatorId);
-  const current = valuesFor(generator, stored[generator.id]);
-  const currentRef = useRef(current);
-  currentRef.current = current;
-  const handleRef = useRef<GeneratorHandle | null>(null);
-  const mounted = useRef<{ id: string; host: HTMLElement } | null>(null);
+  const layer =
+    recipe.layers.find((l) => l.key === selected) ?? recipe.layers[recipe.layers.length - 1];
 
-  // Keep this pane's settings in its own params so they persist with the layout.
   useEffect(() => {
-    api.updateParameters({ generator: generatorId, values: stored, channel });
-  }, [api, generatorId, stored, channel]);
+    api.updateParameters({ recipe, selected: layer?.key, layout: layoutRef.current });
+  }, [api, recipe, layer?.key]);
 
   useEffect(() => {
     const sub = api.onDidVisibilityChange((e) => setVisible(e.isVisible));
     return () => sub.dispose();
   }, [api]);
 
-  // Start, stop or swap the generator. A hidden tab draws nothing: a
-  // generator that can stop its loop is stopped, one that cannot is taken down.
+  // The stage lives as long as its canvas does.
   useEffect(() => {
-    const takeDown = () => {
-      handleRef.current?.dispose();
-      handleRef.current = null;
-      mounted.current = null;
-    };
-    if (!host) {
-      takeDown();
+    if (!canvas) return;
+    const box = canvas.parentElement;
+    let stage: Stage;
+    try {
+      stage = createStage(
+        canvas,
+        Math.max(2, box?.clientWidth ?? 2),
+        Math.max(2, box?.clientHeight ?? 2),
+      );
+    } catch (err) {
+      setNote(`The view could not start: ${errorText(err)}`);
       return;
     }
-    if (mounted.current && (mounted.current.id !== generator.id || mounted.current.host !== host)) {
-      takeDown();
-    }
-    if (!visible) {
-      if (handleRef.current?.setRunning) handleRef.current.setRunning(false);
-      else takeDown();
-      return;
-    }
-    if (handleRef.current) {
-      handleRef.current.setRunning?.(true);
-    } else {
-      const size = { width: Math.max(2, host.clientWidth), height: Math.max(2, host.clientHeight) };
-      try {
-        handleRef.current = generator.mount(host, currentRef.current, size);
-        mounted.current = { id: generator.id, host };
-        setNote("");
-      } catch (err) {
-        setNote(`${generator.title} could not start: ${errorText(err)}`);
-      }
-    }
-    const handle = handleRef.current;
-    setCaps({
-      exports: handle?.exports?.().map((x) => x.label) ?? [],
-      png: typeof handle?.png === "function",
+    stageRef.current = stage;
+    stage.show(recipeRef.current);
+    const observer = new ResizeObserver(() => {
+      if (box) stage.resize(box.clientWidth, box.clientHeight);
     });
-  }, [host, generator, visible]);
+    if (box) observer.observe(box);
+    const ticker = window.setInterval(() => {
+      const next = stage.notes();
+      setNotes((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+    }, 500);
+    return () => {
+      window.clearInterval(ticker);
+      observer.disconnect();
+      stage.dispose();
+      stageRef.current = null;
+    };
+  }, [canvas]);
 
-  useEffect(
-    () => () => {
-      handleRef.current?.dispose();
-      handleRef.current = null;
-      mounted.current = null;
-    },
+  useEffect(() => {
+    stageRef.current?.show(recipe);
+  }, [recipe]);
+
+  useEffect(() => {
+    stageRef.current?.setVisible(visible);
+  }, [visible]);
+
+  const edit = useCallback((change: (r: Recipe) => Recipe) => setRecipe((r) => change(r)), []);
+  const editLayer = useCallback(
+    (key: string, change: (l: Layer) => Layer) =>
+      setRecipe((r) => ({ ...r, layers: r.layers.map((l) => (l.key === key ? change(l) : l)) })),
     [],
   );
-
-  useEffect(() => {
-    if (!host) return;
-    const observer = new ResizeObserver(() => {
-      if (host.clientWidth > 1 && host.clientHeight > 1) {
-        handleRef.current?.resize(host.clientWidth, host.clientHeight);
-      }
-    });
-    observer.observe(host);
-    return () => observer.disconnect();
-  }, [host]);
-
-  const apply = useCallback(
-    (id: string, raw: unknown, fromBus: boolean) => {
-      const dial = generator.dials.find((d) => d.id === id);
-      if (!dial || dial.type === "trigger") return;
-      const value = conform(dial, raw);
-      if (value === undefined || currentRef.current[id] === value) return;
-      currentRef.current = { ...currentRef.current, [id]: value };
-      setStored((prev) => ({
-        ...prev,
-        [generator.id]: { ...(prev[generator.id] ?? {}), [id]: value },
-      }));
-      handleRef.current?.set(id, value);
-      if (!fromBus && channel) void sendOsc(address(channel, id), [toArg(value)]);
-    },
-    [generator, channel],
-  );
-
-  const press = useCallback(
-    (id: string) => {
-      // On a channel the bus delivers the press back to this pane as well.
-      if (channel) void sendOsc(address(channel, id), []);
-      else handleRef.current?.trigger?.(id);
-    },
-    [channel],
-  );
-
-  useEffect(() => {
-    if (!channel) return;
-    return subscribeOsc(address(channel, "*"), (addr, args) => {
-      const id = addr.split("/").pop() ?? "";
-      const dial = generator.dials.find((d) => d.id === id);
-      if (!dial) return;
-      if (dial.type === "trigger") handleRef.current?.trigger?.(id);
-      else apply(id, args[0]?.value, true);
-    });
-  }, [channel, generator, apply]);
 
   const say = (text: string) => {
     setNote(text);
     window.setTimeout(() => setNote((now) => (now === text ? "" : now)), 2500);
   };
-  const attempt = async (done: string, work: () => Promise<void> | void) => {
+  const attempt = async (done: string, work: () => Promise<boolean | void> | boolean | void) => {
     try {
-      await work();
-      say(done);
+      if ((await work()) !== false) say(done);
     } catch (err) {
       setNote(errorText(err));
     }
   };
-  const findExport = (label: string) => {
-    const item = handleRef.current?.exports?.().find((x) => x.label === label);
-    if (!item) throw new Error(`${generator.title} has no ${label} to hand over right now.`);
-    return item;
-  };
-  const base = exportName(generator.id, current);
 
   const harness: Harness = {
-    generator,
-    current,
-    channel,
-    caps,
+    recipe,
+    layer,
+    notes,
     note,
-    pick: (id) => setGeneratorId(findGenerator(id).id),
-    change: (id, raw) => apply(id, raw, false),
-    press,
-    setChannel: (text) => setChannelState(cleanChannel(text)),
-    setHost,
-    copyRecipe: () =>
-      attempt("Settings copied", () => copyText(recipeText(generator.id, currentRef.current))),
-    copyExport: (label) => attempt(`Copied the ${label}`, () => copyText(findExport(label).text)),
-    saveExport: (label) => attempt(`Saved the ${label}`, () => saveExport(base, findExport(label))),
-    savePng: () =>
-      attempt("Saved the PNG", () => {
-        const url = handleRef.current?.png?.();
-        if (!url) throw new Error(`${generator.title} has no picture to save right now.`);
-        savePng(base, url);
+    edit,
+    editLayer,
+    select: setSelected,
+    press: (id) => {
+      if (layer) stageRef.current?.trigger(layer.key, id);
+    },
+    resetView: () => stageRef.current?.resetView(),
+    setCanvas,
+    save: () => attempt("Recipe saved", () => saveRecipe(recipeRef.current)),
+    open: () =>
+      attempt("Recipe opened", async () => {
+        const opened = await openRecipe();
+        if (!opened) return false;
+        setRecipe(opened);
+        setSelected(opened.layers[opened.layers.length - 1]?.key);
+      }),
+    copy: () => attempt("Recipe copied", () => copyText(recipeText(recipeRef.current))),
+    picture: () =>
+      attempt("Picture saved", () => {
+        const url = stageRef.current?.png();
+        if (!url) throw new Error("There is no picture to save yet.");
+        savePng(recipeName(recipeRef.current), url);
       }),
   };
+
+  const [onReady] = useState(() => (e: DockviewReadyEvent) => {
+    let restored = false;
+    if (layoutRef.current) {
+      try {
+        e.api.fromJSON(layoutRef.current as Parameters<DockviewApi["fromJSON"]>[0]);
+        restored = PANE_IDS.every((id) => e.api.getPanel(id));
+      } catch {
+        restored = false;
+      }
+      if (!restored) e.api.clear();
+    }
+    if (!restored) arrange(e.api, api.width, api.height);
+    let timer = 0;
+    e.api.onDidLayoutChange(() => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        layoutRef.current = e.api.toJSON();
+        api.updateParameters({ layout: layoutRef.current });
+      }, 300);
+    });
+  });
 
   return (
     <HarnessCtx.Provider value={harness}>
       <div className="pi-root">
-        <SplitviewReact
-          className={themeGithubDark.className}
-          orientation={narrow ? Orientation.VERTICAL : Orientation.HORIZONTAL}
-          components={cells}
-          onReady={onSplitReady}
+        <DockviewReact
+          theme={themeGithubDark}
+          components={panes}
+          defaultTabComponent={PaneTab}
+          onReady={onReady}
+          disableFloatingGroups
+          hideBorders
         />
       </div>
     </HarnessCtx.Provider>

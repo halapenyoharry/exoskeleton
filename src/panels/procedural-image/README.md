@@ -1,27 +1,43 @@
 # procedural image
 
-One panel that loads any generator from `generators/`. The controls sit beside the picture in a Dockview Splitview inside the panel: a generator picker, that generator's own dials, a channel name, and copy and save. In a pane narrower than 460 pixels the controls go above the picture instead.
+A surface, with patterns applied to it in layers.
 
-## Generators
+## The three things
 
-A generator is a file on its own. It exports a name, a list of dials, and a `mount` function that starts drawing into an element and returns a handle (`generator.ts` is the whole contract). It knows nothing about Dockview, OSC or Exoskeleton.
+**Surface** (`surfaces.ts`): a mapping from two coordinates, u and v, to a point in space, plus how its edges are joined. Flat, cylinder, torus, sphere, Möbius strip, Klein bottle. The joining rule is per edge: open, wrap, or flip (wrap with the other coordinate reversed).
 
-To add one: write the file under `generators/`, then add it to the list in `generators/index.ts`. The panel draws its controls from the dial list.
+**Pattern** (`patterns.ts`): something computed over u and v that knows nothing about the surface. Each pattern says how it can be applied:
 
-Present now: greeble fill, greeble graph first, greeble scatter (one part-maker and one renderer under `generators/greeble/`), recursive subdivision, manifold, bouncing balls and fountain. Also orbital packing, concentric packing, growth, crystalline and topological layer, from `~/Projects/procedural_visuals`: their drawing code is under `generators/sketches/*.sketch.js` exactly as it stood in those pages, with only its reads of the page replaced, and `generators/sketches/adapt.ts` turns each into a generator. Crystalline carries one correction, noted at the top of its file: the original page drew nothing, because its clips to the canvas bounds kept the outside. The four before those are the visualizers of `../procedural-visuals-suite/`, which stays as it is; manifold uses that folder's `manifold-scene.ts` directly.
+- as **colour**, a picture laid on the surface;
+- as **height**, the same picture read as relief along the surface normal;
+- as **parts**, objects standing on the surface, each placed by its own u and v and turned to the normal there.
 
-## Panes
+Present now: greeble fill, greeble graph first and greeble scatter (parts); life (colour or height; its neighbours follow the surface's joining rule, and a click on the surface adds cells); the manifold shaders (colour only, used directly from `../procedural-visuals-suite/manifold-scene.ts`); recursive subdivision, orbital packing, concentric packing, growth, crystalline and topological layer (colour or height).
 
-Every setting lives in the pane's own params (`generator`, `values` per generator, `channel`), so several panes can be open at once and each is its own thing.
+**Layer** (`recipe.ts`): one pattern applied to the surface one way, with an amount and an on/off switch. Layers are ordered, bottom first. Colour layers are composited in order; height layers add; parts stand on the relief. When the top colour layer is the manifold shaders, their material replaces the composite.
 
-## Channel
+## The panes
 
-Panes with the same channel name move dials of the same name together over OSC at `/procedural-image/{channel}/{dial}`. An empty channel keeps a pane to itself. This is how two panes on different greeble generators share one seed.
+Inside the panel is a small Dockview with four panes: view, surface (the surface, its clock, and the layers), pattern (the selected layer's pattern and dials) and save. They can be dragged, stacked as tabs and resized within the panel; the arrangement is kept in the pane's params.
 
-## Copy and save
+## The recipe
 
-Copy settings gives the generator id and every dial value as JSON. A generator may also hand over text (the greeble description as JSON, the subdivision as SVG) and a PNG of what is on screen.
+The recipe is the whole state: surface, clock, layers. It lives in the pane's own params, so several panes can be open at once and each is its own thing.
+
+Saved to a file it is a TopoThink hypergraph: a node for the surface, a node per pattern in use, and one directed edge per layer (`i2t:predicate` `applied_to`, `i2t:edge_category` `reference`) with the pattern as source and the surface as target. Layers have an order and a hypergraph has none, so each layer edge carries `pi:order`. Keys of this panel's own are prefixed `pi:`. `recipe.test.ts` checks that a recipe survives the round trip.
+
+A recipe redraws the same picture when every pattern in it is driven by its seed. Life is, until someone clicks the surface: painted cells are not in the recipe. Each pattern carries a version number for the day its code changes what a recipe draws.
+
+## Adding things
+
+A pattern: write it in `patterns.ts` (or write a canvas generator under `generators/`, see `generator.ts`) and add it to the list at the bottom of `patterns.ts`. A surface: add an entry to the list in `surfaces.ts` with its `point` function and joining rule; `surfaces.test.ts` checks the two agree.
+
+The sketches under `generators/sketches/*.sketch.js` are the drawing code of `~/Projects/procedural_visuals` exactly as it stood, with only its reads of the page replaced. Crystalline carries one correction, noted at the top of its file.
 
 ## Hidden tabs
 
-A hidden tab draws nothing. A generator whose handle has `setRunning` is stopped and restarted; one without it is taken down and started again when the tab shows.
+A hidden tab draws nothing: the stage stops its frames and tells every pattern to stop.
+
+## Not here yet
+
+One pattern controlling where another applies. Patterns that wrap cleanly at a joined edge (only life does). Painted life cells in the recipe. An animation export. A Tauri save path for the picture (`src/utils/file-io.ts` saves text only).
