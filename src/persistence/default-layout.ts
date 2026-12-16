@@ -23,7 +23,7 @@ import {
   shouldSeedPresetDocument,
 } from "./presets.ts";
 import { CURRENT_VERSION } from "./storage.ts";
-import { openSeedDocument, seedDocumentUrl } from "../data/seed-document.ts";
+import { ensureInitialBundle } from "../bundle/sample-bundles.ts";
 import { leaves, pruneRoot, type GridNode, type LeafData } from "./deck.ts";
 import {
   DOCUMENT_PANEL_ID,
@@ -32,6 +32,7 @@ import {
   isPhoneWidth,
   migrateEdgeLayout,
   openDocument,
+  openEdgeTab,
   precreateEdgeGroups,
   syncDocumentEdgeHeader,
 } from "./document-edge.ts";
@@ -110,18 +111,15 @@ export const panelRegistry: RegistryEntry[] = [
     position: { referencePanel: "tempo-clock", direction: "within" },
     introducedAt: 4,
   },
-  // v5 — JSON visualizer suite. The six viewer panels group into one tab
+  // v5 — Bundle drawer & visualizer suite. The viewer panels group into one tab
   // strip (direction: "within") so users get a switchable visualization area,
-  // not six separate splits.
-  // json-edit is the DOCUMENT: it is not a grid pane. It lives in the left
-  // edge group ("document-edge", see document-edge.ts), which every layout
-  // build/restore ensures. Its registry entry exists so pickers list it and
-  // viewers can name it as a companion; addRegistryPanel/addOrFocusPanel route
-  // it to the edge (the `position` below is never used for placement).
+  // not separate splits.
+  // bundle-drawer lives in the left edge group ("document-edge", see
+  // document-edge.ts), which every layout build/restore ensures.
   {
-    id: "json-edit",
-    component: "json-edit",
-    title: "json-edit",
+    id: "bundle-drawer",
+    component: "bundle-drawer",
+    title: "bundles",
     position: { referencePanel: "editor", direction: "below" },
     introducedAt: 5,
   },
@@ -131,7 +129,6 @@ export const panelRegistry: RegistryEntry[] = [
     title: "tree",
     position: { referencePanel: "tempo-clock", direction: "right" },
     introducedAt: 5,
-    companions: ["json-edit"],
   },
   {
     id: "json-graph",
@@ -139,7 +136,6 @@ export const panelRegistry: RegistryEntry[] = [
     title: "graph",
     position: { referencePanel: "json-tree", direction: "within" },
     introducedAt: 5,
-    companions: ["json-edit"],
   },
   {
     id: "json-cytoscape",
@@ -147,7 +143,6 @@ export const panelRegistry: RegistryEntry[] = [
     title: "cyto",
     position: { referencePanel: "json-tree", direction: "within" },
     introducedAt: 5,
-    companions: ["json-edit"],
   },
   {
     id: "json-graph3d",
@@ -155,7 +150,6 @@ export const panelRegistry: RegistryEntry[] = [
     title: "3d",
     position: { referencePanel: "json-tree", direction: "within" },
     introducedAt: 5,
-    companions: ["json-edit"],
   },
   {
     id: "json-circles",
@@ -163,7 +157,6 @@ export const panelRegistry: RegistryEntry[] = [
     title: "circles",
     position: { referencePanel: "json-tree", direction: "within" },
     introducedAt: 5,
-    companions: ["json-edit"],
   },
   {
     id: "json-mass",
@@ -171,7 +164,6 @@ export const panelRegistry: RegistryEntry[] = [
     title: "mass",
     position: { referencePanel: "json-tree", direction: "within" },
     introducedAt: 5,
-    companions: ["json-edit"],
   },
   // v6 — json-dyadic: categorical viewer for TopoThink dyadic JSON.
   // First panel in the json-* group that respects the four-category edge
@@ -185,7 +177,6 @@ export const panelRegistry: RegistryEntry[] = [
     title: "dyadic",
     position: { referencePanel: "json-tree", direction: "within" },
     introducedAt: 6,
-    companions: ["json-edit"],
   },
   // v11 — json-graph3d-inspect: reading-oriented sibling of json-graph3d.
   // Text-sprite nodes, inline edge roles, category colors, containment hulls.
@@ -195,7 +186,6 @@ export const panelRegistry: RegistryEntry[] = [
     title: "3D-Inspect",
     position: { referencePanel: "json-graph3d", direction: "within" },
     introducedAt: 11,
-    companions: ["json-edit"],
   },
   // v9 — topology-extract: ingestion furnace for the info2topo pipeline.
   // Takes source text, runs AI extraction, and pushes normalized-dyadic
@@ -265,7 +255,6 @@ export const panelRegistry: RegistryEntry[] = [
     title: "attention",
     position: { referencePanel: "json-tree", direction: "within" },
     introducedAt: 8,
-    companions: ["json-edit"],
   },
   // json-cosmos: cosmos.gl GPU force graph for big documents. Not auto-added:
   // reach it via the ⊞ menu, the + picker, or the Everything preset.
@@ -274,7 +263,6 @@ export const panelRegistry: RegistryEntry[] = [
     component: "json-cosmos",
     title: "cosmos",
     introducedAt: 11,
-    companions: ["json-edit"],
   },
 ];
 
@@ -412,10 +400,10 @@ export function migrateSavedLayout(
     .replace(/"wordWrap"\s*:\s*"on"/g, '"lineWrapping":true')
     .replace(/"wordWrap"\s*:\s*"off"/g, '"lineWrapping":false')
     .replace(/"minimap"\s*:\s*(true|false),?/g, "");
-  // Drop panels whose component was removed so fromJSON never throws.
-  const cleaned = dropUnknownPanels(JSON.parse(json) as SerializedDockview);
-  // Document edge: json-edit in the grid moves to the left edge; the old
-  // left-edge settings group moves to the right edge.
+  // Upgrade legacy json-edit -> bundle-drawer on the document edge first, then
+  // drop panels whose component was removed so fromJSON never throws.
+  const edgeMigrated = migrateEdgeLayout(JSON.parse(json) as SerializedDockview, opts);
+  const cleaned = dropUnknownPanels(edgeMigrated);
   return migrateEdgeLayout(cleaned, opts);
 }
 
@@ -547,23 +535,103 @@ export function ensureCompanions(api: DockviewApi, id: string) {
   }
 }
 
-/** The one call sites should use to summon a panel by id: focuses it if
- *  it's already open, adds it (at its registry position) if not, and
- *  ensures its companions exist either way. */
+/**
+ * Spawn a panel instance for `componentId`.
+ * - Edge singletons (`bundle-drawer`, `settings`, `menu`, `status-bar-panel`)
+ *   focus/open their edge panel instead of duplicating.
+ * - For any grid panel: if no canonical instance (`id === componentId`) is open
+ *   yet, creates it with `id: componentId`; if an instance already exists on
+ *   screen, mints a fresh independent instance `${componentId}-${shortId}` with
+ *   its own `params` (merging registry defaults + `opts.params` + `bundleId`),
+ *   positioned in `opts.referenceGroup` or beside an existing group.
+ */
+export function spawnPanelInstance(
+  api: DockviewApi,
+  componentId: string,
+  opts?: { bundleId?: string; params?: Record<string, unknown>; referenceGroup?: string },
+): IDockviewPanel | undefined {
+  if (componentId === DOCUMENT_PANEL_ID) {
+    openDocument(api, isPhoneWidth());
+    return api.getPanel(DOCUMENT_PANEL_ID);
+  }
+  if (componentId === "settings" || componentId === "menu") {
+    openEdgeTab(api, componentId, isPhoneWidth());
+    return api.getPanel(componentId);
+  }
+  if (componentId === "status-bar-panel" || componentId === "status-bar") {
+    return ensureStatusBar(api);
+  }
+
+  const entry = getRegistryEntry(componentId);
+  if (entry && !isPanelSupported(entry)) return undefined;
+
+  const extraParams: Record<string, unknown> = {
+    ...(opts?.params ?? {}),
+    ...(opts?.bundleId !== undefined ? { bundleId: opts.bundleId } : {}),
+  };
+  const hasExtra = Object.keys(extraParams).length > 0;
+  const customPosition: AddPanelPositionOptions | undefined = opts?.referenceGroup
+    ? { referenceGroup: opts.referenceGroup }
+    : undefined;
+
+  const existing = api.getPanel(componentId);
+  if (!existing) {
+    if (!entry) return undefined;
+    const panel = addRegistryPanel(api, entry, hasExtra ? extraParams : undefined, customPosition);
+    ensureCompanions(api, componentId);
+    panel?.api.setActive();
+    return panel;
+  }
+
+  let newId = "";
+  do {
+    newId = `${componentId}-${Math.random().toString(36).slice(2, 6)}`;
+  } while (api.getPanel(newId));
+
+  let position: AddPanelPositionOptions;
+  if (customPosition) {
+    position = customPosition;
+  } else if (existing.api.location.type === "grid" || existing.api.location.type === "floating") {
+    position = { referencePanel: existing.id, direction: "right" };
+  } else {
+    const anchor = mainGridAnchor(api);
+    position = anchor ? { referencePanel: anchor.id, direction: "right" } : { direction: "right" };
+  }
+
+  const mergedParams =
+    entry?.params || hasExtra ? { ...(entry?.params ?? {}), ...extraParams } : undefined;
+
+  try {
+    const panel = api.addPanel({
+      id: newId,
+      component: entry?.component ?? componentId,
+      title: entry?.title ?? componentId,
+      position,
+      ...(mergedParams ? { params: mergedParams } : {}),
+    });
+    ensureCompanions(api, componentId);
+    panel?.api.setActive();
+    return panel;
+  } catch (e) {
+    console.warn(`[exoskeleton] spawnPanelInstance ${componentId} failed:`, e);
+    return undefined;
+  }
+}
+
+/** Summon a panel by id: focuses it if it's already open, adds it (at its
+ *  registry position) if not, and ensures its companions exist either way. */
 export function addOrFocusPanel(api: DockviewApi, id: string) {
   if (id === DOCUMENT_PANEL_ID) {
-    // The document edge opens and takes focus; no second canonical copy.
     openDocument(api, isPhoneWidth());
     return;
   }
   const existing = api.getPanel(id);
   if (existing) {
     existing.api.setActive();
-  } else {
-    const entry = getRegistryEntry(id);
-    if (entry && isPanelSupported(entry)) addRegistryPanel(api, entry);
+    ensureCompanions(api, id);
+    return;
   }
-  ensureCompanions(api, id);
+  spawnPanelInstance(api, id);
 }
 
 /** Build a specific layout preset on the given Dockview grid.
@@ -662,40 +730,14 @@ function finishPreset(api: DockviewApi, presetId: string, phone: boolean = isPho
   seedPresetDocument(presetId);
 }
 
-/** True when a bus value is worth drawing (not absent, null, "", {} or []). */
-function hasContent(v: unknown): boolean {
-  if (v === undefined || v === null || v === "") return false;
-  if (Array.isArray(v)) return v.length > 0;
-  if (typeof v === "object") return Object.keys(v as object).length > 0;
-  return true;
-}
-
-/** A build with VITE_SEED_DOCUMENT_URL opens its own document on any preset;
- *  otherwise JSON Lab and Everything open drawing something. Either way it
- *  happens only when the active document is empty: the build's document, or
- *  chapter one of The Epic of Elinor Jones ("Berry Thief"). Never overwrites
- *  an existing document. */
+/** Ensure the initial bundle (build seed or Berry Thief) is on the bundle bus
+ *  when opening JSON Lab or Everything in the browser. */
 function seedPresetDocument(presetId: string) {
   if (typeof window === "undefined") return;
-  const seedUrl = seedDocumentUrl();
-  if (!seedUrl && !shouldSeedPresetDocument(presetId)) return;
-  void (async () => {
-    try {
-      const [{ getJson }, { getActiveDocumentId }, { openLibraryDocument }] = await Promise.all([
-        import("../data/json-bus.ts"),
-        import("../osc/channels/index.ts"),
-        import("../data/library.ts"),
-      ]);
-      if (hasContent(getJson(getActiveDocumentId()))) return;
-      if (seedUrl) {
-        await openSeedDocument(seedUrl);
-        return;
-      }
-      await openLibraryDocument("berry-thief");
-    } catch (e) {
-      console.warn("[exoskeleton] could not seed the preset document:", e);
-    }
-  })();
+  if (!shouldSeedPresetDocument(presetId)) return;
+  void ensureInitialBundle().catch((e) => {
+    console.warn("[exoskeleton] could not seed the preset bundle:", e);
+  });
 }
 
 /** Build the default layout (called when no saved state exists). Web opens on

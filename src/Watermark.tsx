@@ -1,5 +1,5 @@
 import type { IWatermarkPanelProps } from "dockview-react";
-import { addOrFocusPanel, buildPreset } from "./persistence/default-layout";
+import { buildPreset, spawnPanelInstance } from "./persistence/default-layout";
 import { presets } from "./persistence/presets";
 import PanelPicker from "./PanelPicker";
 import "./Watermark.css";
@@ -35,7 +35,7 @@ export default function Watermark(props: IWatermarkPanelProps) {
         </div>
 
         <p className="watermark-hint">or summon one panel at a time:</p>
-        <PanelPicker onPick={(id) => addOrFocusPanel(api, id)} />
+        <PanelPicker onPick={(id) => spawnPanelInstance(api, id)} />
       </div>
     </div>
   );

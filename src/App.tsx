@@ -16,7 +16,8 @@ import LanWebview from "./panels/LanWebview";
 import TempoClockPanel from "./panels/tempo-clock/TempoClockPanel";
 import SettingsPanel from "./panels/settings/SettingsPanel";
 import PianoPanel from "./panels/piano/PianoPanel";
-import JsonEditPanel from "./panels/json-edit/JsonEditPanel";
+import BundleDrawerPanel, { BundleDrawerContext } from "./panels/bundle-drawer/BundleDrawerPanel";
+import { createBundleDrawerDriver } from "./bundle/drawer-driver";
 import JsonTreePanel from "./panels/json-tree/JsonTreePanel";
 import JsonCirclesPanel from "./panels/json-circles/JsonCirclesPanel";
 import JsonGraphPanel from "./panels/json-graph/JsonGraphPanel";
@@ -30,7 +31,6 @@ import { loadDeckOptIn, saveDeckOptIn } from "./chrome-settings";
 import { DECK_QUERY, buildDeckLayout, reconcileLayouts } from "./persistence/deck";
 import { exoPanel } from "./PanelRoot";
 import {
-  addOrFocusPanel,
   applyWorkspaceState,
   buildDefaultLayout,
   ensureStatusBar,
@@ -38,6 +38,7 @@ import {
   migrateSavedLayout,
   repairLayout,
   resetLayout,
+  spawnPanelInstance,
 } from "./persistence/default-layout";
 import {
   createWorkspace,
@@ -120,7 +121,7 @@ const components = {
   settings: exoPanel(SettingsPanel, "var(--accent-settings)"),
   piano: exoPanel(PianoPanel, "var(--accent-piano)"),
   scope: lazyPanel(ScopePanel, "var(--accent-scope)"),
-  "json-edit": exoPanel(JsonEditPanel, "var(--accent-json-edit)"),
+  "bundle-drawer": exoPanel(BundleDrawerPanel, "var(--accent-bundle-drawer)"),
   "json-tree": exoPanel(JsonTreePanel, "var(--accent-json-tree)"),
   "json-circles": exoPanel(JsonCirclesPanel, "var(--accent-json-circles)"),
   "json-mass": lazyPanel(JsonMassPanel, "var(--accent-json-mass)"),
@@ -181,6 +182,7 @@ export default function App() {
   }, [appState]);
 
   const mainApiRef = useRef<DockviewApi | null>(null);
+  const bundleDrawerDriver = useRef(createBundleDrawerDriver(() => mainApiRef.current)).current;
   const [isStatusBarVisible, setIsStatusBarVisible] = useState(false);
   // Deck (phone) mode: single group of pills. Ref for handlers, state for render.
   const deckModeRef = useRef(false);
@@ -752,7 +754,7 @@ export default function App() {
     activeWorkspaceId: appState?.activeWorkspaceId ?? "",
     isPanelOpen: (id) => !!mainApiRef.current?.getPanel(id),
     addPanel: (id) => {
-      if (mainApiRef.current) addOrFocusPanel(mainApiRef.current, id);
+      if (mainApiRef.current) spawnPanelInstance(mainApiRef.current, id);
       closeMenu();
     },
     switchWorkspace: handleSwitchWorkspace,
@@ -827,29 +829,31 @@ export default function App() {
 
   return (
     <MenuContext.Provider value={menuActions}>
-      <div className={`app-frame${deckMode ? " exo-deck" : ""}${phone ? " exo-phone" : ""}`}>
-        <DockviewReact
-          components={components}
-          theme={themeGithubDark}
-          // — chrome slots: see ColoredTab.tsx, Watermark.tsx, HeaderActions.tsx —
-          defaultTabComponent={ColoredTab}
-          leftHeaderActionsComponent={LeftHeaderActions}
-          watermarkComponent={Watermark}
-          rightHeaderActionsComponent={RightHeaderActions}
-          floatingGroupBounds="boundedWithinViewport"
-          onReady={onMainReady}
-        />
-        {!isStatusBarVisible && !deckMode && mainApiRef.current && (
-          <button
-            type="button"
-            className="status-bar-summoner-btn"
-            onClick={() => mountStatusBar(mainApiRef.current!)}
-            title="Summon Astromech Status Bar"
-          >
-            ⌬
-          </button>
-        )}
-      </div>
+      <BundleDrawerContext.Provider value={bundleDrawerDriver}>
+        <div className={`app-frame${deckMode ? " exo-deck" : ""}${phone ? " exo-phone" : ""}`}>
+          <DockviewReact
+            components={components}
+            theme={themeGithubDark}
+            // — chrome slots: see ColoredTab.tsx, Watermark.tsx, HeaderActions.tsx —
+            defaultTabComponent={ColoredTab}
+            leftHeaderActionsComponent={LeftHeaderActions}
+            watermarkComponent={Watermark}
+            rightHeaderActionsComponent={RightHeaderActions}
+            floatingGroupBounds="boundedWithinViewport"
+            onReady={onMainReady}
+          />
+          {!isStatusBarVisible && !deckMode && mainApiRef.current && (
+            <button
+              type="button"
+              className="status-bar-summoner-btn"
+              onClick={() => mountStatusBar(mainApiRef.current!)}
+              title="Summon Astromech Status Bar"
+            >
+              ⌬
+            </button>
+          )}
+        </div>
+      </BundleDrawerContext.Provider>
     </MenuContext.Provider>
   );
 }

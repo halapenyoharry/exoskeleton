@@ -4,6 +4,8 @@
 export type * from "./types.ts";
 export * from "./groupings.ts";
 export * from "./dyadic.ts";
+export * from "./hierarchy.ts";
+export * from "./layers.ts";
 export * from "./shards.ts";
 export * from "./stamp.ts";
 export * from "./fulltext.ts";
@@ -11,3 +13,4 @@ export * from "./bundle-bus.ts";
 export * from "./io.ts";
 export * from "./useBundleView.ts";
 export * from "./sample-bundles.ts";
+export * from "./drawer-driver.ts";

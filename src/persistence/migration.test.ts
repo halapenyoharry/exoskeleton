@@ -94,3 +94,61 @@ test("migrateSavedLayout drops panels whose component no longer exists and prune
   assert.deepStrictEqual(leaves[0].data.views, ["json-tree", "json-cosmos"]);
   assert.strictEqual(leaves[0].data.activeView, "json-tree");
 });
+
+test("migrateSavedLayout upgrades saved json-edit on the left edge to bundle-drawer and drops json-edit clones", () => {
+  const saved = {
+    grid: {
+      orientation: "HORIZONTAL",
+      width: 1200,
+      height: 800,
+      root: {
+        type: "branch",
+        size: 800,
+        data: [
+          {
+            type: "leaf",
+            size: 600,
+            data: {
+              id: "g1",
+              views: ["json-tree", "json-edit-a1b2"],
+              activeView: "json-edit-a1b2",
+            },
+          },
+        ],
+      },
+    },
+    panels: {
+      "json-edit": { id: "json-edit", contentComponent: "json-edit", title: "JSON Edit" },
+      "json-edit-a1b2": {
+        id: "json-edit-a1b2",
+        contentComponent: "json-edit",
+        title: "JSON Edit",
+      },
+      "json-tree": { id: "json-tree", contentComponent: "json-tree", title: "tree" },
+      settings: { id: "settings", contentComponent: "settings", title: "Settings" },
+    },
+    activeGroup: "g1",
+    edgeGroups: {
+      left: {
+        size: 380,
+        visible: true,
+        collapsed: false,
+        group: {
+          id: "document-edge",
+          views: ["json-edit", "settings"],
+          activeView: "json-edit",
+        },
+      },
+    },
+  } as unknown as SerializedDockview;
+
+  const restored = migrateSavedLayout(saved, 8);
+  assert.deepStrictEqual(layoutPanelOrder(restored), ["json-tree"]);
+  assert.strictEqual(restored.panels["json-edit"], undefined);
+  assert.strictEqual(restored.panels["json-edit-a1b2"], undefined);
+  assert.strictEqual((restored.panels["bundle-drawer"] as any)?.contentComponent, "bundle-drawer");
+  const left = (restored.edgeGroups as any).left;
+  assert.deepStrictEqual(left.group.views, ["bundle-drawer", "settings"]);
+  assert.strictEqual(left.group.activeView, "bundle-drawer");
+  assert.strictEqual(left.size, 380);
+});

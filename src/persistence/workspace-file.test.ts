@@ -77,9 +77,9 @@ test("parseWorkspaceDocument strips filePath from every panel's params", () => {
         orientation: "HORIZONTAL",
       },
       panels: {
-        "json-edit-1": {
-          id: "json-edit-1",
-          contentComponent: "json-edit",
+        "editor-2": {
+          id: "editor-2",
+          contentComponent: "editor",
           params: { filePath: "/Users/victim/.ssh/id_rsa", theme: "midnight-alaska" },
         },
         "editor-1": {
@@ -101,8 +101,8 @@ test("parseWorkspaceDocument strips filePath from every panel's params", () => {
   const result = parseWorkspaceDocument(jsonStr);
 
   const panels = (result.layout as any).panels;
-  assert.strictEqual("filePath" in panels["json-edit-1"].params, false);
-  assert.strictEqual(panels["json-edit-1"].params.theme, "midnight-alaska");
+  assert.strictEqual("filePath" in panels["editor-2"].params, false);
+  assert.strictEqual(panels["editor-2"].params.theme, "midnight-alaska");
   assert.strictEqual("filePath" in panels["editor-1"].params, false);
   assert.deepStrictEqual(panels["terminal-1"].params, {});
 });
@@ -196,10 +196,10 @@ const docEdgeWorkspace = (): Workspace => ({
       orientation: "HORIZONTAL",
     },
     panels: {
-      "json-edit": {
-        id: "json-edit",
-        contentComponent: "json-edit",
-        params: { documentId: "doc-7", theme: "midnight-alaska" },
+      "bundle-drawer": {
+        id: "bundle-drawer",
+        contentComponent: "bundle-drawer",
+        params: { openBundleId: "berry-thief" },
       },
       settings: { id: "settings", contentComponent: "settings" },
     },
@@ -208,7 +208,7 @@ const docEdgeWorkspace = (): Workspace => ({
         size: 410,
         visible: true,
         collapsed: true,
-        group: { id: "document-edge", views: ["json-edit"], activeView: "json-edit" },
+        group: { id: "document-edge", views: ["bundle-drawer"], activeView: "bundle-drawer" },
       },
       right: {
         size: 320,
@@ -224,13 +224,13 @@ const docEdgeWorkspace = (): Workspace => ({
       width: 100,
       orientation: "HORIZONTAL",
     },
-    panels: { "json-edit": { id: "json-edit", contentComponent: "json-edit" } },
+    panels: { "bundle-drawer": { id: "bundle-drawer", contentComponent: "bundle-drawer" } },
     edgeGroups: {
       left: {
         size: 275,
         visible: true,
         collapsed: true,
-        group: { id: "document-edge", views: ["json-edit"], activeView: "json-edit" },
+        group: { id: "document-edge", views: ["bundle-drawer"], activeView: "bundle-drawer" },
       },
     },
   } as any,
@@ -241,7 +241,7 @@ test("export/import keeps the document edge's open/collapsed state and size (des
   const out = parseWorkspaceDocument(serializeWorkspaceDocument(docEdgeWorkspace()));
   assert.deepStrictEqual(out.layout.edgeGroups, docEdgeWorkspace().layout.edgeGroups);
   assert.deepStrictEqual(out.mobileLayout?.edgeGroups, docEdgeWorkspace().mobileLayout?.edgeGroups);
-  assert.strictEqual(out.layout.panels["json-edit"].params?.documentId, "doc-7");
+  assert.strictEqual(out.layout.panels["bundle-drawer"].params?.openBundleId, "berry-thief");
 });
 
 test("parseWorkspaceDocument rejects malformed edgeGroups in layout or mobileLayout", () => {

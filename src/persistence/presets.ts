@@ -21,8 +21,8 @@ export interface LayoutPreset {
   name: string;
   description: string;
   /** Registry panel ids to mount, applied in registry order when no platform
-   *  layout is declared. The document (`json-edit`) is never part of a grid:
-   *  it always lives in the left edge, so it is filtered out of the resolved ids. */
+   *  layout is declared. The bundle drawer (`bundle-drawer`) is never part of a
+   *  grid: it always lives in the left edge, so it is filtered out of the resolved ids. */
   panelIds: string[];
   /** Preferred panel placements per platform. */
   layouts?: {
@@ -231,6 +231,6 @@ export function shouldSeedPresetDocument(presetId: string): boolean {
   return presetId === "json-lab" || presetId === "everything";
 }
 
-/** The document lives in the left edge, never in a preset's grid. (Literal
- *  id, not imported: this module stays dependency-free.) */
-const notDocument = (id: string) => id !== "json-edit";
+/** The bundle drawer lives in the left edge, never in a preset's grid. (Literal
+ *  ids, not imported: this module stays dependency-free.) */
+const notDocument = (id: string) => id !== "bundle-drawer" && id !== "json-edit";

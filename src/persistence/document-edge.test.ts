@@ -12,22 +12,20 @@ import {
   toggleDocument,
 } from "./document-edge.ts";
 import { buildDeckLayout, edgeViewIds, layoutPanelOrder, reconcileLayouts } from "./deck.ts";
+import { migrateSavedLayout } from "./default-layout.ts";
 
 /** The pre-2026-10-12 Cmd+B settings group id, as old saved layouts carry it. */
 const SETTINGS_EDGE_ID = "side-grid";
-import { migrateSavedLayout } from "./default-layout.ts";
 
-const p = (id: string, params?: Record<string, unknown>) => ({
+const p = (id: string, params?: Record<string, unknown>, component: string = id) => ({
   id,
-  contentComponent: id,
+  contentComponent: component,
   title: id,
   ...(params ? { params } : {}),
 });
 
-// A layout saved BEFORE the document edge: json-edit is a grid pane,
-// settings is open in the LEFT edge group, the status bar is the bottom edge.
-//   g1: json-edit   | (g2: json-tree over g3: editor)
-function legacy(): SerializedDockview {
+// A layout with bundle-drawer misplaced in the grid and settings in the legacy left-edge group.
+function misplacedDrawer(): SerializedDockview {
   return {
     grid: {
       orientation: "HORIZONTAL",
@@ -40,7 +38,7 @@ function legacy(): SerializedDockview {
           {
             type: "leaf",
             size: 400,
-            data: { id: "g1", views: ["json-edit"], activeView: "json-edit" },
+            data: { id: "g1", views: ["bundle-drawer"], activeView: "bundle-drawer" },
           },
           {
             type: "branch",
@@ -62,7 +60,7 @@ function legacy(): SerializedDockview {
       },
     },
     panels: {
-      "json-edit": p("json-edit", { documentId: "doc-7", followActive: false }),
+      "bundle-drawer": p("bundle-drawer", { openBundleId: "berry-thief" }),
       "json-tree": p("json-tree"),
       editor: p("editor"),
       settings: p("settings"),
@@ -97,8 +95,12 @@ const gridIds = (l: SerializedDockview) => {
   return out;
 };
 
-test("json-edit in the grid moves to the document edge; empty grid group is removed", () => {
-  const next = migrateEdgeLayout(legacy());
+test("DOCUMENT_PANEL_ID is bundle-drawer", () => {
+  assert.strictEqual(DOCUMENT_PANEL_ID, "bundle-drawer");
+});
+
+test("bundle-drawer in the grid moves to the document edge; empty grid group is removed", () => {
+  const next = migrateEdgeLayout(misplacedDrawer());
   assert.deepStrictEqual(gridIds(next).sort(), ["editor", "json-tree"]);
   assert.ok(!JSON.stringify(next.grid.root).includes('"g1"'), "the emptied grid group is gone");
   const left = edges(next).left;
@@ -106,30 +108,104 @@ test("json-edit in the grid moves to the document edge; empty grid group is remo
   assert.deepStrictEqual(left.group.views, [DOCUMENT_PANEL_ID, "settings"]);
   assert.strictEqual(left.group.activeView, DOCUMENT_PANEL_ID);
   assert.strictEqual(left.visible, true);
-  assert.ok(!left.collapsed, "desktop: a migrated document is expanded, it was on screen before");
-  // panel state (and so the document it edits) rides along
-  assert.deepStrictEqual(next.panels["json-edit"].params, {
-    documentId: "doc-7",
-    followActive: false,
-  });
-  // the removed leaf was the active group: activeGroup points at a surviving one
+  assert.ok(!left.collapsed, "desktop: a migrated drawer is expanded, it was on screen before");
+  assert.deepStrictEqual(next.panels["bundle-drawer"].params, { openBundleId: "berry-thief" });
   assert.ok(["g2", "g3"].includes(next.activeGroup as string));
-  // the source is not mutated
-  assert.deepStrictEqual(gridIds(legacy()).sort(), ["editor", "json-edit", "json-tree"]);
+  assert.deepStrictEqual(gridIds(misplacedDrawer()).sort(), [
+    "bundle-drawer",
+    "editor",
+    "json-tree",
+  ]);
+});
+
+test("a saved v8 layout carrying json-edit on the left edge migrates cleanly to bundle-drawer", () => {
+  const savedV8: SerializedDockview = {
+    grid: {
+      orientation: "HORIZONTAL",
+      width: 1200,
+      height: 800,
+      root: {
+        type: "branch",
+        size: 800,
+        data: [
+          {
+            type: "leaf",
+            size: 800,
+            data: { id: "g1", views: ["json-tree"], activeView: "json-tree" },
+          },
+        ],
+      },
+    },
+    panels: {
+      "json-edit": {
+        id: "json-edit",
+        contentComponent: "json-edit",
+        title: "JSON Edit",
+        params: { documentId: "doc-7", followActive: true },
+        view: { content: { id: "json-edit" }, tab: { id: "default" } },
+      },
+      settings: p("settings"),
+      menu: p("menu"),
+      "json-tree": p("json-tree"),
+      "status-bar": p("status-bar", undefined, "status-bar-panel"),
+    },
+    activeGroup: "g1",
+    edgeGroups: {
+      left: {
+        size: 410,
+        visible: true,
+        collapsed: false,
+        group: {
+          id: DOCUMENT_EDGE_ID,
+          views: ["json-edit", "settings", "menu"],
+          activeView: "json-edit",
+        },
+      },
+    },
+  } as unknown as SerializedDockview;
+
+  const next = migrateSavedLayout(savedV8, 8);
+  assert.strictEqual(next.panels["json-edit"], undefined);
+  assert.ok(next.panels["bundle-drawer"], "bundle-drawer panel entry is created");
+  assert.strictEqual((next.panels["bundle-drawer"] as any).contentComponent, "bundle-drawer");
+  assert.strictEqual((next.panels["bundle-drawer"] as any).view.content.id, "bundle-drawer");
+  assert.strictEqual((next.panels["bundle-drawer"] as any).title, "bundles");
+  assert.deepStrictEqual(edges(next).left.group.views, ["bundle-drawer", "settings", "menu"]);
+  assert.strictEqual(edges(next).left.group.activeView, "bundle-drawer");
+  assert.strictEqual(edges(next).left.size, 410);
+  assert.strictEqual(edges(next).left.collapsed, false);
+});
+
+test("a pre-edge layout with json-edit in the grid upgrades to bundle-drawer on the left edge", () => {
+  const preEdge = misplacedDrawer();
+  (preEdge.grid.root as any).data[0].data = {
+    id: "g1",
+    views: ["json-edit"],
+    activeView: "json-edit",
+  };
+  delete (preEdge.panels as any)["bundle-drawer"];
+  (preEdge.panels as any)["json-edit"] = p("json-edit", { documentId: "default" });
+
+  const next = migrateSavedLayout(preEdge, 8);
+  assert.ok(!gridIds(next).includes("json-edit"));
+  assert.strictEqual(next.panels["json-edit"], undefined);
+  assert.ok(next.panels["bundle-drawer"]);
+  assert.deepStrictEqual(edges(next).left.group.views, ["bundle-drawer", "settings"]);
+  assert.strictEqual(edges(next).left.group.activeView, "bundle-drawer");
 });
 
 test("a legacy left-edge settings group folds into the document edge; status bar untouched", () => {
-  const next = migrateEdgeLayout(legacy());
+  const next = migrateEdgeLayout(misplacedDrawer());
   const e = edges(next);
   assert.ok(!e.right, "no right edge group any more");
   assert.strictEqual(e.left.group.id, DOCUMENT_EDGE_ID);
-  assert.deepStrictEqual(e.left.group.views, ["json-edit", "settings"]);
+  assert.deepStrictEqual(e.left.group.views, ["bundle-drawer", "settings"]);
   assert.strictEqual(e.left.size, 360);
-  assert.deepStrictEqual(e.bottom, edges(legacy()).bottom);
+  assert.deepStrictEqual(e.bottom, edges(misplacedDrawer()).bottom);
 });
 
-test("settings alone on the left (no json-edit anywhere): the group becomes the document edge holding settings", () => {
-  const l = legacy();
+test("settings alone on the left (no bundle-drawer anywhere): the group becomes the document edge holding settings", () => {
+  const l = misplacedDrawer();
   l.grid = {
     ...l.grid,
     root: {
@@ -140,7 +216,7 @@ test("settings alone on the left (no json-edit anywhere): the group becomes the 
       ],
     },
   } as unknown as SerializedDockview["grid"];
-  delete (l.panels as any)["json-edit"];
+  delete (l.panels as any)["bundle-drawer"];
   delete (l.panels as any)["json-tree"];
   const next = migrateEdgeLayout(l);
   assert.strictEqual(edges(next).left.group.id, DOCUMENT_EDGE_ID);
@@ -149,12 +225,15 @@ test("settings alone on the left (no json-edit anywhere): the group becomes the 
 });
 
 test("on a phone the migrated document edge starts collapsed", () => {
-  assert.strictEqual(edges(migrateEdgeLayout(legacy(), { phone: true })).left.collapsed, true);
-  assert.ok(!edges(migrateEdgeLayout(legacy(), { phone: false })).left.collapsed);
+  assert.strictEqual(
+    edges(migrateEdgeLayout(misplacedDrawer(), { phone: true })).left.collapsed,
+    true,
+  );
+  assert.ok(!edges(migrateEdgeLayout(misplacedDrawer(), { phone: false })).left.collapsed);
 });
 
 test("phone forces an already-migrated, expanded document edge to start collapsed; size is kept", () => {
-  const migrated = migrateEdgeLayout(legacy());
+  const migrated = migrateEdgeLayout(misplacedDrawer());
   edges(migrated).left.size = 410;
   const phone = migrateEdgeLayout(migrated, { phone: true });
   assert.strictEqual(edges(phone).left.collapsed, true);
@@ -163,27 +242,27 @@ test("phone forces an already-migrated, expanded document edge to start collapse
 });
 
 test("migration is idempotent and returns the same object when nothing changes", () => {
-  const once = migrateEdgeLayout(legacy());
+  const once = migrateEdgeLayout(misplacedDrawer());
   assert.strictEqual(migrateEdgeLayout(once), once);
-  const phoneOnce = migrateEdgeLayout(legacy(), { phone: true });
+  const phoneOnce = migrateEdgeLayout(misplacedDrawer(), { phone: true });
   assert.strictEqual(migrateEdgeLayout(phoneOnce, { phone: true }), phoneOnce);
 });
 
-test("clones (json-edit-xxxx) stay in the grid; only the exact canonical id moves", () => {
-  const l = legacy();
-  (l.grid.root as any).data[1].data[0].data.views = ["json-tree", "json-edit-ab12"];
-  l.panels["json-edit-ab12"] = p("json-edit-ab12") as any;
+test("spawned viewer instances (json-tree-xxxx) stay in the grid; only canonical edge ids move", () => {
+  const l = misplacedDrawer();
+  (l.grid.root as any).data[1].data[0].data.views = ["json-tree", "json-tree-ab12"];
+  l.panels["json-tree-ab12"] = p("json-tree-ab12", { bundleId: "state-chain" }, "json-tree") as any;
   const next = migrateEdgeLayout(l);
-  assert.ok(gridIds(next).includes("json-edit-ab12"));
-  assert.ok(!gridIds(next).includes("json-edit"));
+  assert.ok(gridIds(next).includes("json-tree-ab12"));
+  assert.ok(!gridIds(next).includes("bundle-drawer"));
 });
 
-test("json-edit in a floating group moves too; an emptied floating group is dropped", () => {
-  const l = legacy();
+test("bundle-drawer in a floating group moves too; an emptied floating group is dropped", () => {
+  const l = misplacedDrawer();
   (l.grid.root as any).data[0].data.views = ["editor"];
   l.floatingGroups = [
     {
-      data: { id: "f1", views: ["json-edit"], activeView: "json-edit" },
+      data: { id: "f1", views: ["bundle-drawer"], activeView: "bundle-drawer" },
       position: { left: 10, top: 10, width: 300, height: 300 },
     },
   ] as any;
@@ -193,20 +272,19 @@ test("json-edit in a floating group moves too; an emptied floating group is drop
 });
 
 test("a grid copy next to an existing document edge is dropped; the edge entry wins", () => {
-  const migrated = migrateEdgeLayout(legacy());
+  const migrated = migrateEdgeLayout(misplacedDrawer());
   edges(migrated).left.size = 500;
   edges(migrated).left.collapsed = true;
-  // pretend a stale grid also still lists json-edit
-  (migrated.grid.root as any).data[0].data.views.push("json-edit");
+  (migrated.grid.root as any).data[0].data.views.push("bundle-drawer");
   const next = migrateEdgeLayout(migrated);
-  assert.ok(!gridIds(next).includes("json-edit"));
+  assert.ok(!gridIds(next).includes("bundle-drawer"));
   assert.strictEqual(edges(next).left.size, 500);
   assert.strictEqual(edges(next).left.collapsed, true);
   assert.deepStrictEqual(edges(next).left.group.views, [DOCUMENT_PANEL_ID, "settings"]);
 });
 
-test("a json-edit-only grid migrates to an empty grid with the document on the edge", () => {
-  const l = legacy();
+test("a bundle-drawer-only grid migrates to an empty grid with the drawer on the edge", () => {
+  const l = misplacedDrawer();
   l.grid = {
     ...l.grid,
     root: {
@@ -216,7 +294,7 @@ test("a json-edit-only grid migrates to an empty grid with the document on the e
         {
           type: "leaf",
           size: 400,
-          data: { id: "g1", views: ["json-edit"], activeView: "json-edit" },
+          data: { id: "g1", views: ["bundle-drawer"], activeView: "bundle-drawer" },
         },
       ],
     },
@@ -228,7 +306,7 @@ test("a json-edit-only grid migrates to an empty grid with the document on the e
 });
 
 test("migrateSavedLayout runs the edge migration (every load path goes through it)", () => {
-  const next = migrateSavedLayout(legacy(), 11, { phone: true });
+  const next = migrateSavedLayout(misplacedDrawer(), 11, { phone: true });
   assert.strictEqual(edges(next).left.group.id, DOCUMENT_EDGE_ID);
   assert.strictEqual(edges(next).left.collapsed, true);
   assert.ok(!edges(next).right);
@@ -237,46 +315,33 @@ test("migrateSavedLayout runs the edge migration (every load path goes through i
 // ---- deck / reconcile leave edge groups alone ------------------------------
 
 test("edgeViewIds lists every panel living in an edge group", () => {
-  const next = migrateEdgeLayout(legacy());
-  assert.deepStrictEqual(edgeViewIds(next).sort(), ["json-edit", "settings", "status-bar"]);
+  const next = migrateEdgeLayout(misplacedDrawer());
+  assert.deepStrictEqual(edgeViewIds(next).sort(), ["bundle-drawer", "settings", "status-bar"]);
 });
 
-test("deck: the document stays on its edge, is not a deck tab, and its state is kept", () => {
-  const grid = migrateEdgeLayout(legacy());
+test("deck: the drawer stays on its edge, is not a deck tab, and its state is kept", () => {
+  const grid = migrateEdgeLayout(misplacedDrawer());
   const deck = buildDeckLayout(grid);
   assert.deepStrictEqual(layoutPanelOrder(deck), ["json-tree", "editor"]);
   assert.deepStrictEqual(deck.edgeGroups, grid.edgeGroups);
-  assert.deepStrictEqual(deck.panels["json-edit"].params, {
-    documentId: "doc-7",
-    followActive: false,
-  });
+  assert.deepStrictEqual(deck.panels["bundle-drawer"].params, { openBundleId: "berry-thief" });
   assert.ok(deck.panels["settings"] && deck.panels["status-bar"]);
 });
 
-test("reconcile never folds the document into the grid, either way", () => {
-  const grid = migrateEdgeLayout(legacy());
+test("reconcile never folds the drawer into the grid, either way", () => {
+  const grid = migrateEdgeLayout(misplacedDrawer());
   const deck = buildDeckLayout(grid);
-  edges(deck).left.collapsed = true; // the phone collapsed its own copy
+  edges(deck).left.collapsed = true;
   const backToGrid = reconcileLayouts(grid, deck);
-  assert.ok(!gridIds(backToGrid).includes("json-edit"));
+  assert.ok(!gridIds(backToGrid).includes("bundle-drawer"));
   assert.deepStrictEqual(
     backToGrid.edgeGroups,
     grid.edgeGroups,
     "the grid keeps its own edge state",
   );
   const backToDeck = reconcileLayouts(deck, grid);
-  assert.ok(!gridIds(backToDeck).includes("json-edit"));
+  assert.ok(!gridIds(backToDeck).includes("bundle-drawer"));
   assert.strictEqual(edges(backToDeck).left.collapsed, true, "the deck keeps its own edge state");
-});
-
-test("a legacy grid reconciled into a migrated deck still ends with one document, on the edge", () => {
-  const deck = buildDeckLayout(migrateEdgeLayout(legacy()));
-  // the saved grid is still legacy (json-edit is a pane there): reconcile adds it to the deck...
-  const merged = reconcileLayouts(deck, legacy());
-  // ...and the load-time migration (migrateSavedLayout) takes it back out.
-  const loaded = migrateSavedLayout(merged, 11);
-  assert.ok(!gridIds(loaded).includes("json-edit"));
-  assert.deepStrictEqual(edges(loaded).left.group.views, [DOCUMENT_PANEL_ID, "settings"]);
 });
 
 test("collapsed edge strip size is 26px on desktop and phone", () => {
@@ -286,12 +351,11 @@ test("collapsed edge strip size is 26px on desktop and phone", () => {
   assert.strictEqual(documentEdgeOptions({ phone: true, collapsed: true }).collapsedSize, 26);
 });
 
-test("toggleDocument switches to json-edit and keeps edge expanded when menu/settings is active", () => {
+test("toggleDocument switches to bundle-drawer and keeps edge expanded when menu/settings is active", () => {
   let collapsed = false;
   let activeId = "menu";
   const docPanel = {
     id: DOCUMENT_PANEL_ID,
-    // toggleDocument reads the edge group's own active tab.
     group: {
       get activePanel() {
         return { id: activeId };
@@ -322,16 +386,13 @@ test("toggleDocument switches to json-edit and keeps edge expanded when menu/set
     getEdgeGroup: () => edge,
   } as any;
 
-  // Menu is open in the expanded edge: toggleDocument switches to json-edit without collapsing
   toggleDocument(fakeApi, true);
   assert.strictEqual(collapsed, false);
   assert.strictEqual(activeId, DOCUMENT_PANEL_ID);
 
-  // Now json-edit is active in the expanded edge: toggleDocument collapses
   toggleDocument(fakeApi, true);
   assert.strictEqual(collapsed, true);
 
-  // openDocument expands and activates json-edit
   activeId = "menu";
   openDocument(fakeApi, true);
   assert.strictEqual(collapsed, false);

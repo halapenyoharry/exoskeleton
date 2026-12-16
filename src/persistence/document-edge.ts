@@ -1,12 +1,14 @@
-// The document edge: the JSON document is not a pane, it is the thing plugged
-// in. It lives in a Dockview edge group on the LEFT of the shell (the settings
-// group is on the right), holding exactly one canonical `json-edit` panel.
+// The document edge: the loaded bundles are not a grid pane, they are the
+// topology plugged into the shell. They live in a Dockview edge group on the
+// LEFT of the shell, holding the canonical `bundle-drawer` panel alongside
+// `settings` and `menu`.
 //
 // This file owns three things, kept together so the contract is in one place:
 //   1. the ids/sizes that name the edge (constants);
-//   2. a pure layout migration over SerializedDockview (node-testable): a
-//      `json-edit` found in the grid/floating/popout moves to the document edge,
-//      and the legacy left-edge settings group moves to the right edge;
+//   2. a pure layout migration over SerializedDockview (node-testable):
+//      upgrades legacy `json-edit` to `bundle-drawer`, moves `bundle-drawer` /
+//      `settings` / `menu` found in the grid/floating/popout to the document
+//      edge, and folds any legacy left/right settings edge into it;
 //   3. small DockviewApi helpers (ensure / open / collapse / toggle).
 //
 // Only type imports from dockview: node tests load this file directly.
@@ -15,12 +17,13 @@ import type { DockviewApi, IDockviewPanel, SerializedDockview } from "dockview-r
 import { DECK_QUERY, leaves, pruneRoot, type GridNode, type LeafData } from "./deck.ts";
 import { isWebRuntime } from "./presets.ts";
 
-/** The canonical document panel. Clones are `json-edit-xxxx` (grid, allowed). */
-export const DOCUMENT_PANEL_ID = "json-edit";
+/** The canonical bundle drawer panel on the left edge. */
+export const DOCUMENT_PANEL_ID = "bundle-drawer";
+const LEGACY_DOCUMENT_PANEL_ID = "json-edit";
 export const DOCUMENT_EDGE = "left" as const;
 export const DOCUMENT_EDGE_ID = "document-edge";
 
-/** The other tabs that live in the document edge beside `json-edit`:
+/** The other tabs that live in the document edge beside `bundle-drawer`:
  *  settings (Cmd+B) and the menu (add panel / workspaces). */
 export const EDGE_TAB_IDS = ["settings", "menu"] as const;
 export type EdgeTabId = (typeof EDGE_TAB_IDS)[number];
@@ -103,16 +106,41 @@ function removeFromNonEdge(
   return { layout: out, found };
 }
 
+function upgradeLegacyPanelEntry(raw: Record<string, unknown>): Record<string, unknown> {
+  const next: Record<string, unknown> = {
+    ...raw,
+    id: DOCUMENT_PANEL_ID,
+    title: "bundles",
+  };
+  if ("contentComponent" in next || !("view" in next)) {
+    next.contentComponent = DOCUMENT_PANEL_ID;
+  }
+  if (next.view && typeof next.view === "object") {
+    const view = next.view as Record<string, unknown>;
+    const content =
+      view.content && typeof view.content === "object"
+        ? { ...(view.content as Record<string, unknown>), id: DOCUMENT_PANEL_ID }
+        : { id: DOCUMENT_PANEL_ID };
+    next.view = { ...view, content };
+  }
+  delete next.params;
+  return next;
+}
+
 /**
  * Bring a saved layout in line with the document-edge arrangement. Idempotent
  * and pure; returns the SAME object when nothing needs to change.
  *
- *  - the document edge (left) holds `json-edit`, `settings` and `menu`;
+ *  - upgrades legacy `json-edit` panel/view entries to `bundle-drawer` when
+ *    `layout.panels["json-edit"]` existed (or strips dangling `json-edit` view
+ *    references so `ensureDocumentEdge` creates `bundle-drawer`);
+ *  - the document edge (left) holds `bundle-drawer`, `settings` and `menu`;
  *  - any other left edge group (the pre-change Cmd+B settings group,
  *    id "side-grid") and any right edge group fold into it: their views join
  *    the document edge and the group goes away;
- *  - `json-edit` / `settings` / `menu` found in the grid, a floating group or
- *    a popout move to the document edge (empty grid groups are pruned);
+ *  - `bundle-drawer` / `json-edit` / `settings` / `menu` found in the grid, a
+ *    floating group or a popout move to the document edge (empty grid groups
+ *    are pruned);
  *  - on a phone the document edge always starts collapsed (it opens as a sheet).
  *
  * The status bar entry, sizes and collapsed flags survive untouched.
@@ -123,6 +151,22 @@ export function migrateEdgeLayout(
 ): SerializedDockview {
   const edges: EdgeMap = { ...((layout.edgeGroups ?? {}) as EdgeMap) };
   let changed = false;
+  let stripped: SerializedDockview = layout;
+  const hadLegacyPanel = Boolean(layout.panels?.[LEGACY_DOCUMENT_PANEL_ID]);
+
+  if (hadLegacyPanel) {
+    const nextPanels = { ...(stripped.panels ?? {}) };
+    const legacyEntry = nextPanels[LEGACY_DOCUMENT_PANEL_ID] as unknown as Record<string, unknown>;
+    delete nextPanels[LEGACY_DOCUMENT_PANEL_ID];
+    if (!nextPanels[DOCUMENT_PANEL_ID]) {
+      nextPanels[DOCUMENT_PANEL_ID] = upgradeLegacyPanelEntry(
+        legacyEntry,
+      ) as unknown as SerializedDockview["panels"][string];
+    }
+    stripped = { ...stripped, panels: nextPanels };
+    changed = true;
+  }
+
   const joining: string[] = [];
 
   if (edges.left?.group && edges.left.group.id !== DOCUMENT_EDGE_ID) {
@@ -136,36 +180,83 @@ export function migrateEdgeLayout(
     changed = true;
   }
 
-  let stripped: SerializedDockview = layout;
-  for (const id of [DOCUMENT_PANEL_ID, ...EDGE_TAB_IDS]) {
+  for (const id of [DOCUMENT_PANEL_ID, LEGACY_DOCUMENT_PANEL_ID, ...EDGE_TAB_IDS]) {
     const r = removeFromNonEdge(stripped, id);
     if (r.found) {
       stripped = r.layout;
-      joining.push(id);
+      if (id === LEGACY_DOCUMENT_PANEL_ID) {
+        if (stripped.panels?.[DOCUMENT_PANEL_ID]) joining.push(DOCUMENT_PANEL_ID);
+      } else {
+        joining.push(id);
+      }
       changed = true;
     }
   }
 
-  if (joining.length > 0) {
+  // Upgrade or strip legacy "json-edit" inside an existing document-edge left group.
+  if (
+    edges.left?.group?.id === DOCUMENT_EDGE_ID &&
+    edges.left.group.views.includes(LEGACY_DOCUMENT_PANEL_ID)
+  ) {
+    const canReplace = Boolean(stripped.panels?.[DOCUMENT_PANEL_ID]);
+    const nextViews: string[] = [];
+    for (const v of edges.left.group.views) {
+      const mapped = v === LEGACY_DOCUMENT_PANEL_ID ? (canReplace ? DOCUMENT_PANEL_ID : null) : v;
+      if (mapped && !nextViews.includes(mapped)) nextViews.push(mapped);
+    }
+    if (nextViews.length === 0) {
+      delete edges.left;
+    } else {
+      const prevActive = edges.left.group.activeView;
+      const mappedActive =
+        prevActive === LEGACY_DOCUMENT_PANEL_ID
+          ? canReplace
+            ? DOCUMENT_PANEL_ID
+            : undefined
+          : prevActive;
+      const activeView =
+        mappedActive && nextViews.includes(mappedActive) ? mappedActive : nextViews[0];
+      edges.left = {
+        ...edges.left,
+        group: { ...edges.left.group, views: nextViews, activeView },
+      };
+    }
+    changed = true;
+  }
+
+  // Normalize any legacy "json-edit" entries that folded in from side-grid / right edge.
+  const normalizedJoining = joining
+    .map((id) =>
+      id === LEGACY_DOCUMENT_PANEL_ID
+        ? stripped.panels?.[DOCUMENT_PANEL_ID]
+          ? DOCUMENT_PANEL_ID
+          : ""
+        : id,
+    )
+    .filter(Boolean);
+
+  if (normalizedJoining.length > 0) {
     const doc = edges.left?.group?.id === DOCUMENT_EDGE_ID ? edges.left : undefined;
     const have = new Set(doc?.group?.views ?? []);
     const views = [...(doc?.group?.views ?? [])];
-    for (const id of joining) {
-      if (!have.has(id) && (id === DOCUMENT_PANEL_ID || layout.panels?.[id])) {
+    for (const id of normalizedJoining) {
+      if (!have.has(id) && (id === DOCUMENT_PANEL_ID || stripped.panels?.[id])) {
         views.push(id);
         have.add(id);
       }
     }
-    // Keep the document first so the strip reads document, settings, menu.
-    views.sort((x, y) => (x === DOCUMENT_PANEL_ID ? -1 : y === DOCUMENT_PANEL_ID ? 1 : 0));
-    const activeView =
-      doc?.group?.activeView && have.has(doc.group.activeView) ? doc.group.activeView : views[0];
-    edges.left = {
-      size: doc?.size ?? DOCUMENT_EDGE_SIZE,
-      visible: doc?.visible ?? true,
-      ...(doc?.collapsed !== undefined ? { collapsed: doc.collapsed } : {}),
-      group: { ...(doc?.group ?? {}), id: DOCUMENT_EDGE_ID, views, activeView },
-    };
+    if (views.length > 0) {
+      // Keep bundle-drawer first so the strip reads bundles, settings, menu.
+      views.sort((x, y) => (x === DOCUMENT_PANEL_ID ? -1 : y === DOCUMENT_PANEL_ID ? 1 : 0));
+      const activeView =
+        doc?.group?.activeView && have.has(doc.group.activeView) ? doc.group.activeView : views[0];
+      edges.left = {
+        size: doc?.size ?? DOCUMENT_EDGE_SIZE,
+        visible: doc?.visible ?? true,
+        ...(doc?.collapsed !== undefined ? { collapsed: doc.collapsed } : {}),
+        group: { ...(doc?.group ?? {}), id: DOCUMENT_EDGE_ID, views, activeView },
+      };
+    }
   }
 
   const doc = edges.left;
@@ -301,7 +392,7 @@ export function toggleEdgeTab(api: DockviewApi, id: EdgeTabId, phone: boolean): 
 }
 
 /**
- * The left edge always exists and always holds the canonical `json-edit`.
+ * The left edge always exists and always holds the canonical `bundle-drawer`.
  * Idempotent: if the panel is already anywhere, nothing moves. When it has to
  * be (re)created, `open` picks expanded or collapsed (default collapsed);
  * the previously active panel keeps focus.
@@ -323,8 +414,8 @@ export function ensureDocumentEdge(
   try {
     const panel = api.addPanel({
       id: DOCUMENT_PANEL_ID,
-      component: "json-edit",
-      title: "JSON Edit",
+      component: "bundle-drawer",
+      title: "bundles",
       ...(opts.params ? { params: opts.params } : {}),
       position: { referenceGroup: edge.id },
     });
@@ -355,7 +446,7 @@ export function setDocumentOpen(api: DockviewApi, open: boolean, phone: boolean)
   else edge.collapse();
 }
 
-/** Expand the document edge and focus the canonical `json-edit`. When the
+/** Expand the document edge and focus the canonical `bundle-drawer`. When the
  *  panel is not on the edge (dragged into the grid), just focus it there. */
 export function openDocument(api: DockviewApi, phone: boolean): void {
   const panel = api.getPanel(DOCUMENT_PANEL_ID) ?? ensureDocumentEdge(api, { phone, open: true });

@@ -132,13 +132,13 @@ function checkEdgeGroups(layout: unknown, label: string): void {
  *
  * A workspace document is untrusted input — it's explicitly designed to be
  * shared between machines (export/import, starter workspaces for forks).
- * `EditorPanel` and `JsonEditPanel` both read `params.filePath` from disk
- * unconditionally on mount, with no confirmation. Without this, a crafted
- * .exo.json could point a panel at any file the app has fs access to (the
- * whole home directory) and have it silently read and displayed the moment
- * the workspace activates. Dropping the path is enough: the panel falls back
- * to its normal empty-buffer state, same as a file that's been deleted, and
- * the user re-opens the file themselves if they want it.
+ * `EditorPanel` reads `params.filePath` from disk unconditionally on mount,
+ * with no confirmation. Without this, a crafted .exo.json could point a panel
+ * at any file the app has fs access to (the whole home directory) and have it
+ * silently read and displayed the moment the workspace activates. Dropping the
+ * path is enough: the panel falls back to its normal empty-buffer state, same
+ * as a file that's been deleted, and the user re-opens the file themselves if
+ * they want it.
  */
 function stripPanelParams(workspace: Workspace, keys: readonly string[]): Workspace {
   const out = { ...workspace, layout: stripLayoutParams(workspace.layout, keys) };

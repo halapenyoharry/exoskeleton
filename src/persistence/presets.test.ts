@@ -16,6 +16,7 @@ import {
   isPanelSupported,
   panelRegistry,
   resetLayout,
+  spawnPanelInstance,
 } from "./default-layout.ts";
 
 test("presets have unique ids", () => {
@@ -60,33 +61,35 @@ test("all preset panelIds and layouts entries name real panelRegistry ids", () =
   }
 });
 
-test("resolvePresetPanelIds resolves empty array to every registry id but the document for everything preset", () => {
+test("resolvePresetPanelIds resolves empty array to every registry id but the bundle drawer for everything preset", () => {
   const allRegistryIds = panelRegistry.map((p) => p.id);
   const resolved = resolvePresetPanelIds("everything", allRegistryIds);
-  // json-edit is the document: it lives in the left edge, never in a preset's grid.
+  // bundle-drawer lives in the left edge, never in a preset's grid.
   assert.deepStrictEqual(
     resolved,
-    allRegistryIds.filter((id) => id !== "json-edit"),
+    allRegistryIds.filter((id) => id !== "bundle-drawer"),
   );
 });
 
-test("no preset puts json-edit in its grid or platform layouts (the left edge always has it)", () => {
+test("no preset puts bundle-drawer or json-edit in its grid or platform layouts (the left edge always has the drawer)", () => {
   const allRegistryIds = panelRegistry.map((p) => p.id);
   for (const preset of presets) {
-    assert.ok(!preset.panelIds.includes("json-edit"), `preset "${preset.id}" lists json-edit`);
-    assert.ok(
-      !resolvePresetPanelIds(preset.id, allRegistryIds).includes("json-edit"),
-      `preset "${preset.id}" resolves to a grid containing json-edit`,
-    );
-    for (const platform of ["desktop", "phone"] as const) {
-      const steps = resolvePresetPlacements(preset.id, platform, allRegistryIds) ?? [];
+    for (const edgeId of ["bundle-drawer", "json-edit"]) {
+      assert.ok(!preset.panelIds.includes(edgeId), `preset "${preset.id}" lists ${edgeId}`);
       assert.ok(
-        !steps.some((s) => s.id === "json-edit"),
-        `preset "${preset.id}" ${platform} layout contains json-edit`,
+        !resolvePresetPanelIds(preset.id, allRegistryIds).includes(edgeId),
+        `preset "${preset.id}" resolves to a grid containing ${edgeId}`,
       );
+      for (const platform of ["desktop", "phone"] as const) {
+        const steps = resolvePresetPlacements(preset.id, platform, allRegistryIds) ?? [];
+        assert.ok(
+          !steps.some((s) => s.id === edgeId),
+          `preset "${preset.id}" ${platform} layout contains ${edgeId}`,
+        );
+      }
     }
   }
-  assert.ok(!resolvePresetPanelIds("no-such-preset", allRegistryIds).includes("json-edit"));
+  assert.ok(!resolvePresetPanelIds("no-such-preset", allRegistryIds).includes("bundle-drawer"));
 });
 
 test("json-lab and everything open the document edge and seed Berry Thief; the rest do not", () => {
@@ -198,7 +201,13 @@ function createFakeDockviewApi() {
       edges.set(pos, edge);
       return edge;
     },
-    addPanel: (opts: { id: string; component: string; title?: string; position?: any }) => {
+    addPanel: (opts: {
+      id: string;
+      component: string;
+      title?: string;
+      params?: Record<string, unknown>;
+      position?: any;
+    }) => {
       const isEdge =
         opts.position &&
         "referenceGroup" in opts.position &&
@@ -206,6 +215,7 @@ function createFakeDockviewApi() {
       const panel = {
         id: opts.id,
         title: opts.title ?? opts.id,
+        params: opts.params ? { ...opts.params } : undefined,
         view: { contentComponent: opts.component },
         group: {
           header: { hidden: false },
@@ -218,6 +228,9 @@ function createFakeDockviewApi() {
           },
           setTitle: (t: string) => {
             panel.title = t;
+          },
+          updateParameters: (next: Record<string, unknown>) => {
+            panel.params = { ...(panel.params ?? {}), ...next };
           },
         },
       };
@@ -329,4 +342,29 @@ test("inspect-text puts the text viewer, text only, to the right of 3D Inspect o
   assert.strictEqual(phone?.[1].direction, "below");
   assert.deepStrictEqual(phone?.[1].params, { textOnly: true });
   assert.strictEqual(webDefaultPresetId("inspect-text"), "inspect-text");
+});
+
+test("spawnPanelInstance opens canonical id first, then mints independent instances with bundleId; edge singletons do not duplicate", () => {
+  const api = createFakeDockviewApi();
+  buildDefaultLayout(api, { web: false, phone: false });
+
+  const first = spawnPanelInstance(api, "json-graph3d-inspect", { bundleId: "berry-thief" });
+  assert.strictEqual(first?.id, "json-graph3d-inspect");
+  assert.deepStrictEqual(first?.params, { bundleId: "berry-thief" });
+
+  const second = spawnPanelInstance(api, "json-graph3d-inspect", {
+    bundleId: "state-chain",
+    params: { showLabels: true },
+  });
+  assert.ok(second && second.id.startsWith("json-graph3d-inspect-"));
+  assert.notStrictEqual(second.id, first.id);
+  assert.deepStrictEqual(second.params, { bundleId: "state-chain", showLabels: true });
+
+  // Edge singletons focus/expand the edge instead of spawning grid copies
+  const drawer1 = spawnPanelInstance(api, "bundle-drawer");
+  const drawer2 = spawnPanelInstance(api, "bundle-drawer");
+  assert.strictEqual(drawer1?.id, "bundle-drawer");
+  assert.strictEqual(drawer2?.id, "bundle-drawer");
+  assert.strictEqual(api.getEdgeGroup("left")?.isCollapsed(), false);
+  assert.ok(!api.gridPanelIds().includes("bundle-drawer"));
 });

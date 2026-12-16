@@ -1,0 +1,108 @@
+// Host driver connecting BundleDrawerPanel to the canonical bundle bus and
+// Dockview pane spawning / parameter updates.
+
+import type { DockviewApi } from "dockview-react";
+import type { BundleDrawerDriver } from "../panels/bundle-drawer/types.ts";
+import {
+  getBundle,
+  getDefaultBundleId,
+  listBundles,
+  listPaneBindings,
+  onBundleListChange,
+  onPaneBindingsChange,
+  putBundle,
+  registerPaneBinding,
+  removeBundle,
+  updatePaneBundle,
+} from "./bundle-bus.ts";
+import { defaultClosedEdges, listContainmentEdges } from "./groupings.ts";
+import { exportBundleDownload, openBundleDirectory } from "./io.ts";
+import { openSampleBundle, sampleBundles } from "./sample-bundles.ts";
+import {
+  isPanelSupported,
+  panelRegistry,
+  spawnPanelInstance,
+} from "../persistence/default-layout.ts";
+
+const BUNDLE_VIEW_COMPONENT_IDS = new Set([
+  "text-viewer",
+  "json-tree",
+  "json-graph",
+  "json-cytoscape",
+  "json-graph3d",
+  "json-circles",
+  "json-mass",
+  "json-dyadic",
+  "json-graph3d-inspect",
+  "json-attention",
+  "json-cosmos",
+]);
+
+export function createBundleDrawerDriver(getApi: () => DockviewApi | null): BundleDrawerDriver {
+  return {
+    listBundles: () => listBundles(),
+    onBundleListChange: (fn) => onBundleListChange(fn),
+    listPaneBindings: () => listPaneBindings(),
+    onPaneBindingsChange: (fn) => onPaneBindingsChange(fn),
+    listContainmentGroups: (bundleId) => {
+      const bundle = getBundle(bundleId);
+      return bundle ? listContainmentEdges(bundle.hypergraph) : [];
+    },
+    openFolder: async () => {
+      const bundle = await openBundleDirectory();
+      if (bundle) putBundle(bundle);
+    },
+    openSample: async (slug) => {
+      const bundle = await openSampleBundle(slug);
+      putBundle(bundle);
+    },
+    sampleSlugs: () => sampleBundles.map(({ slug, title }) => ({ slug, title })),
+    rewirePane: (panelId, bundleId) => {
+      const panel = getApi()?.getPanel(panelId);
+      panel?.api.updateParameters({ bundleId, closedEdges: undefined });
+      updatePaneBundle(panelId, bundleId);
+    },
+    focusPane: (panelId) => {
+      getApi()?.getPanel(panelId)?.api.setActive();
+    },
+    spawnView: (component, bundleId) => {
+      const api = getApi();
+      if (!api) return;
+      spawnPanelInstance(api, component, { bundleId });
+    },
+    viewComponents: () =>
+      panelRegistry
+        .filter((entry) => BUNDLE_VIEW_COMPONENT_IDS.has(entry.id) && isPanelSupported(entry))
+        .map((entry) => ({ id: entry.id, title: entry.title ?? entry.id })),
+    setPaneClosedEdges: (panelId, edgeIds) => {
+      const closedEdges = [...edgeIds];
+      const panel = getApi()?.getPanel(panelId);
+      panel?.api.updateParameters({ closedEdges });
+      const existing = listPaneBindings().find((b) => b.panelId === panelId);
+      if (existing) {
+        registerPaneBinding({ ...existing, closedEdgeCount: closedEdges.length });
+      }
+    },
+    getPaneClosedEdges: (panelId) => {
+      const panel = getApi()?.getPanel(panelId);
+      const params = panel?.params as { closedEdges?: unknown; bundleId?: unknown } | undefined;
+      if (Array.isArray(params?.closedEdges)) {
+        return params.closedEdges.filter((x): x is string => typeof x === "string");
+      }
+      const binding = listPaneBindings().find((b) => b.panelId === panelId);
+      const bundleId =
+        binding?.bundleId ??
+        (typeof params?.bundleId === "string" ? params.bundleId : getDefaultBundleId());
+      const bundle = bundleId ? getBundle(bundleId) : undefined;
+      return bundle ? defaultClosedEdges(bundle.hypergraph) : [];
+    },
+    exportBundle: async (bundleId) => {
+      const bundle = getBundle(bundleId);
+      if (!bundle) throw new Error(`There is no loaded bundle "${bundleId}".`);
+      await exportBundleDownload(bundle);
+    },
+    removeBundle: (bundleId) => {
+      removeBundle(bundleId);
+    },
+  };
+}
