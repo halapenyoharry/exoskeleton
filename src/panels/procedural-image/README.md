@@ -1,6 +1,6 @@
 # procedural image
 
-One panel that loads any generator from `generators/`. The controls sit beside the picture in a Dockview Splitview inside the panel: a generator picker, that generator's own dials, a channel name, and copy and save. In a pane narrower than 560 pixels the controls go above the picture instead.
+One panel that loads any generator from `generators/`. The controls sit beside the picture in a Dockview Splitview inside the panel: a generator picker, that generator's own dials, a channel name, and copy and save. In a pane narrower than 460 pixels the controls go above the picture instead.
 
 ## Generators
 
@@ -8,7 +8,7 @@ A generator is a file on its own. It exports a name, a list of dials, and a `mou
 
 To add one: write the file under `generators/`, then add it to the list in `generators/index.ts`. The panel draws its controls from the dial list.
 
-Present now: greeble fill, greeble graph first, greeble scatter (one part-maker and one renderer under `generators/greeble/`), recursive subdivision, manifold, bouncing balls and fountain. The last four are the visualizers of `../procedural-visuals-suite/`, which stays as it is; manifold uses that folder's `manifold-scene.ts` directly.
+Present now: greeble fill, greeble graph first, greeble scatter (one part-maker and one renderer under `generators/greeble/`), recursive subdivision, manifold, bouncing balls and fountain. Also orbital packing, concentric packing, growth, crystalline and topological layer, from `~/Projects/procedural_visuals`: their drawing code is under `generators/sketches/*.sketch.js` exactly as it stood in those pages, with only its reads of the page replaced, and `generators/sketches/adapt.ts` turns each into a generator. Crystalline carries one correction, noted at the top of its file: the original page drew nothing, because its clips to the canvas bounds kept the outside. The four before those are the visualizers of `../procedural-visuals-suite/`, which stays as it is; manifold uses that folder's `manifold-scene.ts` directly.
 
 ## Panes
 

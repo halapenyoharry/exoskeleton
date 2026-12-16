@@ -6,12 +6,14 @@ import { fountain } from "./fountain.ts";
 import { greebleFill, greebleGraph, greebleScatter } from "./greeble/index.ts";
 import { manifold } from "./manifold.ts";
 import { recursiveSubdivision } from "./recursive-subdivision.ts";
+import { sketches } from "./sketches/catalog.ts";
 
 export const generators: Generator[] = [
   greebleFill,
   greebleGraph,
   greebleScatter,
   recursiveSubdivision,
+  ...sketches,
   manifold,
   bouncingBalls,
   fountain,

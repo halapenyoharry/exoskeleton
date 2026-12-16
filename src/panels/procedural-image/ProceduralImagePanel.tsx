@@ -328,7 +328,7 @@ function ViewCell(_props: ISplitviewPanelProps) {
 const cells = { controls: ControlsCell, view: ViewCell };
 
 // In a narrow pane (a phone, a thin column) the controls go above the picture.
-const NARROW = 560;
+const NARROW = 460;
 
 function splitReady(narrow: boolean) {
   return (e: SplitviewReadyEvent) => {
