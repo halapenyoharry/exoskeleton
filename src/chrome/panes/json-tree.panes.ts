@@ -17,9 +17,10 @@ export const jsonTreeStrip: PanelPane[] = [
           type: "segmented",
           param: "layout",
           label: "layout",
-          tooltip: "Tree layout algorithm",
-          span: [2, 1],
+          tooltip: "Tree layout: indented rows like an outline, cluster, or tidy",
+          span: [3, 1],
           options: [
+            { value: "indented", label: "indented" },
             { value: "cluster", label: "cluster" },
             { value: "tidy", label: "tidy" },
           ],
@@ -28,7 +29,7 @@ export const jsonTreeStrip: PanelPane[] = [
           type: "segmented",
           param: "direction",
           label: "orientation",
-          tooltip: "Reading direction",
+          tooltip: "Reading direction of the cluster and tidy layouts",
           span: [3, 1],
           options: [
             { value: "LR", label: "L→R" },
@@ -42,30 +43,6 @@ export const jsonTreeStrip: PanelPane[] = [
           param: "fitOnLoad",
           label: "fit on load",
           tooltip: "Fit the tree to the pane when drawn or the document changes",
-        },
-      ],
-    },
-  },
-  {
-    id: "labels",
-    kind: "pane",
-    icon: "Ⓝ",
-    label: "labels",
-    tooltip: "Array indices and primitives",
-    body: {
-      layout: "stack",
-      cells: [
-        {
-          type: "toggle",
-          param: "showArrayIndices",
-          label: "[N]",
-          tooltip: "Show [N] prefix on array items",
-        },
-        {
-          type: "toggle",
-          param: "explodePrimitives",
-          label: "explode",
-          tooltip: "Separate primitive values into child nodes",
         },
       ],
     },

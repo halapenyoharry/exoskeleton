@@ -8,7 +8,7 @@ const manifest: PanelManifest<JsonTreeParams> = {
   title: "tree",
   component: JsonTreePanel,
   description:
-    "Hierarchical D3 tree (cluster or tidy) of one bundle, read from the bundle bus. Drag nodes; scroll to zoom; configurable orientation.",
+    "The dyadic graph of one bundle as a tree: the bundle's title on top, the nodes no link points to beneath it, each node's links leading to their targets in order with the link's text on the way; a node met again is a ring and goes no further. Indented, cluster or tidy layout; drag to pan, scroll to zoom.",
 
   // chrome
   accent: "#00e5ff",
