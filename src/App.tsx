@@ -69,6 +69,7 @@ import {
   toggleDocument,
 } from "./persistence/document-edge";
 import { appStorage } from "./persistence/app-storage";
+import { captureLiveLayout } from "./persistence/live-state";
 import { createDebounce } from "./utils/debounce";
 import { errorText, inTauri, saveTextFile } from "./utils/file-io";
 import { DEFAULT_PRESET_ID, isWebRuntime, presets } from "./persistence/presets";
@@ -204,22 +205,31 @@ export default function App() {
   // storage.ts); included in the save so future fields persist automatically.
   const prefsRef = useRef<AppStateV8["preferences"]>({});
 
-  // Single debounced save. Reads the live api ref + current AppStateV8 each tick.
-  const save = useRef(
-    createDebounce(() => {
-      const raw = mainApiRef.current?.toJSON();
-      const main = raw && stripTransientPanels(raw);
-      const current = appStateRef.current;
-      if (!main || !current) return;
-      const next = updateActiveWorkspaceLayout(
-        current,
-        main,
-        deckModeRef.current ? "mobileLayout" : "layout",
-      );
-      appStateRef.current = next;
-      storage.save(next);
-    }, 400),
-  ).current;
+  // Writes the screen's layout into the open workspace and saves it. Reads
+  // the live api ref + current AppStateV8 each time; refs only, so the first
+  // render's copy is always right.
+  function commitLive(): AppStateV8 | null {
+    const next = captureLiveLayout(
+      appStateRef.current,
+      mainApiRef.current?.toJSON(),
+      deckModeRef.current,
+    );
+    if (!next) return null;
+    appStateRef.current = next;
+    storage.save(next);
+    return next;
+  }
+
+  // Single debounced save.
+  const save = useRef(createDebounce(commitLive, 400)).current;
+
+  /** The saved state with the open workspace as it is on screen right now.
+   *  Handlers that leave, copy or export the workspace build from this, not
+   *  from `appState`, which is only the state as it was when last opened. */
+  function liveState(): AppStateV8 | null {
+    save.cancel();
+    return commitLive() ?? appStateRef.current ?? appState ?? null;
+  }
 
   // Flush pending save immediately on window unload or Tauri window close.
   useEffect(() => {
@@ -276,6 +286,8 @@ export default function App() {
       const detail = (e as CustomEvent).detail;
       if (detail && isCompatible(detail)) {
         const v8 = migrateToV8(detail);
+        save.cancel(); // a pending save is of the state being replaced
+        appStateRef.current = v8;
         setAppState(v8);
         const activeWs = getActiveWorkspace(v8);
         if (mainApiRef.current && activeWs) {
@@ -635,8 +647,11 @@ export default function App() {
 
   function handleSwitchWorkspace(id: string) {
     if (!appState || id === appState.activeWorkspaceId) return;
-    save.flush();
-    const next = switchWorkspace(appState, id);
+    const live = liveState();
+    if (!live) return;
+    const next = switchWorkspace(live, id);
+    appStateRef.current = next;
+    storage.save(next);
     setAppState(next);
     const targetWs = next.workspaces[id];
     if (targetWs && mainApiRef.current) {
@@ -649,8 +664,11 @@ export default function App() {
     if (!appState) return;
     const name = window.prompt("New Workspace Name:", "New Workspace");
     if (!name || !name.trim()) return;
-    save.flush();
-    const { state: next, workspace: newWs } = createWorkspace(appState, name);
+    const live = liveState();
+    if (!live) return;
+    const { state: next, workspace: newWs } = createWorkspace(live, name);
+    appStateRef.current = next;
+    storage.save(next);
     setAppState(next);
     if (mainApiRef.current) {
       applyWs(mainApiRef.current, newWs, next.version);
@@ -660,25 +678,31 @@ export default function App() {
 
   function handleRenameWorkspace() {
     if (!appState) return;
-    const activeWs = getActiveWorkspace(appState);
+    const live = liveState();
+    if (!live) return;
+    const activeWs = getActiveWorkspace(live);
     const name = window.prompt("Rename Workspace:", activeWs.name);
     if (!name || !name.trim() || name.trim() === activeWs.name) return;
-    const next = renameWorkspace(appState, activeWs.id, name);
+    const next = renameWorkspace(live, activeWs.id, name);
+    appStateRef.current = next;
+    storage.save(next); // a rename changes no layout, so nothing else would save it
     setAppState(next);
-    save(); // a rename changes no layout, so nothing else would save it
   }
 
   function handleDeleteWorkspace() {
     if (!appState) return;
-    const activeWs = getActiveWorkspace(appState);
-    const all = listWorkspaces(appState);
+    const live = liveState();
+    if (!live) return;
+    const activeWs = getActiveWorkspace(live);
+    const all = listWorkspaces(live);
     if (all.length <= 1) {
       alert("Cannot delete the only remaining workspace.");
       return;
     }
     if (window.confirm(`Delete workspace "${activeWs.name}"?`)) {
-      save.flush();
-      const next = deleteWorkspace(appState, activeWs.id);
+      const next = deleteWorkspace(liveState() ?? live, activeWs.id);
+      appStateRef.current = next;
+      storage.save(next);
       setAppState(next);
       const nextActiveWs = getActiveWorkspace(next);
       if (nextActiveWs && mainApiRef.current) {
@@ -689,9 +713,9 @@ export default function App() {
 
   async function handleExportWorkspace() {
     if (!appState) return;
-    save.flush();
+    const live = liveState();
     closeMenu();
-    const activeWs = getActiveWorkspace(appState);
+    const activeWs = getActiveWorkspace(live ?? appState);
     const jsonStr = serializeWorkspaceDocument(activeWs);
     const safeName = activeWs.name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
     try {
@@ -716,15 +740,18 @@ export default function App() {
           const raw = event.target?.result as string;
           const importedWs = parseWorkspaceDocument(raw);
           if (!appState) return;
-          save.flush();
+          const live = liveState();
+          if (!live) return;
           const newId = `ws_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
           const workspaceToInsert = { ...importedWs, id: newId, updatedAt: Date.now() };
           const { state: next, workspace: created } = createWorkspace(
-            appState,
+            live,
             workspaceToInsert.name,
             workspaceToInsert.layout,
             workspaceToInsert.mobileLayout,
           );
+          appStateRef.current = next;
+          storage.save(next);
           setAppState(next);
           if (mainApiRef.current) {
             applyWs(mainApiRef.current, created, next.version);
@@ -741,7 +768,7 @@ export default function App() {
 
   function handleOpenWorkspaceInNewWindow(workspaceId: string, e: React.MouseEvent) {
     e.stopPropagation();
-    save.flush();
+    liveState();
     invoke("open_workspace_window", { workspaceId }).catch((err) => {
       console.error("[exoskeleton] failed to open workspace window:", err);
     });
