@@ -1,6 +1,6 @@
 /* ---- Document edge (left) -----------------------------------------------
    The loaded document is not a pane, it is the thing plugged in: one
-   `json-edit` (with settings and the exoskeleton menu) in a Dockview edge
+   `bundle-drawer` (with settings and the exoskeleton menu) in a Dockview edge
    group on the left (persistence/document-edge.ts) whose header is always
    the vertical tab strip on the left. Expanded, each panel also shows its
    title at the top of its content (a header-only Paneview pane, see

@@ -35,7 +35,7 @@ import "./JsonAttentionPanel.css";
  * grows without the token going anywhere. The geometry you see at any
  * moment is the history of where attention has been.
  *
- * Synced by identity over the json-bus like the other graph panels:
+ * Synced by identity over its bundle's OSC channel like the other graph panels:
  * hover broadcasts a selection, click broadcasts a focus, and an
  * incoming focus from another panel sends attention there.
  */
