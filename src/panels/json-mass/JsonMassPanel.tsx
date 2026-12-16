@@ -1,17 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import * as d3 from "d3";
-import {
-  getActiveDocumentId,
-  onActiveDocumentIdChange,
-  areGraphsConnected,
-  onGraphsConnectionChange,
-} from "../../osc/channels";
-import { useJsonDoc } from "../../data/useJsonDoc";
-import { getDocStats } from "../../data/json-utils/docStats";
 import { onPanelMenu } from "../../panel-menu";
 import { useElementSize } from "../../useElementSize";
-import { jsonToHierarchy } from "../../data/json-utils/jsonToHierarchy";
+import { jsonToHierarchy, useBundleView, type BundleViewParams } from "../../bundle";
 import "./JsonMassPanel.css";
 
 /**
@@ -29,8 +21,7 @@ export interface MassNode {
 
 type PackNode = d3.HierarchyCircularNode<MassNode>;
 
-export interface JsonMassParams {
-  documentId: string;
+export interface JsonMassParams extends BundleViewParams {
   padding: number;
   leafFontSize: number;
   textSubstrateColor: string;
@@ -44,7 +35,6 @@ export interface JsonMassParams {
 }
 
 export const jsonMassDefaults: JsonMassParams = {
-  documentId: "default",
   padding: 3,
   leafFontSize: 16,
   textSubstrateColor: "#0f1447",
@@ -57,7 +47,7 @@ export const jsonMassDefaults: JsonMassParams = {
   nodeThreshold: 5000,
 };
 
-const EMPTY: MassNode = { name: "Waiting for JSON…", children: [] };
+const EMPTY: MassNode = { name: "Waiting for bundle…", children: [] };
 
 function extractTree(parsed: unknown): MassNode {
   if (
@@ -149,39 +139,31 @@ export default function JsonMassPanel(props: IDockviewPanelProps<JsonMassParams>
     ...(props.params ?? {}),
   };
 
-  // Visibility-aware doc subscription; debounced resize (see the hooks).
-  const [activeDocId, setActiveDocId] = useState(params.documentId);
-  const [connected, setConnected] = useState(areGraphsConnected());
-  useEffect(() => onGraphsConnectionChange(setConnected), []);
-  useEffect(() => {
-    if (!connected) {
-      setActiveDocId(params.documentId);
-      return;
-    }
-    setActiveDocId(getActiveDocumentId());
-    return onActiveDocumentIdChange((id) => {
-      setActiveDocId(id);
-    });
-  }, [connected, params.documentId]);
-  const doc = useJsonDoc(props.api, activeDocId);
+  const { bundle, dyadic } = useBundleView(props.api, params, {
+    component: "json-mass",
+    title: props.api.title || "mass",
+  });
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const size = useElementSize(containerRef);
 
-  // Perf gate BEFORE the transform (cached stats read); bypass is
-  // session-only so it never persists into the saved layout.
   const [bypassPerf, setBypassPerf] = useState(false);
-  const nodeCount = doc === undefined ? 0 : getDocStats(doc).hierarchyNodeCount;
+  const nodeCount = dyadic ? dyadic.nodes.length + dyadic.links.length : 0;
   const perfBlocked = nodeCount > params.nodeThreshold && !bypassPerf;
 
   const rootData = useMemo<MassNode>(() => {
-    if (doc === undefined || perfBlocked) return EMPTY;
+    if (!bundle || perfBlocked) return EMPTY;
+    const doc = {
+      metadata: bundle.manifest,
+      nodes: dyadic?.nodes ?? [],
+      links: dyadic?.links ?? [],
+    };
     try {
       return extractTree(doc);
     } catch {
-      return { name: "Invalid JSON", children: [] };
+      return { name: "Invalid bundle", children: [] };
     }
-  }, [doc, perfBlocked]);
+  }, [bundle, dyadic, perfBlocked]);
 
   const svgRef = useRef<SVGSVGElement | null>(null);
   const resetRef = useRef<() => void>(() => {});

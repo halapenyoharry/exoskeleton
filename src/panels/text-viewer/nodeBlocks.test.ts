@@ -1,36 +1,101 @@
 import { test } from "node:test";
 import assert from "node:assert";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { dirname, join } from "node:path";
 import {
+  blockIdForNode,
   buildNodeBlocks,
+  mergeResolvedBlocks,
   shouldFollowNodeBroadcast,
   shouldScrollOnBroadcast,
+  visibleBlocks,
 } from "./nodeBlocks.ts";
+import {
+  buildBundleTextBlocks,
+  hypergraphToDyadic,
+  type LoadedBundle,
+} from "../../bundle/index.ts";
 import { getPanes } from "../../chrome/panes-registry.ts";
 import { textViewerPanes } from "../../chrome/panes/text-viewer.panes.ts";
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "fixtures", "graphs");
-const load = (f: string) => JSON.parse(readFileSync(join(root, f), "utf8"));
+test("buildNodeBlocks extracts entity nodes and skips synthetic hyperedge rows", () => {
+  const dyadic = {
+    nodes: [
+      { id: "n1", label: "Alice", kind: "node" as const, attrs: { text: "Hello", group: "hero" } },
+      { id: "he1", label: "contains", kind: "hyperedge" as const },
+      { id: "r1", label: "Saying", kind: "edge-as-node" as const, attrs: { role: "claim" } },
+    ],
+  };
+  const blocks = buildNodeBlocks(dyadic);
+  assert.deepStrictEqual(
+    blocks.map((b) => b.id),
+    ["n1", "r1"],
+  );
+  assert.strictEqual(blocks[0].content, "Hello");
+  assert.strictEqual(blocks[0].allAttrs.group, "hero");
+});
 
-for (const f of ["state-chain.json", "star-hub.json"]) {
-  test(`buildNodeBlocks extracts nodes from ${f}`, () => {
-    const doc = load(f);
-    const blocks = buildNodeBlocks(doc);
-    assert.ok(blocks.length > 0);
-    assert.strictEqual(blocks.length, doc.nodes.length);
-    for (const b of blocks) assert.ok(b.id && b.title);
-  });
-}
+test("resolve structure-only i2t:path, source_file offsets, edge i2t:evidence, and attrs.text", async () => {
+  const prose = "First paragraph here.\n\nSecond paragraph from offset.";
+  const bundle: LoadedBundle = {
+    id: "test-bundle",
+    slug: "test-bundle",
+    title: "Test Bundle",
+    bundleKind: "structure-only",
+    manifest: {
+      slug: "test-bundle",
+      files: { text: null },
+      content: { held: "beside the bundle" },
+    },
+    resolver: {
+      readText: async (rel) => {
+        if (rel === "chapters/ch1.md") return "# Chapter 1\n\nResolved from path.";
+        if (rel === "source.md") return prose;
+        return null;
+      },
+    },
+    hypergraph: {
+      nodes: [
+        { id: "path-node", attrs: { label: "Path Node", "i2t:path": "chapters/ch1.md" } },
+        {
+          id: "offset-node",
+          attrs: {
+            label: "Offset Node",
+            source_file: "source.md",
+            source_char_offset: prose.indexOf("Second"),
+          },
+        },
+        { id: "evidence-node", attrs: { label: "Evidence Node" } },
+        { id: "inline-node", attrs: { label: "Inline Node", text: "Direct attrs.text" } },
+      ],
+      edges: [
+        {
+          id: "e1",
+          attrs: {
+            "i2t:predicate": "mentions",
+            "i2t:evidence": "Quoted evidence from incident edge.",
+          },
+        },
+      ],
+      incidences: [
+        { edge: "e1", node: "evidence-node", role: "source" },
+        { edge: "e1", node: "inline-node", role: "target" },
+      ],
+    },
+  };
 
-test("plain nodes surface fields as pills", () => {
-  const b = buildNodeBlocks(load("star-hub.json"))[0];
-  assert.ok("group" in b.allAttrs);
+  const dyadic = hypergraphToDyadic(bundle.hypergraph);
+  const sync = buildNodeBlocks(dyadic);
+  const resolved = mergeResolvedBlocks(sync, await buildBundleTextBlocks(bundle, dyadic));
+
+  const byId = new Map(resolved.map((b) => [b.id, b]));
+  assert.strictEqual(byId.get("path-node")?.content, "# Chapter 1\n\nResolved from path.");
+  assert.strictEqual(byId.get("path-node")?.path, "chapters/ch1.md");
+  assert.strictEqual(byId.get("offset-node")?.content, "Second paragraph from offset.");
+  assert.strictEqual(byId.get("evidence-node")?.content, "Quoted evidence from incident edge.");
+  assert.strictEqual(byId.get("inline-node")?.content, "Direct attrs.text");
 });
 
 test("non-graph input yields no blocks", () => {
-  assert.deepStrictEqual(buildNodeBlocks({ a: 1 }), []);
+  assert.deepStrictEqual(buildNodeBlocks({}), []);
   assert.deepStrictEqual(buildNodeBlocks(null), []);
 });
 
@@ -61,16 +126,14 @@ test("text-viewer controls pane registers scroll on hover toggle", () => {
   assert.strictEqual(cell?.label, "scroll on hover");
 });
 
-test("visibleBlocks with textOnly keeps only blocks that carry text, in order", async () => {
-  const { visibleBlocks } = await import("./nodeBlocks.ts");
+test("visibleBlocks with textOnly keeps only blocks that carry text, in order", () => {
   const blocks = buildNodeBlocks({
     nodes: [
-      { id: "e1", label: "Entity" },
-      { id: "p1", label: "p1", attrs: { text: "First paragraph." } },
-      { id: "p2", label: "p2", attrs: { text: "   " } },
-      { id: "p3", label: "p3", attrs: { text: "Third paragraph." } },
+      { id: "e1", label: "Entity", kind: "node" as const },
+      { id: "p1", label: "p1", kind: "node" as const, attrs: { text: "First paragraph." } },
+      { id: "p2", label: "p2", kind: "node" as const, attrs: { text: "   " } },
+      { id: "p3", label: "p3", kind: "node" as const, attrs: { text: "Third paragraph." } },
     ],
-    links: [{ source: "p1", target: "e1" }],
   });
   assert.deepStrictEqual(
     visibleBlocks(blocks, true).map((b) => b.id),
@@ -79,15 +142,19 @@ test("visibleBlocks with textOnly keeps only blocks that carry text, in order", 
   assert.strictEqual(visibleBlocks(blocks, false).length, 4);
 });
 
-test("blockIdForNode finds the node's own block, else the first shown block linked to it", async () => {
-  const { blockIdForNode, visibleBlocks } = await import("./nodeBlocks.ts");
+test("blockIdForNode finds the node's own block, else the first shown block linked to it", () => {
   const doc = {
     nodes: [
-      { id: "e1", label: "Entity" },
-      { id: "e2", label: "Unmentioned" },
-      { id: "p1", label: "p1", attrs: { text: "One." } },
-      { id: "p2", label: "p2", attrs: { text: "Two mentions the entity." } },
-      { id: "p3", label: "p3", attrs: { text: "Three also does." } },
+      { id: "e1", label: "Entity", kind: "node" as const },
+      { id: "e2", label: "Unmentioned", kind: "node" as const },
+      { id: "p1", label: "p1", kind: "node" as const, attrs: { text: "One." } },
+      {
+        id: "p2",
+        label: "p2",
+        kind: "node" as const,
+        attrs: { text: "Two mentions the entity." },
+      },
+      { id: "p3", label: "p3", kind: "node" as const, attrs: { text: "Three also does." } },
     ],
     links: [
       { source: "p3", target: "e1" },

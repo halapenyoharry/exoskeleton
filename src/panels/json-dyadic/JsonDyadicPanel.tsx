@@ -1,14 +1,13 @@
 import { publishOptions } from "../../chrome/runtime-options";
-import { useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import {
-  getActiveDocumentId,
-  onActiveDocumentIdChange,
-  areGraphsConnected,
-  onGraphsConnectionChange,
+  broadcastBundleFocus,
+  broadcastBundleSelection,
+  onBundleFocus,
+  onBundleSelection,
 } from "../../osc/channels";
-import { useJsonDoc } from "../../data/useJsonDoc";
-import { getDocStats } from "../../data/json-utils/docStats";
+import { useBundleView, type BundleViewParams } from "../../bundle";
 import {
   parseTopology,
   emptyTopology,
@@ -22,8 +21,7 @@ import "./JsonDyadicPanel.css";
 
 // ─── params ─────────────────────────────────────────────────────────────
 
-export interface JsonDyadicParams {
-  documentId: string;
+export interface JsonDyadicParams extends BundleViewParams {
   /** null on first open — the directive forbids a default whole-graph view. */
   selectedLayer: string | null;
   /** Additional layers stacked beneath the primary, each in its own register. */
@@ -32,18 +30,26 @@ export interface JsonDyadicParams {
   showCategoryLegend: boolean;
 }
 
-/** Doc-size (JSON node count) above which parseTopology is gated behind a
- *  "Parse anyway" click. Generous: the parse is a single O(N) pass and the
- *  render is layer-scoped, so this only guards truly enormous documents. */
 const PARSE_THRESHOLD = 100000;
 
 export const jsonDyadicDefaults: JsonDyadicParams = {
-  documentId: "default",
   selectedLayer: null,
   overlayLayers: [],
   showMetadata: false,
   showCategoryLegend: true,
 };
+
+interface DyadicSync {
+  selectedNodeId: string | null;
+  onHover: (nodeId: string | null, label?: string) => void;
+  onClick: (nodeId: string, label: string) => void;
+}
+
+const DyadicSyncContext = createContext<DyadicSync>({
+  selectedNodeId: null,
+  onHover: () => {},
+  onClick: () => {},
+});
 
 // ─── label / role helpers ───────────────────────────────────────────────
 
@@ -63,11 +69,6 @@ function linkSpokeRole(link: TopoLink): string | undefined {
 }
 
 // ─── category renderers ────────────────────────────────────────────────
-//
-// Hard rule per the directive: c:-prefixed reifications NEVER render as
-// node-shapes. They are the region, the field, the flow. The participants
-// of each relation are looked up via topology.nodesById — that map is the
-// only source of node-tiles.
 
 interface RenderArgs {
   layer: LayerData;
@@ -83,15 +84,24 @@ function NodeTile({
   role?: string;
   size?: "sm" | "md";
 }) {
+  const sync = useContext(DyadicSyncContext);
   const kind = nodeKindTag(node);
+  const label = nodeLabel(node);
+  const isSelected = sync.selectedNodeId === node.id;
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: node tile syncs hover and click selection across views
     <div
-      className={`dp-tile dp-tile--${size}`}
+      className={`dp-tile dp-tile--${size}${isSelected ? " dp-tile--selected" : ""}`}
       data-kind={kind ?? "node"}
       data-node-id={node.id}
+      data-selected={isSelected || undefined}
+      style={isSelected ? { outline: "1.5px solid #00e5ff", outlineOffset: 1 } : undefined}
       title={node.id}
+      onMouseEnter={() => sync.onHover(node.id, label)}
+      onMouseLeave={() => sync.onHover(null)}
+      onClick={() => sync.onClick(node.id, label)}
     >
-      <span className="dp-tile-label">{nodeLabel(node)}</span>
+      <span className="dp-tile-label">{label}</span>
       {kind && <span className="dp-tile-kind">{kind}</span>}
       {role && <span className="dp-tile-role">{role}</span>}
     </div>
@@ -109,9 +119,6 @@ function MissingTile({ id }: { id: string }) {
 
 function renderContainment({ layer, topology }: RenderArgs) {
   const tokens = CATEGORY_TOKENS.containment;
-  // The reifications drive the visual: each one is a region containing
-  // its spokes' participants. Plain dyadic containment links (e.g. embeds)
-  // get one region per link, nesting target inside source.
   return (
     <div className="dp-layer dp-layer--containment">
       {layer.reifications.map(({ relation, spokes }) => (
@@ -236,9 +243,6 @@ function StateChangeRegion({
   spokes: TopoLink[];
   topology: ParsedTopology;
 }) {
-  // Split spokes into inputs and outputs by role. Convention from the
-  // file: roles named "output" / "result" land on the right; everything
-  // else lands on the left (engine, model, voice, agent, …).
   const outputs: TopoLink[] = [];
   const inputs: TopoLink[] = [];
   for (const spoke of spokes) {
@@ -360,8 +364,6 @@ function InteractivityRegion({
 }
 
 function renderReference({ layer, topology }: RenderArgs) {
-  // References must not dominate. Render as low-weight floating tags
-  // beside the source tile, with the target id as text.
   return (
     <div className="dp-layer dp-layer--reference">
       {layer.dyadicLinks.map((link, i) => {
@@ -421,35 +423,67 @@ export default function JsonDyadicPanel(props: IDockviewPanelProps<JsonDyadicPar
     ...(props.params ?? {}),
   };
 
-  // active-document coordination — mirrors json-circles
-  const [activeDocId, setActiveDocId] = useState(params.documentId);
-  const [connected, setConnected] = useState(areGraphsConnected());
-  useEffect(() => onGraphsConnectionChange(setConnected), []);
+  const { bundle, bundleId, dyadic } = useBundleView(props.api, params, {
+    component: "json-dyadic",
+    title: props.api.title || "dyadic",
+  });
+
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+
   useEffect(() => {
-    if (!connected) {
-      setActiveDocId(params.documentId);
-      return;
-    }
-    setActiveDocId(getActiveDocumentId());
-    return onActiveDocumentIdChange(setActiveDocId);
-  }, [connected, params.documentId]);
+    if (!bundleId) return;
+    const unsubSel = onBundleSelection((event) => {
+      if (event.sourcePanelId === props.api.id) return;
+      setSelectedNodeId(event.nodeId);
+    }, bundleId);
+    const unsubFocus = onBundleFocus((event) => {
+      if (event.sourcePanelId === props.api.id) return;
+      setSelectedNodeId(event.nodeId);
+      const container = bodyRef.current;
+      if (container) {
+        const tiles = container.querySelectorAll<HTMLElement>("[data-node-id]");
+        for (const tile of tiles) {
+          if (tile.dataset.nodeId === event.nodeId) {
+            tile.scrollIntoView({ behavior: "smooth", block: "center" });
+            break;
+          }
+        }
+      }
+    }, bundleId);
+    return () => {
+      unsubSel();
+      unsubFocus();
+    };
+  }, [bundleId, props.api.id]);
 
-  // Visibility-aware doc subscription (hidden tabs buffer, not render).
-  const doc = useJsonDoc(props.api, activeDocId);
+  const sync = useMemo<DyadicSync>(
+    () => ({
+      selectedNodeId,
+      onHover: (nodeId, label) => {
+        setSelectedNodeId(nodeId);
+        if (bundleId) broadcastBundleSelection(bundleId, nodeId, props.api.id, label);
+      },
+      onClick: (nodeId, label) => {
+        setSelectedNodeId(nodeId);
+        if (bundleId) {
+          broadcastBundleSelection(bundleId, nodeId, props.api.id, label);
+          broadcastBundleFocus(bundleId, nodeId, props.api.id);
+        }
+      },
+    }),
+    [selectedNodeId, bundleId, props.api.id],
+  );
 
-  // Generous parse gate: the render is already layer-scoped (only the
-  // selected layer's tiles hit the DOM), so only the O(N) parse needs
-  // guarding against truly enormous documents. Session-only bypass.
   const [bypassPerf, setBypassPerf] = useState(false);
-  const docNodeCount = doc === undefined ? 0 : getDocStats(doc).hierarchyNodeCount;
+  const docNodeCount = dyadic ? dyadic.nodes.length + dyadic.links.length : 0;
   const perfBlocked = docNodeCount > PARSE_THRESHOLD && !bypassPerf;
 
   const topology = useMemo<ParsedTopology>(() => {
-    if (doc === undefined || perfBlocked) return emptyTopology();
-    return parseTopology(doc);
-  }, [doc, perfBlocked]);
+    if (dyadic === undefined || perfBlocked) return emptyTopology();
+    return parseTopology(dyadic);
+  }, [dyadic, perfBlocked]);
 
-  // surface warnings once per parse (dev console only)
   useEffect(() => {
     if (topology.warnings.length > 0) {
       console.warn("[json-dyadic] parse warnings:", topology.warnings);
@@ -458,8 +492,6 @@ export default function JsonDyadicPanel(props: IDockviewPanelProps<JsonDyadicPar
 
   const layerOrder = topology.layerOrder;
   const hasLayers = layerOrder.length > 0;
-  // Default to the first available layer when none is selected or the
-  // selection is absent from this document (derived; not persisted).
   const effectiveLayer =
     params.selectedLayer && topology.layers.has(params.selectedLayer)
       ? params.selectedLayer
@@ -470,7 +502,6 @@ export default function JsonDyadicPanel(props: IDockviewPanelProps<JsonDyadicPar
     .map((l) => topology.layers.get(l))
     .filter((l): l is LayerData => Boolean(l));
 
-  // Publish layer choices for the pane's select cell.
   useEffect(() => {
     publishOptions(
       props.api.id,
@@ -483,9 +514,8 @@ export default function JsonDyadicPanel(props: IDockviewPanelProps<JsonDyadicPar
         };
       }),
     );
-  }, [props.api.id, topology, layerOrder, activeDocId]);
+  }, [props.api.id, topology, layerOrder]);
 
-  // Reflect the derived default in the pane (select binds to the param).
   useEffect(() => {
     if (effectiveLayer && params.selectedLayer !== effectiveLayer) {
       props.api.updateParameters({ selectedLayer: effectiveLayer });
@@ -494,18 +524,16 @@ export default function JsonDyadicPanel(props: IDockviewPanelProps<JsonDyadicPar
   }, [effectiveLayer]);
 
   return (
-    <>
-      <div className="dp-doc">{activeDocId}</div>
+    <DyadicSyncContext.Provider value={sync}>
+      <div className="dp-doc">{bundle?.title ?? bundleId ?? "no bundle"}</div>
       {params.showCategoryLegend && <CategoryLegend />}
 
-      <div className="panel-body dp-body">
-        {topology.warnings.length > 0 && doc === undefined && (
-          <p className="dp-hint">Waiting for JSON…</p>
-        )}
+      <div className="panel-body dp-body" ref={bodyRef}>
+        {bundle === undefined && <p className="dp-hint">Waiting for bundle…</p>}
 
-        {topology.warnings.length > 0 && doc !== undefined && !hasLayers && (
+        {topology.warnings.length > 0 && bundle !== undefined && !hasLayers && (
           <div className="dp-error">
-            <p>This document doesn't look like a TopoThink dyadic graph.</p>
+            <p>This bundle has no projected dyadic layers.</p>
             <ul>
               {topology.warnings.slice(0, 5).map((w, i) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: static list of parse warning messages
@@ -518,7 +546,7 @@ export default function JsonDyadicPanel(props: IDockviewPanelProps<JsonDyadicPar
         {perfBlocked && (
           <div className="dp-empty">
             <p>
-              <strong>{docNodeCount.toLocaleString()}</strong> JSON nodes (threshold{" "}
+              <strong>{docNodeCount.toLocaleString()}</strong> projected elements (threshold{" "}
               {PARSE_THRESHOLD.toLocaleString()}).
             </p>
             <button type="button" onClick={() => setBypassPerf(true)}>
@@ -549,7 +577,7 @@ export default function JsonDyadicPanel(props: IDockviewPanelProps<JsonDyadicPar
           </details>
         )}
       </div>
-    </>
+    </DyadicSyncContext.Provider>
   );
 }
 

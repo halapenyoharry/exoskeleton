@@ -16,7 +16,7 @@ const manifest: PanelManifest<JsonGraph3DInspectParams> = {
 
   // Universal tier: needs nothing from the host (docs/panel-capability-map.md).
   capabilities: [],
-  companions: ["json-edit"],
+  companions: [],
 
   defaultLayout: { direction: "within", reference: "json-graph3d" },
   paramsDefault: jsonGraph3DInspectDefaults,

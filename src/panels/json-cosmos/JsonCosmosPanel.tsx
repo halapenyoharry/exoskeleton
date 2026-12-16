@@ -3,29 +3,19 @@ import type { IDockviewPanelProps } from "dockview-react";
 import { Graph, type GraphConfig } from "@cosmos.gl/graph";
 import { onPanelMenu } from "../../panel-menu";
 import {
-  getActiveDocumentId,
-  onActiveDocumentIdChange,
-  areGraphsConnected,
-  onGraphsConnectionChange,
-  broadcastNodeSelection,
-  onNodeSelectionBroadcast,
-  broadcastNodeFocus,
-  onNodeFocusBroadcast,
+  broadcastBundleSelection,
+  onBundleSelection,
+  broadcastBundleFocus,
+  onBundleFocus,
 } from "../../osc/channels";
-import type { DetectedGraph } from "../../data/json-utils/graphDetect";
-import { useJsonDoc } from "../../data/useJsonDoc";
-import { getDocStats, getDetectedGraph } from "../../data/json-utils/docStats";
+import { graphStats, useBundleView, type BundleViewParams, type DetectedGraph } from "../../bundle";
 import { useElementSize } from "../../useElementSize";
 import { toCosmos, type CosmosGraphData } from "./toCosmos";
 import "./JsonCosmosPanel.css";
 
-export interface JsonCosmosParams {
-  documentId: string;
-}
+export interface JsonCosmosParams extends BundleViewParams {}
 
-export const jsonCosmosDefaults: JsonCosmosParams = {
-  documentId: "default",
-};
+export const jsonCosmosDefaults: JsonCosmosParams = {};
 
 const PANEL_BACKGROUND = "#0a0e26";
 const HOVER_RING_COLOR = "#9fb3ff";
@@ -61,32 +51,13 @@ export default function JsonCosmosPanel(props: IDockviewPanelProps<JsonCosmosPar
     ...(props.params ?? {}),
   };
 
-  const [activeDocId, setActiveDocId] = useState(params.documentId);
-  const [connected, setConnected] = useState(areGraphsConnected());
-
-  useEffect(() => {
-    return onGraphsConnectionChange(setConnected);
-  }, []);
-
-  useEffect(() => {
-    if (!connected) {
-      setActiveDocId(params.documentId);
-      return;
-    }
-    setActiveDocId(getActiveDocumentId());
-    return onActiveDocumentIdChange((id) => {
-      setActiveDocId(id);
-    });
-  }, [connected, params.documentId]);
-
-  const doc = useJsonDoc(props.api, activeDocId);
-  const stats = doc === undefined ? null : getDocStats(doc);
-  const isGraph = stats?.isGraph ?? false;
-
-  const detectedGraph = useMemo<DetectedGraph | null>(() => {
-    if (doc === undefined || !isGraph) return null;
-    return getDetectedGraph(doc);
-  }, [doc, isGraph]);
+  const { bundle, bundleId, dyadic } = useBundleView(props.api, params, {
+    component: "json-cosmos",
+    title: props.api.title || "cosmos",
+  });
+  const stats = dyadic ? graphStats(dyadic) : null;
+  const isGraph = (stats?.nodeCount ?? 0) > 0;
+  const detectedGraph: DetectedGraph | null = dyadic && isGraph ? dyadic : null;
 
   const cosmosData = useMemo<CosmosGraphData | null>(() => {
     if (!detectedGraph) return null;
@@ -130,7 +101,7 @@ export default function JsonCosmosPanel(props: IDockviewPanelProps<JsonCosmosPar
   const latestRef = useRef({
     detectedGraph,
     cosmosData,
-    activeDocId,
+    bundleId,
     panelId: props.api.id,
     width: size.width,
     height: size.height,
@@ -138,7 +109,7 @@ export default function JsonCosmosPanel(props: IDockviewPanelProps<JsonCosmosPar
   latestRef.current = {
     detectedGraph,
     cosmosData,
-    activeDocId,
+    bundleId,
     panelId: props.api.id,
     width: size.width,
     height: size.height,
@@ -170,7 +141,7 @@ export default function JsonCosmosPanel(props: IDockviewPanelProps<JsonCosmosPar
       onPointMouseOver: (index, pointPosition, event) => {
         const {
           detectedGraph: currentGraph,
-          activeDocId: docId,
+          bundleId: bId,
           panelId,
           width,
           height,
@@ -214,23 +185,23 @@ export default function JsonCosmosPanel(props: IDockviewPanelProps<JsonCosmosPar
           attrs: node.attrs,
         });
 
-        if (areGraphsConnected()) {
-          broadcastNodeSelection(docId, node.id, panelId, label);
+        if (bId) {
+          broadcastBundleSelection(bId, node.id, panelId, label);
         }
       },
       onPointMouseOut: () => {
-        const { activeDocId: docId, panelId } = latestRef.current;
+        const { bundleId: bId, panelId } = latestRef.current;
         setTooltip(null);
-        if (areGraphsConnected()) {
-          broadcastNodeSelection(docId, null, panelId);
+        if (bId) {
+          broadcastBundleSelection(bId, null, panelId);
         }
       },
       onPointClick: (index) => {
-        const { detectedGraph: currentGraph, activeDocId: docId, panelId } = latestRef.current;
+        const { detectedGraph: currentGraph, bundleId: bId, panelId } = latestRef.current;
         const node = currentGraph?.nodes[index];
         if (!node) return;
-        if (areGraphsConnected()) {
-          broadcastNodeFocus(docId, node.id, panelId);
+        if (bId) {
+          broadcastBundleFocus(bId, node.id, panelId);
         }
       },
       onZoomStart: () => setTooltip(null),
@@ -250,7 +221,7 @@ export default function JsonCosmosPanel(props: IDockviewPanelProps<JsonCosmosPar
     };
   }, [canMountGraph]);
 
-  // Upload/rebuild graph buffers whenever the detected graph changes.
+  // Upload/rebuild graph buffers whenever the projected graph changes.
   useEffect(() => {
     const graph = graphRef.current;
     if (!canMountGraph || !graph || !cosmosData) return;
@@ -334,32 +305,21 @@ export default function JsonCosmosPanel(props: IDockviewPanelProps<JsonCosmosPar
     }
   }, [canMountGraph, visible]);
 
-  // Incoming selection / focus broadcasts from sibling panels for the same document.
+  // Incoming selection / focus broadcasts from sibling panels on the same bundle.
   useEffect(() => {
-    const unsubSelection = onNodeSelectionBroadcast((event) => {
-      if (
-        !areGraphsConnected() ||
-        event.sourcePanelId === props.api.id ||
-        event.documentId !== activeDocId
-      ) {
-        return;
-      }
+    if (!bundleId) return;
+    const unsubSelection = onBundleSelection((event) => {
+      if (event.sourcePanelId === props.api.id) return;
       const graph = graphRef.current;
       if (!graph) return;
       const idx = event.nodeId
         ? latestRef.current.cosmosData?.indexById.get(event.nodeId)
         : undefined;
       graph.setConfigPartial({ focusedPointIndex: idx });
-    });
+    }, bundleId);
 
-    const unsubFocus = onNodeFocusBroadcast((event) => {
-      if (
-        !areGraphsConnected() ||
-        event.sourcePanelId === props.api.id ||
-        event.documentId !== activeDocId
-      ) {
-        return;
-      }
+    const unsubFocus = onBundleFocus((event) => {
+      if (event.sourcePanelId === props.api.id) return;
       const graph = graphRef.current;
       if (!graph) return;
       const idx = latestRef.current.cosmosData?.indexById.get(event.nodeId);
@@ -368,13 +328,13 @@ export default function JsonCosmosPanel(props: IDockviewPanelProps<JsonCosmosPar
       if (visibleRef.current) {
         graph.zoomToPointByIndex(idx, 700, 3, false);
       }
-    });
+    }, bundleId);
 
     return () => {
       unsubSelection();
       unsubFocus();
     };
-  }, [activeDocId, props.api.id]);
+  }, [bundleId, props.api.id]);
 
   // Header actions: "fit" fits the view; "pause" toggles the simulation.
   const menuRef = useRef<(id: string) => void>(() => {});
@@ -407,7 +367,7 @@ export default function JsonCosmosPanel(props: IDockviewPanelProps<JsonCosmosPar
     <div className="panel-body json-cosmos-body">
       {!isGraph && (
         <div className="json-cosmos-empty">
-          {doc === undefined ? "Waiting for JSON…" : "No graph structure detected in this JSON."}
+          {bundle === undefined ? "Waiting for bundle…" : "No graph nodes in this bundle view."}
         </div>
       )}
       {isGraph && <div className="json-cosmos-canvas" ref={containerRef} />}

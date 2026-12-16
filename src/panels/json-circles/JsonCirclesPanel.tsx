@@ -1,23 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import * as d3 from "d3";
-import {
-  getActiveDocumentId,
-  onActiveDocumentIdChange,
-  areGraphsConnected,
-  onGraphsConnectionChange,
-} from "../../osc/channels";
-import { useJsonDoc } from "../../data/useJsonDoc";
-import { getDocStats } from "../../data/json-utils/docStats";
 import { onPanelMenu } from "../../panel-menu";
 import { useElementSize } from "../../useElementSize";
-import { jsonToHierarchy, type HierarchyNode } from "../../data/json-utils/jsonToHierarchy";
+import {
+  jsonToHierarchy,
+  useBundleView,
+  type BundleViewParams,
+  type HierarchyNode,
+} from "../../bundle";
 import "./JsonCirclesPanel.css";
 
 type PackNode = d3.HierarchyCircularNode<HierarchyNode>;
 
-export interface JsonCirclesParams {
-  documentId: string;
+export interface JsonCirclesParams extends BundleViewParams {
   showArrayIndices: boolean;
   explodePrimitives: boolean;
   padding: number;
@@ -31,7 +27,6 @@ export interface JsonCirclesParams {
 }
 
 export const jsonCirclesDefaults: JsonCirclesParams = {
-  documentId: "default",
   showArrayIndices: true,
   explodePrimitives: false,
   padding: 3,
@@ -44,7 +39,7 @@ export const jsonCirclesDefaults: JsonCirclesParams = {
   nodeThreshold: 5000,
 };
 
-const EMPTY_TREE: HierarchyNode = { name: "Waiting for JSON…" };
+const EMPTY_TREE: HierarchyNode = { name: "Waiting for bundle…" };
 
 function splitIntoLines(words: string[], n: number): string[] {
   if (n <= 1) return [words.join(" ")];
@@ -122,51 +117,39 @@ export default function JsonCirclesPanel(props: IDockviewPanelProps<JsonCirclesP
   };
 
   const updateParam = <K extends keyof JsonCirclesParams>(key: K, value: JsonCirclesParams[K]) => {
-    props.api.updateParameters({ ...params, [key]: value });
+    props.api.updateParameters({ [key]: value });
   };
 
-  const [activeDocId, setActiveDocId] = useState(params.documentId);
-  const [connected, setConnected] = useState(areGraphsConnected());
-
-  useEffect(() => {
-    return onGraphsConnectionChange(setConnected);
-  }, []);
-
-  useEffect(() => {
-    if (!connected) {
-      setActiveDocId(params.documentId);
-      return;
-    }
-    setActiveDocId(getActiveDocumentId());
-    return onActiveDocumentIdChange((id) => {
-      setActiveDocId(id);
-    });
-  }, [connected, params.documentId]);
-
-  // Visibility-aware: while this tab is hidden the doc updates buffer
-  // without re-rendering (see useJsonDoc).
-  const doc = useJsonDoc(props.api, activeDocId);
+  const { bundle, dyadic } = useBundleView(props.api, params, {
+    component: "json-circles",
+    title: props.api.title || "circles",
+  });
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const size = useElementSize(containerRef);
 
-  // Perf gate BEFORE the transform: the node count comes from the shared
-  // per-document stats cache (cheap read), so a blocked viewer never pays
-  // the O(N) jsonToHierarchy. `bypassPerf` is deliberately session-only
-  // state — persisting it once froze the app on every launch by baking
-  // "render 30k nodes" into the saved layout.
   const [bypassPerf, setBypassPerf] = useState(false);
-  const nodeCount = doc === undefined ? 0 : getDocStats(doc).hierarchyNodeCount;
+  const nodeCount = dyadic ? dyadic.nodes.length + dyadic.links.length : 0;
   const perfBlocked = nodeCount > params.nodeThreshold && !bypassPerf;
 
   const rootData = useMemo<HierarchyNode>(() => {
-    if (doc === undefined || perfBlocked) return EMPTY_TREE;
+    if (!bundle || perfBlocked) return EMPTY_TREE;
+    const doc = {
+      metadata: bundle.manifest,
+      nodes: dyadic?.nodes ?? [],
+      links: dyadic?.links ?? [],
+    };
     try {
-      return jsonToHierarchy(doc, params.explodePrimitives, "root", params.showArrayIndices);
+      return jsonToHierarchy(
+        doc,
+        params.explodePrimitives,
+        bundle.title || "root",
+        params.showArrayIndices,
+      );
     } catch {
-      return { name: "Invalid JSON" };
+      return { name: "Invalid bundle" };
     }
-  }, [doc, perfBlocked, params.explodePrimitives, params.showArrayIndices]);
+  }, [bundle, dyadic, perfBlocked, params.explodePrimitives, params.showArrayIndices]);
 
   const svgRef = useRef<SVGSVGElement | null>(null);
   const resetRef = useRef<() => void>(() => {});

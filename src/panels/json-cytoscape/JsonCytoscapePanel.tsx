@@ -1,24 +1,24 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { onPanelMenu } from "../../panel-menu";
 import cytoscape from "cytoscape";
 import type { Core, ElementDefinition, LayoutOptions } from "cytoscape";
 import fcose from "cytoscape-fcose";
 import {
-  getActiveDocumentId,
-  onActiveDocumentIdChange,
-  areGraphsConnected,
-  onGraphsConnectionChange,
-  broadcastNodeSelection,
-  onNodeSelectionBroadcast,
-  broadcastNodeFocus,
-  onNodeFocusBroadcast,
+  broadcastBundleSelection,
+  onBundleSelection,
+  broadcastBundleFocus,
+  onBundleFocus,
 } from "../../osc/channels";
-import type { DetectedGraph } from "../../data/json-utils/graphDetect";
-import { useJsonDoc } from "../../data/useJsonDoc";
-import { getDocStats, getDetectedGraph } from "../../data/json-utils/docStats";
+import {
+  buildLayerVisibility,
+  colorForLayer,
+  graphStats,
+  useBundleView,
+  type BundleViewParams,
+  type DetectedGraph,
+} from "../../bundle";
 import { useElementSize } from "../../useElementSize";
-import { buildLayerVisibility, colorForLayer } from "../../data/json-utils/layers";
 import "./JsonCytoscapePanel.css";
 
 cytoscape.use(fcose);
@@ -32,8 +32,7 @@ export type CytoscapeLayoutName =
   | "grid"
   | "random";
 
-export interface JsonCytoscapeParams {
-  documentId: string;
+export interface JsonCytoscapeParams extends BundleViewParams {
   layout: CytoscapeLayoutName;
   curveEdges: boolean;
   /** Label-primary mode: the text glyph defines the bounding box.
@@ -54,7 +53,6 @@ export interface JsonCytoscapeParams {
 }
 
 export const jsonCytoscapeDefaults: JsonCytoscapeParams = {
-  documentId: "default",
   layout: "fcose",
   curveEdges: true,
   labelPrimary: false,
@@ -145,45 +143,23 @@ export default function JsonCytoscapePanel(props: IDockviewPanelProps<JsonCytosc
     key: K,
     value: JsonCytoscapeParams[K],
   ) => {
-    props.api.updateParameters({ ...params, [key]: value });
+    props.api.updateParameters({ [key]: value });
   };
 
-  const [activeDocId, setActiveDocId] = useState(params.documentId);
-  const [connected, setConnected] = useState(areGraphsConnected());
+  const { bundle, bundleId, dyadic } = useBundleView(props.api, params, {
+    component: "json-cytoscape",
+    title: props.api.title || "cyto",
+  });
 
-  useEffect(() => {
-    return onGraphsConnectionChange(setConnected);
-  }, []);
-
-  useEffect(() => {
-    if (!connected) {
-      setActiveDocId(params.documentId);
-      return;
-    }
-    setActiveDocId(getActiveDocumentId());
-    return onActiveDocumentIdChange((id) => {
-      setActiveDocId(id);
-    });
-  }, [connected, params.documentId]);
-
-  // Visibility-aware doc subscription (hidden tabs buffer, not render).
-  const doc = useJsonDoc(props.api, activeDocId);
-
-  // Perf gate BEFORE the transform (cached stats read); bypass is
-  // session-only so it never persists into the saved layout.
+  // Perf gate BEFORE rendering; bypass stays session-only.
   const [bypassPerf, setBypassPerf] = useState(false);
-  const stats = doc === undefined ? null : getDocStats(doc);
-  const isGraph = stats?.isGraph ?? false;
-  const nodeCount = stats?.graphNodeCount ?? 0;
+  const stats = dyadic ? graphStats(dyadic) : null;
+  const nodeCount = stats?.nodeCount ?? 0;
+  const isGraph = nodeCount > 0;
   const perfBlocked = nodeCount > params.nodeThreshold && !bypassPerf;
+  const graph: DetectedGraph | null = dyadic && isGraph && !perfBlocked ? dyadic : null;
 
-  const graph = useMemo<DetectedGraph | null>(() => {
-    if (doc === undefined || perfBlocked) return null;
-    // Cached per document version — shared with the other graph viewers.
-    return getDetectedGraph(doc);
-  }, [doc, perfBlocked]);
-
-  // Keep params.layerVisibility in sync with the detected graph's layers.
+  // Keep params.layerVisibility in sync with the projected graph's layers.
   useEffect(() => {
     const next = buildLayerVisibility(graph, params.layerVisibility);
     if (JSON.stringify(next) !== JSON.stringify(params.layerVisibility)) {
@@ -240,9 +216,6 @@ export default function JsonCytoscapePanel(props: IDockviewPanelProps<JsonCytosc
           selector: "node",
           style: (params.labelPrimary
             ? {
-                // Label-primary: the text glyph IS the node.
-                // width/height: 'label' makes Cytoscape size the node
-                // to exactly the rendered text bounding box.
                 width: "label" as unknown as number,
                 height: "label" as unknown as number,
                 "background-opacity": 0,
@@ -381,15 +354,15 @@ export default function JsonCytoscapePanel(props: IDockviewPanelProps<JsonCytosc
         attrs,
       });
 
-      if (ele.isNode() && areGraphsConnected()) {
-        broadcastNodeSelection(activeDocId, ele.id(), props.api.id, ele.data("label") || ele.id());
+      if (ele.isNode() && bundleId) {
+        broadcastBundleSelection(bundleId, ele.id(), props.api.id, ele.data("label") || ele.id());
       }
     });
 
     cy.on("mouseout", "node, edge", (evt) => {
       const ele = evt.target;
-      if (ele.isNode() && areGraphsConnected()) {
-        broadcastNodeSelection(activeDocId, null, props.api.id);
+      if (ele.isNode() && bundleId) {
+        broadcastBundleSelection(bundleId, null, props.api.id);
       }
       setTooltip(null);
     });
@@ -398,47 +371,39 @@ export default function JsonCytoscapePanel(props: IDockviewPanelProps<JsonCytosc
 
     cy.on("tap", "node", (evt) => {
       const ele = evt.target;
-      if (areGraphsConnected()) {
-        broadcastNodeFocus(activeDocId, ele.id(), props.api.id);
+      if (bundleId) {
+        broadcastBundleFocus(bundleId, ele.id(), props.api.id);
       }
     });
 
-    const unsubSelection = onNodeSelectionBroadcast((event) => {
-      if (
-        !areGraphsConnected() ||
-        event.sourcePanelId === props.api.id ||
-        event.documentId !== activeDocId
-      ) {
-        return;
-      }
-      cy.batch(() => {
-        cy.nodes().unselect();
-        if (event.nodeId) {
+    const unsubSelection = bundleId
+      ? onBundleSelection((event) => {
+          if (event.sourcePanelId === props.api.id) return;
+          cy.batch(() => {
+            cy.nodes().unselect();
+            if (event.nodeId) {
+              const node = cy.getElementById(event.nodeId);
+              if (node.length > 0) {
+                node.select();
+              }
+            }
+          });
+        }, bundleId)
+      : () => {};
+
+    const unsubFocus = bundleId
+      ? onBundleFocus((event) => {
+          if (event.sourcePanelId === props.api.id) return;
           const node = cy.getElementById(event.nodeId);
           if (node.length > 0) {
-            node.select();
+            cy.animate({
+              center: { eles: node },
+              zoom: Math.min(cy.zoom(), 1.2),
+              duration: 500,
+            });
           }
-        }
-      });
-    });
-
-    const unsubFocus = onNodeFocusBroadcast((event) => {
-      if (
-        !areGraphsConnected() ||
-        event.sourcePanelId === props.api.id ||
-        event.documentId !== activeDocId
-      ) {
-        return;
-      }
-      const node = cy.getElementById(event.nodeId);
-      if (node.length > 0) {
-        cy.animate({
-          center: { eles: node },
-          zoom: Math.min(cy.zoom(), 1.2),
-          duration: 500,
-        });
-      }
-    });
+        }, bundleId)
+      : () => {};
 
     return () => {
       unsubSelection();
@@ -448,6 +413,8 @@ export default function JsonCytoscapePanel(props: IDockviewPanelProps<JsonCytosc
     };
   }, [
     graph,
+    bundleId,
+    props.api.id,
     size.width,
     size.height,
     params.layout,
@@ -535,7 +502,7 @@ export default function JsonCytoscapePanel(props: IDockviewPanelProps<JsonCytosc
       <div className="panel-body json-cytoscape-body">
         {!isGraph && (
           <div className="json-cytoscape-empty">
-            {doc === undefined ? "Waiting for JSON…" : "No graph structure detected in this JSON."}
+            {bundle === undefined ? "Waiting for bundle…" : "No graph nodes in this bundle view."}
           </div>
         )}
         {isGraph && perfBlocked && (

@@ -15,7 +15,7 @@ const manifest: PanelManifest<JsonGraphParams> = {
   // Universal tier: needs nothing from the host (docs/panel-capability-map.md).
   // json-edit is the json-bus producer this viewer reads from.
   capabilities: [],
-  companions: ["json-edit"],
+  companions: [],
 
   defaultLayout: { direction: "within", reference: "json-tree" },
   paramsDefault: jsonGraphDefaults,

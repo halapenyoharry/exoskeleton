@@ -5,8 +5,7 @@
 //   /bundle/{bundleId}/focus    [nodeId: string, sourcePanelId: string]                      not retained
 //
 // Each loaded bundle gets its own address, so two panes on two bundles never
-// hear each other, and two panes on the same bundle do. The /json/* channels
-// in ./selection.ts and ./focus.ts stay until every panel has moved over.
+// hear each other, and two panes on the same bundle do.
 
 import { sendOsc, subscribeOsc } from "../index.ts";
 import type { OscArg } from "../types.ts";

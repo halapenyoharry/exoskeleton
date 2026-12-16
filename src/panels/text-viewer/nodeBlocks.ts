@@ -1,43 +1,99 @@
-import { detectGraph } from "../../data/json-utils/graphDetect.ts";
+import type { BundleTextBlock, NormalizedDyadicGraph, ProjectedNode } from "../../bundle/types.ts";
 
-export interface NodeBlock {
-  id: string;
-  title: string;
-  content: string | null;
-  allAttrs: Record<string, unknown>;
-  color: string | null;
-}
+export type NodeBlock = BundleTextBlock;
 
-const TEXT_KEYS = ["text", "description", "content", "detail", "theme", "narrative_arc"];
+const TEXT_KEYS = [
+  "text",
+  "description",
+  "content",
+  "detail",
+  "theme",
+  "narrative_arc",
+  "i2t:evidence",
+];
 const SKIP_KEYS = new Set(["id", "label", "name", "title", "attrs"]);
 
-/** Extract per-node text blocks. Falls back to the raw node object
- *  (`data`) when a doc has no `attrs`, so plain `{id, group}` nodes
- *  still render with their fields as pills. */
-export function buildNodeBlocks(doc: unknown): NodeBlock[] {
-  const graph = doc && typeof doc === "object" ? detectGraph(doc) : null;
-  if (!graph) return [];
-  return graph.nodes.map((node) => {
-    const src: Record<string, unknown> = { ...(node.data ?? {}), ...(node.attrs ?? {}) };
-    const allAttrs: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(src)) {
-      if (SKIP_KEYS.has(k)) continue;
-      allAttrs[k] = v;
-    }
-    let text: unknown;
-    for (const k of TEXT_KEYS) {
-      if (src[k]) {
-        text = src[k];
-        break;
+function cleanAttrs(src: Record<string, unknown>): Record<string, unknown> {
+  const allAttrs: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(src)) {
+    if (SKIP_KEYS.has(k)) continue;
+    allAttrs[k] = v;
+  }
+  return allAttrs;
+}
+
+function fallbackText(src: Record<string, unknown>): string | null {
+  for (const k of TEXT_KEYS) {
+    const v = src[k];
+    if (v !== undefined && v !== null && v !== "") {
+      if (Array.isArray(v)) {
+        const joined = v.filter((x) => typeof x === "string" && x.trim() !== "").join("\n\n");
+        if (joined) return joined;
+      } else if (typeof v === "string") {
+        if (v.trim() !== "") return v;
+      } else {
+        return JSON.stringify(v);
       }
     }
-    const color = (src["instagraph:color"] ?? src.color ?? null) as string | null;
-    return {
+  }
+  return null;
+}
+
+/**
+ * Synchronous baseline text blocks from a projected dyadic graph (entity and
+ * reified edge-as-node rows; synthetic `kind: "hyperedge"` rows are skipped).
+ * Used immediately while async `buildBundleTextBlocks` resolves `.md` pointers
+ * and incident edge evidence, and merged as a fallback for custom prose keys.
+ */
+export function buildNodeBlocks(
+  doc: Pick<NormalizedDyadicGraph, "nodes"> | { nodes?: unknown[] } | null | undefined,
+): NodeBlock[] {
+  if (!doc || typeof doc !== "object" || !Array.isArray(doc.nodes)) return [];
+  const out: NodeBlock[] = [];
+  for (const raw of doc.nodes) {
+    if (!raw || typeof raw !== "object") continue;
+    const node = raw as Partial<ProjectedNode> & Record<string, unknown>;
+    if (typeof node.id !== "string" || node.id === "") continue;
+    if (node.kind === "hyperedge") continue;
+
+    const topFields: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(node)) {
+      if (k !== "id" && k !== "label" && k !== "kind" && k !== "attrs" && k !== "data") {
+        topFields[k] = v;
+      }
+    }
+    const src: Record<string, unknown> = {
+      ...topFields,
+      ...(node.data && typeof node.data === "object" ? node.data : {}),
+      ...(node.attrs && typeof node.attrs === "object" ? node.attrs : {}),
+    };
+    const allAttrs = cleanAttrs(src);
+    const rawColor = src["instagraph:color"] ?? src.color ?? node.color ?? null;
+
+    out.push({
       id: node.id,
       title: String(node.label || node.id),
-      content: text ? (typeof text === "string" ? text : JSON.stringify(text)) : null,
+      content: fallbackText(src),
+      color: typeof rawColor === "string" ? rawColor : null,
       allAttrs,
-      color: typeof color === "string" ? color : null,
+    });
+  }
+  return out;
+}
+
+/** Merge async `buildBundleTextBlocks` output with synchronous attribute fallbacks. */
+export function mergeResolvedBlocks(
+  syncBlocks: NodeBlock[],
+  resolvedBlocks: BundleTextBlock[],
+): NodeBlock[] {
+  const syncById = new Map(syncBlocks.map((b) => [b.id, b]));
+  return resolvedBlocks.map((b) => {
+    const fallback = syncById.get(b.id);
+    return {
+      ...b,
+      content: b.content ?? fallback?.content ?? null,
+      color: b.color ?? fallback?.color ?? null,
+      allAttrs: fallback ? fallback.allAttrs : cleanAttrs(b.allAttrs),
     };
   });
 }
@@ -69,12 +125,8 @@ export type NodeBroadcastChannel = "selection" | "focus";
 
 /**
  * Decide whether the text-viewer should follow an incoming cross-panel node
- * broadcast.
- *
- * Across all five graph views (json-cytoscape, json-graph, json-graph3d,
- * json-graph3d-inspect, json-cosmos), pointer hover fires
- * `onNodeSelectionBroadcast` ("selection") and deliberate click or tap fires
- * `onNodeFocusBroadcast` ("focus").
+ * broadcast. Pointer hover fires `onBundleSelection` ("selection") and
+ * deliberate click or tap fires `onBundleFocus` ("focus").
  */
 export function shouldFollowNodeBroadcast(
   channel: NodeBroadcastChannel,

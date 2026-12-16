@@ -1,76 +1,98 @@
 import { useEffect, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
-import { getJson, onJsonChange } from "../data/json-bus";
 import {
-  areGraphsConnected,
-  setGraphsConnected,
-  onGraphsConnectionChange,
-  getActiveDocumentId,
-  onActiveDocumentIdChange,
-  getSelectedNode,
-  onNodeSelectionBroadcast,
-} from "../osc/channels";
-import { getDocStats } from "../data/json-utils/docStats";
+  getBundle,
+  getDefaultBundleId,
+  listBundles,
+  onBundleChange,
+  onBundleListChange,
+} from "../bundle";
+import { getSelectedNodeForBundle, onBundleSelection } from "../osc/channels";
+import {
+  DOCUMENT_EDGE,
+  isDocumentOpen,
+  isPhoneWidth,
+  toggleDocument,
+} from "../persistence/document-edge";
 import "./StatusBarPanel.css";
 
 export default function StatusBarPanel(props: IDockviewPanelProps) {
-  const [connected, setConnected] = useState(areGraphsConnected());
-  const [selectedNode, setSelectedNode] = useState(getSelectedNode());
-  const [activeDocId, setActiveDocId] = useState(getActiveDocumentId());
+  const [selectedNode, setSelectedNode] = useState(() => getSelectedNodeForBundle());
+  const [bundles, setBundles] = useState(() => listBundles());
+  const [defaultBundleId, setDefaultBundleId] = useState(() => getDefaultBundleId());
+  const [drawerOpen, setDrawerOpen] = useState(() =>
+    props.containerApi ? isDocumentOpen(props.containerApi) : false,
+  );
   const [stats, setStats] = useState({ nodes: 0, edges: 0 });
 
-  // 1. Connection toggle subscription
+  // 1. Bundle list subscription
   useEffect(() => {
-    return onGraphsConnectionChange(setConnected);
-  }, []);
-
-  // 2. Selection broadcast subscription
-  useEffect(() => {
-    return onNodeSelectionBroadcast((event) => {
-      setSelectedNode({ nodeId: event.nodeId, label: event.label });
-    });
-  }, []);
-
-  // 3. Stats and active document ID subscription
-  useEffect(() => {
-    const updateStats = (id: string) => {
-      const doc = getJson(id);
-      if (doc) {
-        // Cached per document version (docStats WeakMap) — a cache read
-        // on every call after the first, instead of the full detectGraph
-        // array build this used to run per debounced keystroke.
-        const s = getDocStats(doc);
-        if (s.isGraph) {
-          setStats({ nodes: s.graphNodeCount, edges: s.graphLinkCount });
-          return;
-        }
-      }
-      setStats({ nodes: 0, edges: 0 });
+    const syncList = () => {
+      setBundles(listBundles());
+      setDefaultBundleId(getDefaultBundleId());
     };
+    syncList();
+    return onBundleListChange(syncList);
+  }, []);
 
-    updateStats(activeDocId);
-
-    const unsubActive = onActiveDocumentIdChange((id) => {
-      setActiveDocId(id);
-      updateStats(id);
-    });
-    // The active id may have changed between the first render and this
-    // subscription (e.g. json-edit reopening its last document on launch).
-    const current = getActiveDocumentId();
-    if (current !== activeDocId) setActiveDocId(current);
-
-    const unsubJson = onJsonChange(activeDocId, () => {
-      updateStats(activeDocId);
-    });
-
+  // 2. Track left drawer open/collapsed state
+  useEffect(() => {
+    const api = props.containerApi;
+    if (!api) return;
+    setDrawerOpen(isDocumentOpen(api));
+    const edge = api.getEdgeGroup(DOCUMENT_EDGE);
+    const sub = edge?.onDidCollapsedChange(() => setDrawerOpen(isDocumentOpen(api)));
+    const layoutSub = api.onDidLayoutChange(() => setDrawerOpen(isDocumentOpen(api)));
     return () => {
-      unsubActive();
-      unsubJson();
+      sub?.dispose();
+      layoutSub.dispose();
     };
-  }, [activeDocId]);
+  }, [props.containerApi]);
 
-  const toggleConnection = () => {
-    setGraphsConnected(!connected);
+  // 3. Per-bundle selection broadcast subscription
+  useEffect(() => {
+    setSelectedNode(getSelectedNodeForBundle());
+    return onBundleSelection((event) => {
+      setSelectedNode({
+        bundleId: event.bundleId,
+        nodeId: event.nodeId,
+        label: event.label,
+      });
+    });
+  }, []);
+
+  // 4. Stats for the selected node's bundle (or default bundle)
+  const targetBundleId =
+    selectedNode.bundleId && getBundle(selectedNode.bundleId)
+      ? selectedNode.bundleId
+      : defaultBundleId;
+
+  useEffect(() => {
+    const updateStats = (id: string | undefined) => {
+      const b = id ? getBundle(id) : undefined;
+      if (b) {
+        setStats({
+          nodes: b.hypergraph.nodes.length,
+          edges: b.hypergraph.edges.length,
+        });
+      } else {
+        setStats({ nodes: 0, edges: 0 });
+      }
+    };
+
+    updateStats(targetBundleId);
+    if (!targetBundleId) return;
+    return onBundleChange(targetBundleId, () => updateStats(targetBundleId));
+  }, [targetBundleId]);
+
+  const targetBundle = targetBundleId ? getBundle(targetBundleId) : undefined;
+  const selectedBundle = selectedNode.bundleId ? getBundle(selectedNode.bundleId) : undefined;
+  const selectedBundleTitle = selectedBundle?.title ?? selectedNode.bundleId;
+
+  const handleToggleBundlesDrawer = () => {
+    if (!props.containerApi) return;
+    toggleDocument(props.containerApi, isPhoneWidth());
+    setDrawerOpen(isDocumentOpen(props.containerApi));
   };
 
   const handleClose = () => {
@@ -84,19 +106,19 @@ export default function StatusBarPanel(props: IDockviewPanelProps) {
       <div className="status-bar-left">
         <button
           type="button"
-          className={`status-bar-link-btn ${connected ? "connected" : "decoupled"}`}
-          onClick={toggleConnection}
-          title={connected ? "Click to decouple views" : "Click to coordinate views"}
+          className={`status-bar-link-btn ${drawerOpen ? "connected" : "decoupled"}`}
+          onClick={handleToggleBundlesDrawer}
+          title="Toggle the left bundles drawer (⌘J)"
         >
           <span className="status-indicator-dot" />
-          <span className="status-link-long">
-            {connected ? "COORDINATED LINK ACTIVE" : "LINK DECOUPLED"}
-          </span>
-          <span className="status-link-short">{connected ? "linked" : "decoupled"}</span>
+          <span className="status-link-long">BUNDLES: {bundles.length}</span>
+          <span className="status-link-short">bundles: {bundles.length}</span>
         </button>
-        <span className="status-doc-badge" title="Active Editor Target">
-          <span className="status-doc-label">DOC: </span>
-          <span className="status-doc-value">{activeDocId}</span>
+        <span className="status-doc-badge" title="Active / Default Bundle">
+          <span className="status-doc-label">BUNDLE: </span>
+          <span className="status-doc-value">
+            {targetBundle ? targetBundle.title || targetBundle.id : "none"}
+          </span>
         </span>
       </div>
 
@@ -104,7 +126,9 @@ export default function StatusBarPanel(props: IDockviewPanelProps) {
         <div className="status-selection">
           <span className="status-selection-label">Selected Node:</span>
           <span className="status-selection-value">
-            {selectedNode.nodeId ? selectedNode.label || selectedNode.nodeId : "No Selection"}
+            {selectedNode.nodeId
+              ? `${selectedNode.label || selectedNode.nodeId}${selectedBundleTitle ? ` · ${selectedBundleTitle}` : ""}`
+              : "No Selection"}
           </span>
         </div>
       </div>

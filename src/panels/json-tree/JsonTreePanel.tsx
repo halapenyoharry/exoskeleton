@@ -2,24 +2,19 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { onPanelMenu } from "../../panel-menu";
 import * as d3 from "d3";
-import {
-  getActiveDocumentId,
-  onActiveDocumentIdChange,
-  areGraphsConnected,
-  onGraphsConnectionChange,
-} from "../../osc/channels";
-import { useJsonDoc } from "../../data/useJsonDoc";
-import { getDocStats } from "../../data/json-utils/docStats";
 import { useElementSize } from "../../useElementSize";
-import { jsonToHierarchy, type HierarchyNode } from "../../data/json-utils/jsonToHierarchy";
+import {
+  jsonToHierarchy,
+  useBundleView,
+  type BundleViewParams,
+  type HierarchyNode,
+} from "../../bundle";
 import "./JsonTreePanel.css";
 
 export type JsonTreeLayout = "cluster" | "tidy";
 export type JsonTreeDirection = "LR" | "RL" | "TB" | "BT";
 
-export interface JsonTreeParams {
-  /** json-bus channel to read from. */
-  documentId: string;
+export interface JsonTreeParams extends BundleViewParams {
   /** Tree layout algorithm. */
   layout: JsonTreeLayout;
   /** Reading direction. */
@@ -49,7 +44,6 @@ export interface JsonTreeParams {
 }
 
 export const jsonTreeDefaults: JsonTreeParams = {
-  documentId: "default",
   layout: "cluster",
   direction: "LR",
   spacingX: 14,
@@ -65,7 +59,7 @@ export const jsonTreeDefaults: JsonTreeParams = {
   fitMaxScale: 1.5,
 };
 
-const EMPTY_TREE: HierarchyNode = { name: "Waiting for JSON…" };
+const EMPTY_TREE: HierarchyNode = { name: "Waiting for bundle…" };
 
 export default function JsonTreePanel(props: IDockviewPanelProps<JsonTreeParams>) {
   const params: JsonTreeParams = {
@@ -74,45 +68,40 @@ export default function JsonTreePanel(props: IDockviewPanelProps<JsonTreeParams>
   };
 
   const updateParam = <K extends keyof JsonTreeParams>(key: K, value: JsonTreeParams[K]) => {
-    props.api.updateParameters({ ...params, [key]: value });
+    props.api.updateParameters({ [key]: value });
   };
 
-  // Subscribe to json-bus (visibility-aware: hidden tabs buffer, not render).
-  const [activeDocId, setActiveDocId] = useState(params.documentId);
-  const [connected, setConnected] = useState(areGraphsConnected());
-  useEffect(() => onGraphsConnectionChange(setConnected), []);
-  useEffect(() => {
-    if (!connected) {
-      setActiveDocId(params.documentId);
-      return;
-    }
-    setActiveDocId(getActiveDocumentId());
-    return onActiveDocumentIdChange((id) => {
-      setActiveDocId(id);
-    });
-  }, [connected, params.documentId]);
-  const doc = useJsonDoc(props.api, activeDocId);
+  const { bundle, dyadic } = useBundleView(props.api, params, {
+    component: "json-tree",
+    title: props.api.title || "tree",
+  });
 
   // Container + debounced resize observer.
   const containerRef = useRef<HTMLDivElement | null>(null);
   const size = useElementSize(containerRef);
 
-  // Perf gate BEFORE the transform — the count is a cached stats read, so
-  // a blocked tree never pays jsonToHierarchy. bypassPerf is session-only
-  // on purpose: as a persisted param, one "Render anyway" click baked a
-  // ~150k-element SVG build into every subsequent launch.
   const [bypassPerf, setBypassPerf] = useState(false);
-  const nodeCount = doc === undefined ? 0 : getDocStats(doc).hierarchyNodeCount;
+  const nodeCount = dyadic ? dyadic.nodes.length + dyadic.links.length : 0;
   const perfBlocked = nodeCount > params.nodeThreshold && !bypassPerf;
 
   const rootData = useMemo<HierarchyNode>(() => {
-    if (doc === undefined || perfBlocked) return EMPTY_TREE;
+    if (!bundle || perfBlocked) return EMPTY_TREE;
+    const doc = {
+      metadata: bundle.manifest,
+      nodes: dyadic?.nodes ?? [],
+      links: dyadic?.links ?? [],
+    };
     try {
-      return jsonToHierarchy(doc, params.explodePrimitives, "root", params.showArrayIndices);
+      return jsonToHierarchy(
+        doc,
+        params.explodePrimitives,
+        bundle.title || "root",
+        params.showArrayIndices,
+      );
     } catch {
-      return { name: "Invalid JSON" };
+      return { name: "Invalid bundle" };
     }
-  }, [doc, perfBlocked, params.explodePrimitives, params.showArrayIndices]);
+  }, [bundle, dyadic, perfBlocked, params.explodePrimitives, params.showArrayIndices]);
 
   // D3 rendering.
   const svgRef = useRef<SVGSVGElement | null>(null);

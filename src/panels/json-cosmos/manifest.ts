@@ -12,7 +12,7 @@ const manifest: PanelManifest<JsonCosmosParams> = {
   glyph: "⁂",
 
   capabilities: [],
-  companions: ["json-edit"],
+  companions: [],
 
   paramsDefault: jsonCosmosDefaults,
 

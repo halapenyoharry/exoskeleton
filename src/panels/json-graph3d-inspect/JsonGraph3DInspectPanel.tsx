@@ -7,20 +7,20 @@ import SpriteText from "three-spritetext";
 import * as THREE from "three";
 import { ConvexGeometry } from "three/addons/geometries/ConvexGeometry.js";
 import {
-  getActiveDocumentId,
-  onActiveDocumentIdChange,
-  areGraphsConnected,
-  onGraphsConnectionChange,
-  broadcastNodeSelection,
-  onNodeSelectionBroadcast,
-  broadcastNodeFocus,
-  onNodeFocusBroadcast,
+  broadcastBundleSelection,
+  onBundleSelection,
+  broadcastBundleFocus,
+  onBundleFocus,
 } from "../../osc/channels";
-import type { DetectedGraph, GraphNode } from "../../data/json-utils/graphDetect";
-import { useJsonDoc } from "../../data/useJsonDoc";
-import { getDocStats, getDetectedGraph } from "../../data/json-utils/docStats";
+import {
+  buildLayerVisibility,
+  graphStats,
+  useBundleView,
+  type BundleViewParams,
+  type DetectedGraph,
+  type GraphNode,
+} from "../../bundle";
 import { useElementSize } from "../../useElementSize";
-import { buildLayerVisibility } from "../../data/json-utils/layers";
 import type { EdgeCategory } from "../json-dyadic/types";
 import { CATEGORY_ORDER, CATEGORY_TOKENS } from "../json-dyadic/categories";
 import {
@@ -47,8 +47,7 @@ export type HullMode = "ellipsoid" | "convex";
 export type EdgeLabelOrientation = "along" | "billboard";
 export type HyperedgeLabel = "predicate" | "id" | "dot";
 
-export interface JsonGraph3DInspectParams {
-  documentId: string;
+export interface JsonGraph3DInspectParams extends BundleViewParams {
   dimensions: 2 | 3;
   freezeLayout: boolean;
   layerVisibility: Record<string, boolean>;
@@ -110,7 +109,6 @@ export interface JsonGraph3DInspectParams {
 }
 
 export const jsonGraph3DInspectDefaults: JsonGraph3DInspectParams = {
-  documentId: "default",
   dimensions: 3,
   freezeLayout: false,
   layerVisibility: {},
@@ -260,36 +258,21 @@ export default function JsonGraph3DInspectPanel(
     key: K,
     value: JsonGraph3DInspectParams[K],
   ) => {
-    props.api.updateParameters({ ...params, [key]: value });
+    props.api.updateParameters({ [key]: value });
   };
 
-  const [activeDocId, setActiveDocId] = useState(params.documentId);
-  const [connected, setConnected] = useState(areGraphsConnected());
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
-
-  useEffect(() => onGraphsConnectionChange(setConnected), []);
-
-  useEffect(() => {
-    if (!connected) {
-      setActiveDocId(params.documentId);
-      return;
-    }
-    setActiveDocId(getActiveDocumentId());
-    return onActiveDocumentIdChange(setActiveDocId);
-  }, [connected, params.documentId]);
-
-  const doc = useJsonDoc(props.api, activeDocId);
+  const { bundle, bundleId, dyadic } = useBundleView(props.api, params, {
+    component: "json-graph3d-inspect",
+    title: props.api.title || "3D-Inspect",
+  });
 
   const [bypassPerf, setBypassPerf] = useState(false);
-  const stats = doc === undefined ? null : getDocStats(doc);
-  const isGraph = stats?.isGraph ?? false;
-  const nodeCount = stats?.graphNodeCount ?? 0;
+  const stats = dyadic ? graphStats(dyadic) : null;
+  const nodeCount = stats?.nodeCount ?? 0;
+  const isGraph = nodeCount > 0;
   const perfBlocked = nodeCount > params.nodeThreshold && !bypassPerf;
-
-  const graph = useMemo<DetectedGraph | null>(() => {
-    if (doc === undefined || perfBlocked) return null;
-    return getDetectedGraph(doc);
-  }, [doc, perfBlocked]);
+  const graph: DetectedGraph | null = dyadic && isGraph && !perfBlocked ? dyadic : null;
 
   useEffect(() => {
     const next = buildLayerVisibility(graph, params.layerVisibility);
@@ -703,22 +686,13 @@ export default function JsonGraph3DInspectPanel(
   }, [params.freezeLayout, data, perfBlocked]);
 
   useEffect(() => {
-    const unsubSelection = onNodeSelectionBroadcast((event) => {
-      if (
-        !areGraphsConnected() ||
-        event.sourcePanelId === props.api.id ||
-        event.documentId !== activeDocId
-      )
-        return;
+    if (!bundleId) return;
+    const unsubSelection = onBundleSelection((event) => {
+      if (event.sourcePanelId === props.api.id) return;
       setSelectedNodeId(event.nodeId);
-    });
-    const unsubFocus = onNodeFocusBroadcast((event) => {
-      if (
-        !areGraphsConnected() ||
-        event.sourcePanelId === props.api.id ||
-        event.documentId !== activeDocId
-      )
-        return;
+    }, bundleId);
+    const unsubFocus = onBundleFocus((event) => {
+      if (event.sourcePanelId === props.api.id) return;
       const target = nodesById.get(event.nodeId);
       if (target && target.x !== undefined && target.y !== undefined && fgRef.current) {
         const { x, y } = target;
@@ -730,12 +704,12 @@ export default function JsonGraph3DInspectPanel(
           1000,
         );
       }
-    });
+    }, bundleId);
     return () => {
       unsubSelection();
       unsubFocus();
     };
-  }, [activeDocId, nodesById, props.api.id]);
+  }, [bundleId, nodesById, props.api.id]);
 
   const resetView = () => fgRef.current?.zoomToFit(params.fitDuration, params.fitPadding);
 
@@ -946,7 +920,7 @@ export default function JsonGraph3DInspectPanel(
       <div className="panel-body json-graph3d-inspect-body" ref={containerRef}>
         {!isGraph && (
           <div className="json-graph3d-inspect-empty">
-            {doc === undefined ? "Waiting for JSON…" : "No graph structure detected in this JSON."}
+            {bundle === undefined ? "Waiting for bundle…" : "No graph nodes in this bundle view."}
           </div>
         )}
         {isGraph && perfBlocked && (
@@ -976,7 +950,7 @@ export default function JsonGraph3DInspectPanel(
         )}
         {isGraph && !perfBlocked && size.width > 0 && size.height > 0 && (
           <ForceGraph3D<FGNode, FGLink>
-            key={activeDocId}
+            key={bundleId ?? "none"}
             ref={fgRef}
             graphData={data}
             width={size.width}
@@ -988,9 +962,9 @@ export default function JsonGraph3DInspectPanel(
             nodeThreeObjectExtend={false}
             nodeVal={(n) => 1 + (params.nodeSizeBy === "degree" ? n.degree : 0)}
             onNodeHover={(node) => {
-              if (areGraphsConnected()) {
-                broadcastNodeSelection(
-                  activeDocId,
+              if (bundleId) {
+                broadcastBundleSelection(
+                  bundleId,
                   node ? node.id : null,
                   props.api.id,
                   node ? node.name : undefined,
@@ -999,8 +973,7 @@ export default function JsonGraph3DInspectPanel(
               setSelectedNodeId(node ? node.id : null);
             }}
             onNodeClick={(node) => {
-              if (node && areGraphsConnected())
-                broadcastNodeFocus(activeDocId, node.id, props.api.id);
+              if (node && bundleId) broadcastBundleFocus(bundleId, node.id, props.api.id);
             }}
             nodeLabel={(n) =>
               attrsToHtml(n.attrs, n.name, params.tooltipMaxAttrs, params.tooltipValueMaxLen)

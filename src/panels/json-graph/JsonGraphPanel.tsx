@@ -1,22 +1,23 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { onPanelMenu } from "../../panel-menu";
 import * as d3 from "d3";
 import {
-  getActiveDocumentId,
-  onActiveDocumentIdChange,
-  areGraphsConnected,
-  onGraphsConnectionChange,
-  broadcastNodeSelection,
-  onNodeSelectionBroadcast,
-  broadcastNodeFocus,
-  onNodeFocusBroadcast,
+  broadcastBundleSelection,
+  onBundleSelection,
+  broadcastBundleFocus,
+  onBundleFocus,
 } from "../../osc/channels";
-import type { DetectedGraph, GraphNode } from "../../data/json-utils/graphDetect";
-import { useJsonDoc } from "../../data/useJsonDoc";
-import { getDocStats, getDetectedGraph } from "../../data/json-utils/docStats";
+import {
+  buildLayerVisibility,
+  colorForLayer,
+  graphStats,
+  useBundleView,
+  type BundleViewParams,
+  type DetectedGraph,
+  type GraphNode,
+} from "../../bundle";
 import { useElementSize } from "../../useElementSize";
-import { buildLayerVisibility, colorForLayer } from "../../data/json-utils/layers";
 import "./JsonGraphPanel.css";
 
 interface SimNode extends GraphNode, d3.SimulationNodeDatum {}
@@ -26,8 +27,7 @@ interface SimLink extends d3.SimulationLinkDatum<SimNode> {
   layer?: string;
 }
 
-export interface JsonGraphParams {
-  documentId: string;
+export interface JsonGraphParams extends BundleViewParams {
   freezeLayout: boolean;
   layerVisibility: Record<string, boolean>;
   // Force simulation
@@ -55,7 +55,6 @@ export interface JsonGraphParams {
 }
 
 export const jsonGraphDefaults: JsonGraphParams = {
-  documentId: "default",
   freezeLayout: false,
   layerVisibility: {},
   linkDistance: 120,
@@ -84,44 +83,22 @@ export default function JsonGraphPanel(props: IDockviewPanelProps<JsonGraphParam
   };
 
   const updateParam = <K extends keyof JsonGraphParams>(key: K, value: JsonGraphParams[K]) => {
-    props.api.updateParameters({ ...params, [key]: value });
+    props.api.updateParameters({ [key]: value });
   };
 
-  const [activeDocId, setActiveDocId] = useState(params.documentId);
-  const [connected, setConnected] = useState(areGraphsConnected());
+  const { bundle, bundleId, dyadic } = useBundleView(props.api, params, {
+    component: "json-graph",
+    title: props.api.title || "graph",
+  });
 
-  useEffect(() => {
-    return onGraphsConnectionChange(setConnected);
-  }, []);
-
-  useEffect(() => {
-    if (!connected) {
-      setActiveDocId(params.documentId);
-      return;
-    }
-    setActiveDocId(getActiveDocumentId());
-    return onActiveDocumentIdChange((id) => {
-      setActiveDocId(id);
-    });
-  }, [connected, params.documentId]);
-
-  // Visibility-aware doc subscription (hidden tabs buffer, not render).
-  const doc = useJsonDoc(props.api, activeDocId);
-
-  // Perf gate BEFORE the transform: counts come from the shared cached
-  // stats, so a blocked viewer never builds the graph arrays. bypassPerf
-  // is session-only — persisted, it baked huge renders into every launch.
+  // Perf gate BEFORE rendering: counts come from cached graphStats,
+  // and bypassPerf stays session-only.
   const [bypassPerf, setBypassPerf] = useState(false);
-  const stats = doc === undefined ? null : getDocStats(doc);
-  const isGraph = stats?.isGraph ?? false;
-  const nodeCount = stats?.graphNodeCount ?? 0;
+  const stats = dyadic ? graphStats(dyadic) : null;
+  const nodeCount = stats?.nodeCount ?? 0;
+  const isGraph = nodeCount > 0;
   const perfBlocked = nodeCount > params.nodeThreshold && !bypassPerf;
-
-  const graph = useMemo<DetectedGraph | null>(() => {
-    if (doc === undefined || perfBlocked) return null;
-    // Cached per document version — shared with the other graph viewers.
-    return getDetectedGraph(doc);
-  }, [doc, perfBlocked]);
+  const graph: DetectedGraph | null = dyadic && isGraph && !perfBlocked ? dyadic : null;
 
   // Keep layerVisibility synced with detected layers.
   useEffect(() => {
@@ -219,10 +196,11 @@ export default function JsonGraphPanel(props: IDockviewPanelProps<JsonGraphParam
     };
     resetRef.current = fitToBounds;
 
+    const markerId = `json-graph-arrowhead-${props.api.id}`;
     svg
       .append("defs")
       .append("marker")
-      .attr("id", "json-graph-arrowhead")
+      .attr("id", markerId)
       .attr("viewBox", "0 -5 10 10")
       .attr("refX", 20)
       .attr("refY", 0)
@@ -265,9 +243,7 @@ export default function JsonGraphPanel(props: IDockviewPanelProps<JsonGraphParam
       .append("line")
       .attr("class", "json-graph-link")
       .attr("marker-end", (d) =>
-        (d as SimLink & { directed?: boolean }).directed === false
-          ? null
-          : "url(#json-graph-arrowhead)",
+        (d as SimLink & { directed?: boolean }).directed === false ? null : `url(#${markerId})`,
       )
       .attr("stroke", (d) => (d.layer ? colorForLayer(d.layer) : ""))
       .style("display", (d) =>
@@ -312,18 +288,18 @@ export default function JsonGraphPanel(props: IDockviewPanelProps<JsonGraphParam
           }),
       )
       .on("mouseover", (_event, d) => {
-        if (areGraphsConnected()) {
-          broadcastNodeSelection(activeDocId, d.id, props.api.id, d.label || d.id);
+        if (bundleId) {
+          broadcastBundleSelection(bundleId, d.id, props.api.id, d.label || d.id);
         }
       })
       .on("mouseout", () => {
-        if (areGraphsConnected()) {
-          broadcastNodeSelection(activeDocId, null, props.api.id);
+        if (bundleId) {
+          broadcastBundleSelection(bundleId, null, props.api.id);
         }
       })
       .on("click", (_event, d) => {
-        if (areGraphsConnected()) {
-          broadcastNodeFocus(activeDocId, d.id, props.api.id);
+        if (bundleId) {
+          broadcastBundleFocus(bundleId, d.id, props.api.id);
         }
       });
 
@@ -367,39 +343,31 @@ export default function JsonGraphPanel(props: IDockviewPanelProps<JsonGraphParam
       }
     }
 
-    const unsubSelection = onNodeSelectionBroadcast((event) => {
-      if (
-        !areGraphsConnected() ||
-        event.sourcePanelId === props.api.id ||
-        event.documentId !== activeDocId
-      ) {
-        return;
-      }
-      node.classed("selected", (d) => d.id === event.nodeId);
-    });
+    const unsubSelection = bundleId
+      ? onBundleSelection((event) => {
+          if (event.sourcePanelId === props.api.id) return;
+          node.classed("selected", (d) => d.id === event.nodeId);
+        }, bundleId)
+      : () => {};
 
-    const unsubFocus = onNodeFocusBroadcast((event) => {
-      if (
-        !areGraphsConnected() ||
-        event.sourcePanelId === props.api.id ||
-        event.documentId !== activeDocId
-      ) {
-        return;
-      }
-      const target = nodes.find((n) => n.id === event.nodeId);
-      if (target && target.x !== undefined && target.y !== undefined) {
-        svg
-          .transition()
-          .duration(500)
-          .call(
-            zoom.transform,
-            d3.zoomIdentity
-              .translate(width / 2, height / 2)
-              .scale(1.2)
-              .translate(-target.x, -target.y),
-          );
-      }
-    });
+    const unsubFocus = bundleId
+      ? onBundleFocus((event) => {
+          if (event.sourcePanelId === props.api.id) return;
+          const target = nodes.find((n) => n.id === event.nodeId);
+          if (target && target.x !== undefined && target.y !== undefined) {
+            svg
+              .transition()
+              .duration(500)
+              .call(
+                zoom.transform,
+                d3.zoomIdentity
+                  .translate(width / 2, height / 2)
+                  .scale(1.2)
+                  .translate(-target.x, -target.y),
+              );
+          }
+        }, bundleId)
+      : () => {};
 
     return () => {
       unsubSelection();
@@ -408,7 +376,7 @@ export default function JsonGraphPanel(props: IDockviewPanelProps<JsonGraphParam
     };
     // freezeLayout intentionally omitted — separate effect toggles without rebuild
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [graph, destroyGraph, size, perfBlocked]);
+  }, [graph, bundleId, destroyGraph, size, perfBlocked]);
 
   // Toggle freeze without rebuilding.
   useEffect(() => {
@@ -463,7 +431,7 @@ export default function JsonGraphPanel(props: IDockviewPanelProps<JsonGraphParam
       <div className="panel-body json-graph-body">
         {!isGraph && (
           <div className="json-graph-empty">
-            {doc === undefined ? "Waiting for JSON…" : "No graph structure detected in this JSON."}
+            {bundle === undefined ? "Waiting for bundle…" : "No graph nodes in this bundle view."}
           </div>
         )}
         {isGraph && perfBlocked && (
