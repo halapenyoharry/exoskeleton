@@ -44,4 +44,15 @@ export {
   onGraphsConnectionChange,
 } from "./connected.ts";
 
+// Per-bundle selection and focus: /bundle/{bundleId}/select and /focus.
+export {
+  broadcastBundleSelection,
+  onBundleSelection,
+  getSelectedNodeForBundle,
+  broadcastBundleFocus,
+  onBundleFocus,
+  type BundleSelectionEvent,
+  type BundleFocusEvent,
+} from "./bundle.ts";
+
 export { ADDR } from "./codecs.ts";

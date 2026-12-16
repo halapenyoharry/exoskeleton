@@ -13,6 +13,11 @@ import {
   decodeActiveDoc,
   encodeGraphsConnected,
   decodeGraphsConnected,
+  bundleIdFromAddress,
+  encodeBundleSelection,
+  decodeBundleSelection,
+  encodeBundleFocus,
+  decodeBundleFocus,
 } from "./codecs.ts";
 import { oscPatternToRegExp } from "../pattern.ts";
 import type { OscArg } from "../types.ts";
@@ -162,4 +167,59 @@ test("graphs-connected accepts the 0/1 a hardware toggle sends", () => {
 test("graphs-connected rejects what it cannot read", () => {
   assert.strictEqual(decodeGraphsConnected([]), null);
   assert.strictEqual(decodeGraphsConnected([{ type: "string", value: "yes" }]), null);
+});
+
+// --- Bundle selection and focus -------------------------------------------
+
+test("a plain bundle id makes a plain bundle address", () => {
+  assert.strictEqual(ADDR.bundleSelect("spinoza-ethics"), "/bundle/spinoza-ethics/select");
+  assert.strictEqual(ADDR.bundleFocus("spinoza-ethics"), "/bundle/spinoza-ethics/focus");
+});
+
+test("a bundle id containing / cannot invent an address segment", () => {
+  const id = "/Volumes/Media/.topothink";
+  const select = ADDR.bundleSelect(id);
+  const focus = ADDR.bundleFocus(id);
+  assert.strictEqual(select.split("/").length, 4);
+  assert.ok(oscPatternToRegExp(ADDR.bundleSelectAny).test(select));
+  assert.ok(oscPatternToRegExp(ADDR.bundleFocusAny).test(focus));
+  assert.ok(!oscPatternToRegExp(ADDR.selectAny).test(select), "not a /json address");
+  assert.strictEqual(bundleIdFromAddress(select), id);
+  assert.strictEqual(bundleIdFromAddress(focus), id);
+});
+
+test("bundleIdFromAddress rejects other addresses", () => {
+  assert.strictEqual(bundleIdFromAddress("/json/default/select"), null);
+  assert.strictEqual(bundleIdFromAddress("/bundle/select"), null);
+  assert.strictEqual(bundleIdFromAddress("/bundle//select"), null);
+});
+
+test("bundle selection round-trips, with and without a label, and with an escaped id", () => {
+  const id = "a b/c?d";
+  assert.deepStrictEqual(
+    decodeBundleSelection(ADDR.bundleSelect(id), encodeBundleSelection("n1", "p1", "Root")),
+    { bundleId: id, nodeId: "n1", sourcePanelId: "p1", label: "Root" },
+  );
+  assert.deepStrictEqual(
+    decodeBundleSelection(ADDR.bundleSelect(id), encodeBundleSelection(null, "p1")),
+    { bundleId: id, nodeId: null, sourcePanelId: "p1" },
+  );
+});
+
+test("bundle selection from an external sender reads as external", () => {
+  assert.deepStrictEqual(
+    decodeBundleSelection(ADDR.bundleSelect("x"), [{ type: "string", value: "n" }]),
+    { bundleId: "x", nodeId: "n", sourcePanelId: "external" },
+  );
+});
+
+test("bundle focus round-trips and rejects focusing nothing", () => {
+  const id = "humans-me-you/part 1";
+  assert.deepStrictEqual(decodeBundleFocus(ADDR.bundleFocus(id), encodeBundleFocus("n7", "p2")), {
+    bundleId: id,
+    nodeId: "n7",
+    sourcePanelId: "p2",
+  });
+  assert.strictEqual(decodeBundleFocus(ADDR.bundleFocus(id), []), null);
+  assert.strictEqual(decodeBundleFocus("/json/x/focus", encodeBundleFocus("n", "p")), null);
 });

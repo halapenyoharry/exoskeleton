@@ -51,7 +51,20 @@ export const ADDR = {
   focusAny: "/json/*/focus",
   activeDoc: "/json/active",
   graphsConnected: "/json/graphs/connected",
+  // Per-bundle channels. A bundleId is escaped exactly like a documentId.
+  bundleSelect: (bundleId: string) => `/bundle/${encodeDocSegment(bundleId)}/select`,
+  bundleFocus: (bundleId: string) => `/bundle/${encodeDocSegment(bundleId)}/focus`,
+  bundleSelectAny: "/bundle/*/select",
+  bundleFocusAny: "/bundle/*/focus",
 } as const;
+
+/** Pull the bundleId back out of "/bundle/{bundleId}/select" or ".../focus". */
+export function bundleIdFromAddress(address: string): string | null {
+  const parts = address.split("/");
+  // ["", "bundle", "{bundleId}", "select" | "focus"]
+  if (parts.length !== 4 || parts[1] !== "bundle" || parts[2] === "") return null;
+  return decodeDocSegment(parts[2]);
+}
 
 /** Pull the documentId back out of "/json/{doc}/select" or ".../focus". */
 export function documentIdFromAddress(address: string): string | null {
@@ -163,6 +176,62 @@ export function decodeFocus(address: string, args: OscArg[]): FocusEvent | null 
     nodeId,
     sourcePanelId: readString(args[1]) ?? "external",
   };
+}
+
+// --- Bundle selection -----------------------------------------------------
+// /bundle/{bundleId}/select   [nodeId: string|nil, sourcePanelId: string, label: string?]
+// Same arg layout as /json/{doc}/select; retained per bundle.
+
+export interface BundleSelectionEvent {
+  bundleId: string;
+  nodeId: string | null;
+  sourcePanelId: string;
+  label?: string;
+}
+
+export function encodeBundleSelection(
+  nodeId: string | null,
+  sourcePanelId: string,
+  label?: string,
+): OscArg[] {
+  return encodeSelection(nodeId, sourcePanelId, label);
+}
+
+export function decodeBundleSelection(
+  address: string,
+  args: OscArg[],
+): BundleSelectionEvent | null {
+  const bundleId = bundleIdFromAddress(address);
+  if (bundleId === null) return null;
+  const label = readString(args[2]);
+  return {
+    bundleId,
+    nodeId: readNullableString(args[0]),
+    sourcePanelId: readString(args[1]) ?? "external",
+    ...(label === null ? {} : { label }),
+  };
+}
+
+// --- Bundle focus ---------------------------------------------------------
+// /bundle/{bundleId}/focus   [nodeId: string, sourcePanelId: string]
+// Not retained, for the same reason /json/{doc}/focus is not.
+
+export interface BundleFocusEvent {
+  bundleId: string;
+  nodeId: string;
+  sourcePanelId: string;
+}
+
+export function encodeBundleFocus(nodeId: string, sourcePanelId: string): OscArg[] {
+  return encodeFocus(nodeId, sourcePanelId);
+}
+
+export function decodeBundleFocus(address: string, args: OscArg[]): BundleFocusEvent | null {
+  const bundleId = bundleIdFromAddress(address);
+  if (bundleId === null) return null;
+  const nodeId = readString(args[0]);
+  if (nodeId === null) return null;
+  return { bundleId, nodeId, sourcePanelId: readString(args[1]) ?? "external" };
 }
 
 // --- Active document ------------------------------------------------------
