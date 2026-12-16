@@ -1,0 +1,184 @@
+/* Bundle drawer. Plain on purpose: the panel palette other core panels use
+   (settings, json-edit), one accent, no decoration. Tap targets are at least
+   32px tall. */
+
+.bundle-drawer {
+  --bundle-drawer-accent: var(--accent-json-edit, #59b8ff);
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: #0a0e27;
+  color: #c5e8ee;
+  font-size: 12px;
+}
+
+.bundle-drawer__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.bundle-drawer__button,
+.bundle-drawer__select {
+  min-height: 32px;
+  padding: 4px 10px;
+  background: transparent;
+  border: 1px solid #2a3a45;
+  border-radius: 3px;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.bundle-drawer__select {
+  background: #0a0e27;
+  max-width: 100%;
+}
+
+.bundle-drawer__button:hover,
+.bundle-drawer__select:hover,
+.bundle-drawer__button:focus-visible,
+.bundle-drawer__select:focus-visible {
+  border-color: var(--bundle-drawer-accent);
+  outline: none;
+}
+
+.bundle-drawer__button--danger:hover {
+  border-color: #ff5370;
+  color: #ff5370;
+}
+
+.bundle-drawer__toggle[aria-pressed="true"] {
+  border-color: var(--bundle-drawer-accent);
+  color: var(--bundle-drawer-accent);
+}
+
+.bundle-drawer__card {
+  border: 1px solid #1a2a3a;
+  border-radius: 3px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bundle-drawer__card-title {
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 0;
+  background: transparent;
+  border: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bundle-drawer__title-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.bundle-drawer__card-title:hover .bundle-drawer__title-text,
+.bundle-drawer__card-title:focus-visible .bundle-drawer__title-text {
+  color: var(--bundle-drawer-accent);
+  text-decoration: underline;
+}
+
+.bundle-drawer__badge {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid #2a3a45;
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: normal;
+  color: #8896a0;
+}
+
+.bundle-drawer__heading {
+  margin: 0;
+  font-size: 13px;
+}
+
+.bundle-drawer__subheading {
+  margin: 6px 0 2px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.bundle-drawer__counts,
+.bundle-drawer__muted,
+.bundle-drawer__empty,
+.bundle-drawer__status {
+  margin: 0;
+  color: #8896a0;
+}
+
+.bundle-drawer__status {
+  color: #ff5370;
+}
+
+.bundle-drawer__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bundle-drawer__pane,
+.bundle-drawer__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.bundle-drawer__pane-name,
+.bundle-drawer__file {
+  flex: 1 1 8em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.bundle-drawer__note {
+  flex-basis: 100%;
+  color: #8896a0;
+  white-space: pre-wrap;
+}
+
+.bundle-drawer__summary {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bundle-drawer__row {
+  display: flex;
+  gap: 8px;
+}
+
+.bundle-drawer__row dt {
+  flex: none;
+  width: 8em;
+  color: #8896a0;
+}
+
+.bundle-drawer__row dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
