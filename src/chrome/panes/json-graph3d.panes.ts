@@ -4,7 +4,7 @@
 // does not yet subscribe with onPanelMenu (its toolbar called resetView).
 
 import type { PanelPane } from "../../panel-manifest.ts";
-import { registerHostTabs, registerPanes } from "../panes-registry.ts";
+import { registerPanes } from "../panes-registry.ts";
 
 export const json3dStrip: PanelPane[] = [
   {
@@ -70,4 +70,3 @@ export const json3dStrip: PanelPane[] = [
 ];
 
 registerPanes("json-graph3d", json3dStrip);
-registerHostTabs("json-graph3d", ["fold"]);

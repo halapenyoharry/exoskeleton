@@ -2,7 +2,7 @@
 // taken from JsonGraph3DInspectPanel.tsx. Imported for its side effect.
 
 import type { PanelPane } from "../../panel-manifest.ts";
-import { registerHostTabs, registerPanes } from "../panes-registry.ts";
+import { registerPanes } from "../panes-registry.ts";
 
 export const json3dInspectPanes: PanelPane[] = [
   {
@@ -142,4 +142,3 @@ export const json3dInspectPanes: PanelPane[] = [
 ];
 
 registerPanes("json-graph3d-inspect", json3dInspectPanes);
-registerHostTabs("json-graph3d-inspect", ["fold"]);

@@ -4,7 +4,7 @@
 // not yet subscribe with onPanelMenu (its toolbar called resetView).
 
 import type { PanelPane } from "../../panel-manifest.ts";
-import { registerHostTabs, registerPanes } from "../panes-registry.ts";
+import { registerPanes } from "../panes-registry.ts";
 
 export const jsonCytoscapeStrip: PanelPane[] = [
   {
@@ -58,4 +58,3 @@ export const jsonCytoscapeStrip: PanelPane[] = [
 ];
 
 registerPanes("json-cytoscape", jsonCytoscapeStrip);
-registerHostTabs("json-cytoscape", ["fold"]);

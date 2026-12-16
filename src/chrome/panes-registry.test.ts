@@ -36,7 +36,7 @@ test("host tabs: exact, prefix (longest wins), miss, no repeats", () => {
   assert.deepEqual(getHostTabs("hhh"), []);
 });
 
-test("the eight bundle viewers that follow clicks have the fold tab; others do not", () => {
+test("no view offers the fold tab: Harold left it out on 2026-12-16", () => {
   for (const id of [
     "json-graph",
     "json-cytoscape",
@@ -46,13 +46,14 @@ test("the eight bundle viewers that follow clicks have the fold tab; others do n
     "json-cosmos",
     "json-attention",
     "text-viewer",
+    "json-tree",
+    "json-circles",
+    "json-mass",
+    "editor",
+    "bundle-drawer",
   ]) {
-    assert.deepEqual(getHostTabs(id), ["fold"], id);
-    assert.deepEqual(getHostTabs(`${id}-ab12`), ["fold"], `${id} clone`);
-  }
-  for (const id of ["json-tree", "json-circles", "json-mass", "editor", "bundle-drawer"]) {
     assert.deepEqual(getHostTabs(id), [], id);
+    assert.deepEqual(getHostTabs(`${id}-ab12`), [], `${id} clone`);
   }
-  // The fold tab does not take one of the four declared positions.
   assert.equal(getPanes("json-graph3d-inspect")?.length, 4);
 });
