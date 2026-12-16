@@ -222,12 +222,10 @@ function isObject(v: unknown): v is Attrs {
  * attrs["i2t:layer"], so nothing visible is lost. Rows that are not objects
  * or have no id are skipped.
  */
-export function dyadicToCanonical(dyadic: {
-  metadata?: unknown;
-  nodes?: unknown;
-  links?: unknown;
-  [k: string]: unknown;
-}): CanonicalHypergraph {
+export function dyadicToCanonical(
+  input: NormalizedDyadicGraph | Record<string, unknown>,
+): CanonicalHypergraph {
+  const dyadic = input as Record<string, unknown>;
   const rawNodes = Array.isArray(dyadic.nodes) ? dyadic.nodes.filter(isObject) : [];
   const rawLinks = Array.isArray(dyadic.links) ? dyadic.links.filter(isObject) : [];
 
