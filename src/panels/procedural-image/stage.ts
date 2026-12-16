@@ -184,6 +184,7 @@ export function createStage(canvas: HTMLCanvasElement, width: number, height: nu
   let clock = 0;
   let last = 0;
   let running = true;
+  let inside = false;
   let speed = 1;
   let visible = true;
   let disposed = false;
@@ -249,7 +250,7 @@ export function createStage(canvas: HTMLCanvasElement, width: number, height: nu
     const out = position.array as Float32Array;
     for (let i = 0; i < heights.length; i++) {
       const o = i * 3;
-      const h = heights[i];
+      const h = inside ? -heights[i] : heights[i];
       out[o] = basePoint[o] + baseNormal[o] * h;
       out[o + 1] = basePoint[o + 1] + baseNormal[o + 1] * h;
       out[o + 2] = basePoint[o + 2] + baseNormal[o + 2] * h;
@@ -308,6 +309,11 @@ export function createStage(canvas: HTMLCanvasElement, width: number, height: nu
       const u = Math.max(0, Math.min(1, prim.x / 12 + 0.5));
       const v = Math.max(0, Math.min(1, prim.z / 12 + 0.5));
       const f = frameAt(surface, u, v);
+      if (inside) {
+        // the other side: turn the frame over, keeping its handedness
+        f.normal = [-f.normal[0], -f.normal[1], -f.normal[2]];
+        f.across = [-f.across[0], -f.across[1], -f.across[2]];
+      }
       const su = f.stretchU / 12;
       const sv = f.stretchV / 12;
       const sh = Math.sqrt(su * sv) * tall;
@@ -464,6 +470,10 @@ export function createStage(canvas: HTMLCanvasElement, width: number, height: nu
       if (nextShape !== shape) {
         shape = nextShape;
         colourDirty = heightDirty = partsDirty = true;
+      }
+      if (recipe.inside !== inside) {
+        inside = recipe.inside;
+        heightDirty = partsDirty = true;
       }
       controls.autoRotate = recipe.turning;
       running = recipe.running;

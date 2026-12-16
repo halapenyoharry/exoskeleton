@@ -94,3 +94,21 @@ test("life: on a flip join a cell's neighbours across the seam are on the mirror
   // its right-hand neighbours are column 0 of rows 5, 4 and 3 (mirror of rows 0, 1, 2)
   for (const row of [5, 4, 3]) assert.ok(seen.includes(row * cols), `row ${row}`);
 });
+
+test("the sphere and the cylinder point their normals outward, so parts stand on the outside", () => {
+  for (const id of ["sphere", "cylinder"]) {
+    const surface = findSurface(id);
+    for (const [u, v] of [
+      [0.1, 0.3],
+      [0.6, 0.5],
+      [0.85, 0.7],
+    ]) {
+      const f = frameAt(surface, u, v);
+      // distance from the centre (sphere) or from the axis (cylinder)
+      const far = (p: number[]) =>
+        id === "sphere" ? Math.hypot(p[0], p[1], p[2]) : Math.hypot(p[0], p[2]);
+      const stepped = f.at.map((c, k) => c + f.normal[k] * 0.2);
+      assert.ok(far(stepped) > far(f.at), `${id} at ${u},${v}`);
+    }
+  }
+});

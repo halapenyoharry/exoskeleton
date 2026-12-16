@@ -30,6 +30,8 @@ export interface Recipe {
   surface: string;
   /** The surface turns slowly on its own. */
   turning: boolean;
+  /** Parts and relief go to the other side of the surface: inside a sphere, under the flat square. */
+  inside: boolean;
   /** The clock patterns read: running or held, and how fast. */
   running: boolean;
   speed: number;
@@ -62,6 +64,7 @@ export function defaultRecipe(): Recipe {
   return {
     surface: DEFAULT_SURFACE,
     turning: false,
+    inside: false,
     running: true,
     speed: 1,
     layers: [newLayer(DEFAULT_PATTERN)],
@@ -97,6 +100,7 @@ export function tidy(raw: unknown): Recipe {
   return {
     surface: findSurface(r.surface).id,
     turning: r.turning === true,
+    inside: r.inside === true,
     running: r.running !== false,
     speed: clamp(r.speed, 0, 3, 1),
     layers,
@@ -135,6 +139,7 @@ export function toHypergraph(recipe: Recipe, title = "procedural image"): Recipe
         "pi:surface": surface.id,
         "pi:joins": surface.joins,
         "pi:turning": recipe.turning,
+        "pi:inside": recipe.inside,
       },
     },
   ];
@@ -216,6 +221,7 @@ export function fromHypergraph(doc: unknown): Recipe {
   return tidy({
     surface: surfaceNode.attrs["pi:surface"] as string,
     turning: surfaceNode.attrs["pi:turning"] === true,
+    inside: surfaceNode.attrs["pi:inside"] === true,
     running: clock.running,
     speed: clock.speed,
     layers: layers as Layer[],

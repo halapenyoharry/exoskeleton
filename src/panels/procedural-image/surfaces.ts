@@ -41,7 +41,8 @@ export const surfaces: Surface[] = [
     title: "Cylinder",
     summary: "Joined around; open at the two ends.",
     joins: { u: "wrap", v: "open" },
-    point: (u, v) => [2.6 * Math.cos(TAU * u), (0.5 - v) * 9, 2.6 * Math.sin(TAU * u)],
+    // u runs clockwise seen from above, so the normal points outward
+    point: (u, v) => [2.6 * Math.cos(TAU * u), (0.5 - v) * 9, -2.6 * Math.sin(TAU * u)],
   },
   {
     id: "torus",
@@ -62,7 +63,8 @@ export const surfaces: Surface[] = [
       // Stop just short of the poles so every point has a direction around.
       const lat = Math.PI * (0.004 + v * 0.992);
       const r = 3.6 * Math.sin(lat);
-      return [r * Math.cos(TAU * u), 3.6 * Math.cos(lat), r * Math.sin(TAU * u)];
+      // u runs clockwise seen from above, so the normal points outward
+      return [r * Math.cos(TAU * u), 3.6 * Math.cos(lat), -r * Math.sin(TAU * u)];
     },
   },
   {

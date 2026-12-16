@@ -16,6 +16,8 @@ Present now: greeble fill, greeble graph first and greeble scatter (parts); life
 
 **Layer** (`recipe.ts`): one pattern applied to the surface one way, with an amount and an on/off switch. Layers are ordered, bottom first. Colour layers are composited in order; height layers add; parts stand on the relief. When the top colour layer is the manifold shaders, their material replaces the composite.
 
+The recipe's `inside` switch turns parts and relief to the other side of the surface: inside the sphere or cylinder, under the flat square. Look in through an open end, or through the small opening left at each pole of the sphere.
+
 ## The panes
 
 Inside the panel is a small Dockview with four panes: view, surface (the surface, its clock, and the layers), pattern (the selected layer's pattern and dials) and save. They can be dragged, stacked as tabs and resized within the panel; the arrangement is kept in the pane's params.

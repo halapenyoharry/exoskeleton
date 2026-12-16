@@ -267,6 +267,15 @@ function SurfacePane() {
         />
         Turn slowly
       </label>
+      <label className="pi-check" htmlFor="pi-inside">
+        <input
+          id="pi-inside"
+          type="checkbox"
+          checked={recipe.inside}
+          onChange={(e) => h.edit((r) => ({ ...r, inside: e.target.checked }))}
+        />
+        Parts on the inside
+      </label>
       <label className="pi-check" htmlFor="pi-running">
         <input
           id="pi-running"
