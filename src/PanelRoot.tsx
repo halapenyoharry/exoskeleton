@@ -12,7 +12,7 @@ import { resolveComponentKey } from "./ColoredTab";
 import { PanelPanes } from "./PanelPanes";
 import { DOCUMENT_EDGE_ID } from "./persistence/document-edge";
 import "./chrome/panes";
-import { getPanes } from "./chrome/panes-registry";
+import { getHostTabs, getPanes } from "./chrome/panes-registry";
 
 interface PanelErrorBoundaryProps {
   panelTitle: string;
@@ -171,6 +171,11 @@ export function exoPanel<P extends Record<string, any>>(
     const componentKey = resolveComponentKey(props.api.id) ?? props.api.id;
     const panes = getPanes(componentKey);
     const hasPanes = !!panes && panes.some((p) => p.kind === "pane");
+    // Host tabs (e.g. the fold tab of bundle viewers) give a panel a
+    // Controls section even when it declares no panes; its own inline
+    // toolbar stays (data-has-panes follows declared panes only).
+    const hostTabs = getHostTabs(componentKey);
+    const hasControls = hasPanes || hostTabs.length > 0;
     // In the document edge (vertical tab strip on the left) the title also
     // reads at the top of the content; follow group moves and renames.
     const [inEdge, setInEdge] = useState(() => props.api.group.id === DOCUMENT_EDGE_ID);
@@ -189,14 +194,16 @@ export function exoPanel<P extends Record<string, any>>(
     return (
       <PanelErrorBoundary panelTitle={title} accent={accent} onClose={() => props.api.close()}>
         <PanelRoot accent={accent} hasPanes={hasPanes}>
-          {hasPanes || inEdge ? (
+          {hasControls || inEdge ? (
             <PanelPanes
               panelId={props.api.id}
               api={props.api}
               containerApi={props.containerApi}
               panes={panes ?? []}
               titlePane={inEdge ? title : undefined}
-              settingsPane={hasPanes}
+              settingsPane={hasControls}
+              hostTabs={hostTabs}
+              panelParams={props.params}
             >
               {content}
             </PanelPanes>

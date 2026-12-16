@@ -1,0 +1,57 @@
+/* The fold tab in Controls (FoldTab.tsx). It sits inside .pp-pane, so its
+   colors, type and buttons are the Controls ones (PanelPanes.css). */
+.fold-tab {
+  --fold-row-h: var(--xo-min-h, 32px);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.fold-tab-node {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Fixed height: three rows, then it scrolls. */
+.fold-tab-list {
+  height: calc(3 * var(--fold-row-h) + 8px);
+  overflow-y: auto;
+}
+.fold-tab-list ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.fold-tab-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--fold-row-h);
+  min-width: 0;
+}
+.fold-tab-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fold-tab-detail {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fold-tab-btn {
+  flex: 0 0 auto;
+  min-width: 72px;
+}
+.fold-tab-btn[aria-pressed="true"] {
+  border-color: var(--xo-accent, var(--panel-accent, #7ddff5));
+  color: var(--xo-accent, var(--panel-accent, #7ddff5));
+}
+.fold-tab-message {
+  margin: 0;
+}

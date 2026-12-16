@@ -1,7 +1,7 @@
 // Panes for text-viewer. Params from TextViewerPanel.tsx (TextViewerParams).
 
 import type { PanelPane } from "../../panel-manifest.ts";
-import { registerPanes } from "../panes-registry.ts";
+import { registerHostTabs, registerPanes } from "../panes-registry.ts";
 
 export const textViewerPanes: PanelPane[] = [
   {
@@ -45,3 +45,4 @@ export const textViewerPanes: PanelPane[] = [
 ];
 
 registerPanes("text-viewer", textViewerPanes);
+registerHostTabs("text-viewer", ["fold"]);

@@ -1,7 +1,7 @@
 // Panes for json-dyadic. Layer choices arrive at runtime
 // (publishOptions(panelId, "layers", ...) from JsonDyadicPanel).
 import type { PanelPane } from "../../panel-manifest.ts";
-import { registerPanes } from "../panes-registry.ts";
+import { registerHostTabs, registerPanes } from "../panes-registry.ts";
 
 export const jsonDyadicStrip: PanelPane[] = [
   {
@@ -40,3 +40,4 @@ export const jsonDyadicStrip: PanelPane[] = [
 ];
 
 registerPanes("json-dyadic", jsonDyadicStrip);
+registerHostTabs("json-dyadic", ["fold"]);
