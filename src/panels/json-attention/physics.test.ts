@@ -6,7 +6,11 @@ import { FieldWorld, defaultPhysics, initPhysics } from "./physics.ts";
 // Rapier's -compat build inlines its WASM, so this runs under plain node.
 
 function hub() {
-  const nodes = ["hub", "a", "b", "c", "d", "e", "far1", "far2"].map((id) => ({ id, label: id }));
+  const nodes = ["hub", "a", "b", "c", "d", "e", "far1", "far2"].map((id) => ({
+    id,
+    label: id,
+    kind: "node" as const,
+  }));
   const links = [
     { source: "hub", target: "a" },
     { source: "hub", target: "b" },
@@ -54,7 +58,7 @@ test("collider radius follows mass after a traversal", async () => {
 test("springs pull connected nodes closer than unconnected ones of equal mass", async () => {
   const R = await initPhysics();
   const field = buildField({
-    nodes: ["p", "q", "r"].map((id) => ({ id, label: id })),
+    nodes: ["p", "q", "r"].map((id) => ({ id, label: id, kind: "node" as const })),
     links: [{ source: "p", target: "q" }],
   });
   const world = new FieldWorld(R, field, defaultPhysics);

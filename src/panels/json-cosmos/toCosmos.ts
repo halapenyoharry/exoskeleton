@@ -1,5 +1,5 @@
-import type { DetectedGraph } from "../../data/json-utils/graphDetect.ts";
-import { colorForLayer } from "../../data/json-utils/layers.ts";
+import type { DetectedGraph } from "../../bundle/types.ts";
+import { colorForLayer } from "../../bundle/layers.ts";
 
 export interface CosmosGraphData {
   ids: string[];

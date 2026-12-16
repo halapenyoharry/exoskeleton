@@ -9,12 +9,12 @@
 // resolution, containment grouping and degree all tolerate missing
 // fields; they just produce less.
 
-import type { DetectedGraph, GraphLink, GraphNode } from "../../data/json-utils/graphDetect";
+import type { DetectedGraph, GraphLink, GraphNode } from "../../bundle/types.ts";
 import type { EdgeCategory } from "../json-dyadic/types";
 // Explicit .ts extensions: node --experimental-strip-types runs the tests
 // without a bundler, and it needs them for runtime (non-type) imports.
 import { CATEGORY_TOKENS } from "../json-dyadic/categories.ts";
-import { colorForLayer } from "../../data/json-utils/layers.ts";
+import { colorForLayer } from "../../bundle/layers.ts";
 
 const CATEGORIES: ReadonlySet<string> = new Set([
   "containment",

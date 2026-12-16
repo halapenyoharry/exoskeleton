@@ -32,8 +32,12 @@ export const sampleBundles: SampleBundleEntry[] = [
       "The Epic of Elinor Jones, Act 1, Chapter 1: 70 entities, 117 relations, the hand-built gold extraction.",
     load: () =>
       pair(
-        import("../fixtures/bundles/berry-thief.src-bundle/manifest.json"),
-        import("../fixtures/bundles/berry-thief.src-bundle/berry-thief.hypergraph.topothink.json"),
+        import("../fixtures/bundles/berry-thief.src-bundle/manifest.json", {
+          with: { type: "json" },
+        }),
+        import("../fixtures/bundles/berry-thief.src-bundle/berry-thief.hypergraph.topothink.json", {
+          with: { type: "json" },
+        }),
       ),
   },
   {
@@ -42,8 +46,12 @@ export const sampleBundles: SampleBundleEntry[] = [
     description: "A chain of 8 state changes across 9 states, inside 3 containment enclosures.",
     load: () =>
       pair(
-        import("../fixtures/bundles/state-chain.src-bundle/manifest.json"),
-        import("../fixtures/bundles/state-chain.src-bundle/state-chain.hypergraph.topothink.json"),
+        import("../fixtures/bundles/state-chain.src-bundle/manifest.json", {
+          with: { type: "json" },
+        }),
+        import("../fixtures/bundles/state-chain.src-bundle/state-chain.hypergraph.topothink.json", {
+          with: { type: "json" },
+        }),
       ),
   },
   {
@@ -53,9 +61,12 @@ export const sampleBundles: SampleBundleEntry[] = [
       "Hand-verified map of the Exoskeleton app: containment, state change, interactivity, reference.",
     load: () =>
       pair(
-        import("../fixtures/bundles/exoskeleton-system.src-bundle/manifest.json"),
+        import("../fixtures/bundles/exoskeleton-system.src-bundle/manifest.json", {
+          with: { type: "json" },
+        }),
         import(
-          "../fixtures/bundles/exoskeleton-system.src-bundle/exoskeleton-system.hypergraph.topothink.json"
+          "../fixtures/bundles/exoskeleton-system.src-bundle/exoskeleton-system.hypergraph.topothink.json",
+          { with: { type: "json" } }
         ),
       ),
   },

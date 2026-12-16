@@ -1,6 +1,5 @@
 import { test } from "node:test";
 import assert from "node:assert";
-import { readFileSync } from "node:fs";
 import { dyadicToCanonical, graphStats, hypergraphToDyadic } from "./dyadic.ts";
 import type { CanonicalHypergraph } from "./types.ts";
 
@@ -128,14 +127,38 @@ test("plain links without an edge id get deterministic ids", () => {
   );
 });
 
-test("legacy TopoThink dyadic fixture converts and keeps every node", () => {
-  const raw = JSON.parse(
-    readFileSync(new URL("../fixtures/graphs/state-chain.json", import.meta.url), "utf8"),
-  );
+test("legacy TopoThink dyadic document converts and keeps every node", () => {
+  const raw = {
+    title: "State chain",
+    nodes: [
+      { id: "enc1", kind: "node", label: "Enclosure 1" },
+      { id: "s1", kind: "node", label: "State 1" },
+      { id: "s2", kind: "node", label: "State 2" },
+      {
+        id: "he:contains",
+        kind: "hyperedge",
+        label: "contains",
+        attrs: { "i2t:predicate": "contains", "i2t:edge_category": "containment" },
+      },
+      {
+        id: "he:step",
+        kind: "hyperedge",
+        label: "leads_to",
+        attrs: { "i2t:predicate": "leads_to", "i2t:edge_category": "state_change" },
+      },
+    ],
+    links: [
+      { source: "he:contains", target: "enc1", role: "container", layer: "contains" },
+      { source: "he:contains", target: "s1", role: "member", layer: "contains" },
+      { source: "he:contains", target: "s2", role: "member", layer: "contains" },
+      { source: "s1", target: "he:step", role: "source", layer: "leads_to" },
+      { source: "he:step", target: "s2", role: "target", layer: "leads_to" },
+    ],
+  };
   const c = dyadicToCanonical(raw);
-  const kinds = raw.nodes.map((n: { kind: string }) => n.kind);
-  assert.strictEqual(c.nodes.length, kinds.filter((k: string) => k === "node").length);
-  assert.strictEqual(c.edges.length, kinds.filter((k: string) => k === "hyperedge").length);
+  const kinds = raw.nodes.map((n) => n.kind);
+  assert.strictEqual(c.nodes.length, kinds.filter((k) => k === "node").length);
+  assert.strictEqual(c.edges.length, kinds.filter((k) => k === "hyperedge").length);
   assert.strictEqual(c.incidences.length, raw.links.length);
   assert.strictEqual(c.metadata?.title, raw.title);
   const d = hypergraphToDyadic(c);

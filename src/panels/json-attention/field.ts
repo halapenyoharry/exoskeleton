@@ -24,7 +24,7 @@
 // document; the field only redistributes weight along what the document
 // already stated.
 
-import type { DetectedGraph } from "../../data/json-utils/graphDetect";
+import type { DetectedGraph } from "../../bundle/types.ts";
 
 export interface FieldNode {
   id: string;

@@ -35,6 +35,9 @@ export interface ProjectedNode {
   id: string;
   label: string;
   kind: BundleNodeKind;
+  type?: string;
+  size?: number;
+  color?: string;
   attrs?: Record<string, unknown>;
   data?: Record<string, unknown>;
 }
@@ -56,6 +59,11 @@ export interface NormalizedDyadicGraph {
   nodes: ProjectedNode[];
   links: ProjectedLink[];
 }
+
+export type GraphNodeKind = BundleNodeKind;
+export type GraphNode = ProjectedNode;
+export type GraphLink = ProjectedLink;
+export type DetectedGraph = Pick<NormalizedDyadicGraph, "nodes" | "links">;
 
 export type BundleRights = "public-domain" | "harold" | "copyrighted";
 

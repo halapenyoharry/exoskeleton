@@ -10,7 +10,7 @@ import {
   resolveLinkCategory,
   slug,
 } from "./inspect-model.ts";
-import type { DetectedGraph, GraphNode } from "../../data/json-utils/graphDetect.ts";
+import type { DetectedGraph, GraphNode } from "../../bundle/types.ts";
 import { CATEGORY_TOKENS } from "../json-dyadic/categories.ts";
 
 const graph: DetectedGraph = {
