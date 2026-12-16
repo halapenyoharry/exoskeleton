@@ -4,7 +4,7 @@
 // does not yet subscribe with onPanelMenu (its toolbar called resetRef).
 
 import type { PanelPane } from "../../panel-manifest.ts";
-import { registerPanes } from "../panes-registry.ts";
+import { registerHostTabs, registerPanes } from "../panes-registry.ts";
 
 export const jsonGraphStrip: PanelPane[] = [
   {
@@ -29,3 +29,4 @@ export const jsonGraphStrip: PanelPane[] = [
 ];
 
 registerPanes("json-graph", jsonGraphStrip);
+registerHostTabs("json-graph", ["fold"]);
