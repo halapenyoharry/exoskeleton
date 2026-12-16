@@ -52,6 +52,10 @@ export type RegistryEntry = AddPanelOptions & {
   companions?: string[];
   capabilities?: CapabilityId[];
   autoAdd?: boolean;
+  /** Retired in favour of another panel: still registered, so a saved
+   *  workspace that holds it restores and works, but no picker, menu or
+   *  preset offers it any more. */
+  deprecated?: true;
 };
 
 /** The full set of panels Exoskeleton knows how to add. Order matters for
@@ -200,9 +204,11 @@ export const panelRegistry: RegistryEntry[] = [
     introducedAt: 9,
     companions: ["json-dyadic"],
   },
-  // v10 — procedural-visuals: OSC-controlled generative canvases and 3D topological manifolds.
+  // v10 — procedural-visuals (DEPRECATED 2026-12-16 in favour of procedural-image; kept registered
+  // so saved workspaces that hold them still restore, left out of every picker): OSC-controlled generative canvases and 3D topological manifolds.
   {
     id: "procedural-visuals-control",
+    deprecated: true,
     component: "procedural-visuals-control",
     title: "proc-control",
     position: { referencePanel: "editor", direction: "below" },
@@ -211,6 +217,7 @@ export const panelRegistry: RegistryEntry[] = [
   },
   {
     id: "procedural-visuals-manifold",
+    deprecated: true,
     component: "procedural-visuals-manifold",
     title: "manifold",
     position: { referencePanel: "procedural-visuals-control", direction: "right" },
@@ -220,6 +227,7 @@ export const panelRegistry: RegistryEntry[] = [
   },
   {
     id: "procedural-visuals-balls",
+    deprecated: true,
     component: "procedural-visuals-balls",
     title: "balls",
     position: { referencePanel: "procedural-visuals-manifold", direction: "within" },
@@ -229,6 +237,7 @@ export const panelRegistry: RegistryEntry[] = [
   },
   {
     id: "procedural-visuals-fountain",
+    deprecated: true,
     component: "procedural-visuals-fountain",
     title: "fountain",
     position: { referencePanel: "procedural-visuals-manifold", direction: "within" },
@@ -238,6 +247,7 @@ export const panelRegistry: RegistryEntry[] = [
   },
   {
     id: "procedural-visuals-recursive",
+    deprecated: true,
     component: "procedural-visuals-recursive",
     title: "recursive",
     position: { referencePanel: "procedural-visuals-manifold", direction: "within" },
@@ -425,6 +435,22 @@ export function getRegistryEntry(id: string): RegistryEntry | undefined {
   return panelRegistry.find((e) => e.id === id);
 }
 
+/** True when a picker, menu or preset may offer this entry: not deprecated.
+ *  Deprecated entries stay registered (so saved workspaces restore them)
+ *  but are never offered for choosing. */
+export function isPanelOffered(entry: RegistryEntry): boolean {
+  return entry.deprecated !== true;
+}
+
+/** Ids a user can choose from (and the Everything preset opens): supported
+ *  by this host and not deprecated, in registry order. */
+export function offeredPanelIds(
+  web: boolean = isWebRuntime(),
+  registry: RegistryEntry[] = panelRegistry,
+): string[] {
+  return registry.filter((e) => isPanelOffered(e) && isPanelSupported(e, web)).map((e) => e.id);
+}
+
 /** True when the current host runtime provides the panel's required capabilities. */
 export function isPanelSupported(
   idOrEntry: string | RegistryEntry,
@@ -481,6 +507,7 @@ export function addRegistryPanel(
     companions: _c,
     capabilities: _cap,
     autoAdd: _auto,
+    deprecated: _dep,
     position: registryPosition,
     floating: _f,
     ...base
@@ -659,7 +686,7 @@ export function buildPreset(
   const phone = opts.phone ?? isPhoneWidth();
   const web = opts.web ?? isWebRuntime();
   const platform = phone ? "phone" : "desktop";
-  const supportedIds = panelRegistry.filter((e) => isPanelSupported(e, web)).map((e) => e.id);
+  const supportedIds = offeredPanelIds(web);
   const placements = resolvePresetPlacements(presetId, platform, supportedIds);
   if (placements) {
     const sized: { panel: IDockviewPanel; size: number; horizontal: boolean }[] = [];
