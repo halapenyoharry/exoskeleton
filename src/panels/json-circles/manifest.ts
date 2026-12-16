@@ -7,7 +7,7 @@ const manifest: PanelManifest<JsonCirclesParams> = {
   title: "circles",
   component: JsonCirclesPanel,
   description:
-    "Zoomable circle packing of one bundle read from the bundle bus (D3 pack layout, uniform leaf weighting). Click circles to zoom in; click background to zoom out.",
+    "The dyadic graph of one bundle as zoomable nested circles: the same tree the tree pane draws (roots, then each link's target inside its source, link text in the label), every leaf weighing the same. Click circles to zoom in; click background to zoom out.",
 
   accent: "#ff4d8d",
   glyph: "◯",

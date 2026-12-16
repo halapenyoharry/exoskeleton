@@ -5,7 +5,8 @@
 // (params.bundleId, params.closedEdges), so two instances of one component
 // can show different bundles, or one bundle at different grains. A pane
 // without a bundleId follows the bus default. A pane without closedEdges
-// closes the i2t:member_of_group edges (defaultClosedEdges).
+// closes nothing: it shows the whole graph until the person folds a group
+// (from the bundles drawer, or the fold tab in the pane's Controls).
 //
 // Like src/data/useJsonDoc.ts, updates that arrive while the pane is hidden
 // are buffered and applied when it becomes visible, so a bundle change does
@@ -22,7 +23,7 @@ import {
   registerPaneBinding,
   unregisterPaneBinding,
 } from "./bundle-bus.ts";
-import { closeContainment, defaultClosedEdges } from "./groupings.ts";
+import { closeContainment } from "./groupings.ts";
 import { hypergraphToDyadic } from "./dyadic.ts";
 import type { LoadedBundle, NormalizedDyadicGraph } from "./types.ts";
 
@@ -88,10 +89,7 @@ export function useBundleView(
   );
 
   const hypergraph = bundle?.hypergraph;
-  const closedEdges = useMemo(
-    () => params.closedEdges ?? (hypergraph ? defaultClosedEdges(hypergraph) : NONE),
-    [params.closedEdges, hypergraph],
-  );
+  const closedEdges = params.closedEdges ?? NONE;
   const closedKey = closedEdges.join("\u0000");
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: closedKey stands for closedEdges by value

@@ -5,6 +5,7 @@ export type * from "./types.ts";
 export * from "./groupings.ts";
 export * from "./dyadic.ts";
 export * from "./hierarchy.ts";
+export * from "./graph-tree.ts";
 export * from "./layers.ts";
 export * from "./shards.ts";
 export * from "./stamp.ts";

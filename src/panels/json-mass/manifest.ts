@@ -7,7 +7,7 @@ const manifest: PanelManifest<JsonMassParams> = {
   title: "mass",
   component: JsonMassPanel,
   description:
-    "Circle packing weighted by substrate-normalized mass (text lines, image weights) rather than leaf count. Pairs with project-mass-scanner output.",
+    "The dyadic graph of one bundle as nested circles, like circles, with each leaf weighed by its node's mass attribute when the node has one (evenly otherwise) and coloured by its substrate attribute.",
 
   accent: "#ffd166",
   glyph: "M",

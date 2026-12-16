@@ -5,7 +5,6 @@ import type { DockviewApi } from "dockview-react";
 import type { BundleDrawerDriver } from "../panels/bundle-drawer/types.ts";
 import {
   getBundle,
-  getDefaultBundleId,
   listBundles,
   listPaneBindings,
   onBundleListChange,
@@ -16,7 +15,7 @@ import {
   updatePaneBundle,
 } from "./bundle-bus.ts";
 import { bundleFromJsonText } from "./from-json.ts";
-import { defaultClosedEdges, listContainmentEdges } from "./groupings.ts";
+import { listContainmentEdges } from "./groupings.ts";
 import { exportBundleDownload, openBundleDirectory } from "./io.ts";
 import { openSampleBundle, sampleBundles } from "./sample-bundles.ts";
 import {
@@ -90,18 +89,14 @@ export function createBundleDrawerDriver(getApi: () => DockviewApi | null): Bund
         registerPaneBinding({ ...existing, closedEdgeCount: closedEdges.length });
       }
     },
+    // A pane that has not folded anything has nothing closed.
     getPaneClosedEdges: (panelId) => {
       const panel = getApi()?.getPanel(panelId);
-      const params = panel?.params as { closedEdges?: unknown; bundleId?: unknown } | undefined;
+      const params = panel?.params as { closedEdges?: unknown } | undefined;
       if (Array.isArray(params?.closedEdges)) {
         return params.closedEdges.filter((x): x is string => typeof x === "string");
       }
-      const binding = listPaneBindings().find((b) => b.panelId === panelId);
-      const bundleId =
-        binding?.bundleId ??
-        (typeof params?.bundleId === "string" ? params.bundleId : getDefaultBundleId());
-      const bundle = bundleId ? getBundle(bundleId) : undefined;
-      return bundle ? defaultClosedEdges(bundle.hypergraph) : [];
+      return [];
     },
     exportBundle: async (bundleId) => {
       const bundle = getBundle(bundleId);
