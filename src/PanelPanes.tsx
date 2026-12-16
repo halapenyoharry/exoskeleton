@@ -83,21 +83,16 @@ const ACCENTS = ["#7ddff5", "#ffb454", "#7dffb0", "#ff7da8", "#b69cff"];
 
 type Params = Record<string, unknown>;
 
-function useParams(api: DockviewPanelApi): [Params, (patch: Params) => void] {
-  const [params, setParams] = useState<Params>(() => (api.getParameters() ?? {}) as Params);
-  useEffect(() => {
-    setParams((api.getParameters() ?? {}) as Params);
-    const sub = api.onDidParametersChange?.((p) => setParams({ ...(p as Params) }));
-    return () => sub?.dispose();
-  }, [api]);
-  const write = useCallback(
-    (patch: Params) => {
-      api.updateParameters(patch);
-      setParams((prev) => ({ ...prev, ...patch }));
-    },
-    [api],
-  );
-  return [params, write];
+/**
+ * The panel's params, as Dockview renders the panel with them (PanelRoot
+ * passes the panel's props.params), and a writer. Not api.getParameters():
+ * in this Dockview it starts empty and then holds only the last
+ * updateParameters patch, so a cell would lose its value whenever anything
+ * else wrote a param (switching tabs writes controlsTab).
+ */
+function useParams(api: DockviewPanelApi, panelParams: Params): [Params, (patch: Params) => void] {
+  const write = useCallback((patch: Params) => api.updateParameters(patch), [api]);
+  return [panelParams, write];
 }
 
 // ---------------------------------------------------------------- cells
@@ -444,9 +439,6 @@ interface Ctx {
   settingsPane: boolean;
   /** Tabs the host renders itself, after the declared panes. */
   hostTabs: HostTabId[];
-  /** The panel's own params as Dockview renders the panel with them
-   *  (api.getParameters() holds only the last update). */
-  panelParams: Params;
   /** True when the panel has at least one declared pane tab, host tab or the "Pane" tab. */
   hasControls: boolean;
   /** Report whether the Controls pane is folded so the Splitview sash won't block its header. */
@@ -474,7 +466,7 @@ function ControlsTab(props: IDockviewPanelProps<{ paneId: string }>) {
   let inner: ReactNode = null;
   const hostTab = ctx.hostTabs.find((t) => hostTabPanelId(t) === id);
   if (hostTab === "fold") {
-    inner = <FoldTab api={api} params={ctx.panelParams} />;
+    inner = <FoldTab api={api} params={params} />;
   } else if (id === SETTINGS_ID) {
     inner = (
       <PaneSettings
@@ -563,7 +555,7 @@ function ControlsPane(_props: IPaneviewPanelProps<{ paneId: string }>) {
           e.api.addPanelToTabGroup({ groupId: group.id, tabGroupId: tg.id, panelId: id });
       }
     }
-    const remembered = panelApi.getParameters().controlsTab as string | undefined;
+    const remembered = ctx.params.controlsTab as string | undefined;
     const firstHostTab = ctx.hostTabs[0];
     const first =
       remembered && e.api.getPanel(remembered)
@@ -752,7 +744,7 @@ export function PanelPanes({
   about,
   children,
 }: PanelPanesProps) {
-  const [params, write] = useParams(api);
+  const [params, write] = useParams(api, panelParams);
   const unregisterRef = useRef<(() => void) | null>(null);
   useEffect(() => () => unregisterRef.current?.(), []);
   const bridge = useRef<{ nestedApi: DockviewApi | null; onChange: () => void }>({
@@ -811,7 +803,6 @@ export function PanelPanes({
         titlePane,
         settingsPane: effectiveSettingsPane,
         hostTabs,
-        panelParams,
         hasControls,
         setControlsFolded,
         params,
