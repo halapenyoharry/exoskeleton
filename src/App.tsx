@@ -665,6 +665,7 @@ export default function App() {
     if (!name || !name.trim() || name.trim() === activeWs.name) return;
     const next = renameWorkspace(appState, activeWs.id, name);
     setAppState(next);
+    save(); // a rename changes no layout, so nothing else would save it
   }
 
   function handleDeleteWorkspace() {
