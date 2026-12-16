@@ -31,6 +31,15 @@ export interface BundleDrawerDriver {
   listContainmentGroups(bundleId: string): ContainmentGroup[];
   openFolder(): Promise<void>;
   openSample(slug: string): Promise<void>;
+  /**
+   * Add dropped or pasted JSON text as an in-memory bundle. Nothing is put on
+   * the bus unless the text is a graph; otherwise `reason` is a sentence for
+   * the status line.
+   */
+  addJsonText(
+    text: string,
+    fileName?: string,
+  ): { ok: true; title: string } | { ok: false; reason: string };
   sampleSlugs(): { slug: string; title: string }[];
   rewirePane(panelId: string, bundleId: string): void;
   focusPane(panelId: string): void;

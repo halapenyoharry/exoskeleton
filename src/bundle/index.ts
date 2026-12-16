@@ -14,3 +14,4 @@ export * from "./io.ts";
 export * from "./useBundleView.ts";
 export * from "./sample-bundles.ts";
 export * from "./drawer-driver.ts";
+export * from "./from-json.ts";
