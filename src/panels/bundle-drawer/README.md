@@ -8,6 +8,13 @@ bus and the panes wired to each, and lets you look inside one bundle.
 - **Open folder…** opens a `.src-bundle` folder, a `.topothink` library, or a
   folder holding one.
 - **Load sample…** loads one of the built-in sample bundles.
+- **Drop or paste**: drop one or more `.json` files on the drawer, or click
+  the drawer and paste JSON text. A canonical hypergraph (nodes, edges,
+  incidences) is taken as it is; a dyadic projection (nodes, links) goes
+  through `dyadicToCanonical`. Each becomes an in-memory `bundle` with an id
+  that starts `added-` and never collides with a loaded one. Anything else
+  leaves the bus alone and the status line says what was wrong. The parsing
+  is in `src/bundle/from-json.ts`.
 - One card per loaded bundle: its title, a kind badge (`bundle`,
   `structure-only` or `library`) and its counts of nodes, edges, incidences
   and, for a library, shards. Click the title to drill down.

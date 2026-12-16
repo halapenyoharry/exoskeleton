@@ -15,6 +15,7 @@ import {
   removeBundle,
   updatePaneBundle,
 } from "./bundle-bus.ts";
+import { bundleFromJsonText } from "./from-json.ts";
 import { defaultClosedEdges, listContainmentEdges } from "./groupings.ts";
 import { exportBundleDownload, openBundleDirectory } from "./io.ts";
 import { openSampleBundle, sampleBundles } from "./sample-bundles.ts";
@@ -55,6 +56,12 @@ export function createBundleDrawerDriver(getApi: () => DockviewApi | null): Bund
     openSample: async (slug) => {
       const bundle = await openSampleBundle(slug);
       putBundle(bundle);
+    },
+    addJsonText: (text, fileName) => {
+      const r = bundleFromJsonText(text, fileName, (id) => getBundle(id) !== undefined);
+      if (!r.ok) return r;
+      putBundle(r.bundle);
+      return { ok: true, title: r.bundle.title };
     },
     sampleSlugs: () => sampleBundles.map(({ slug, title }) => ({ slug, title })),
     rewirePane: (panelId, bundleId) => {

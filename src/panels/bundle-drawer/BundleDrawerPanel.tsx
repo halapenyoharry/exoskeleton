@@ -1,4 +1,12 @@
-import { useCallback, useContext, useEffect, useMemo, useState } from "react";
+import {
+  type ClipboardEvent,
+  type DragEvent,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { BundleDrawerContext } from "./context";
 import {
@@ -58,9 +66,12 @@ function DrawerBody({ driver }: { driver: BundleDrawerDriver }) {
   const { bundles, bindings } = useDriverSnapshot(driver);
   const [openBundleId, setOpenBundleId] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
+  const [statusOk, setStatusOk] = useState(false);
+  const [dragging, setDragging] = useState(false);
 
   const run = useCallback(async (what: string, fn: () => Promise<void>) => {
     setStatus(null);
+    setStatusOk(false);
     try {
       await fn();
     } catch (err) {
@@ -68,12 +79,95 @@ function DrawerBody({ driver }: { driver: BundleDrawerDriver }) {
     }
   }, []);
 
+  const say = (text: string, ok: boolean) => {
+    setStatus(text);
+    setStatusOk(ok);
+  };
+
+  /** Each piece of JSON text becomes a bundle, or says why not. */
+  const addTexts = (items: { text: string; name?: string }[], skipped: string[] = []) => {
+    const added: string[] = [];
+    const problems: string[] = [...skipped];
+    for (const { text, name } of items) {
+      const r = driver.addJsonText(text, name);
+      if (r.ok) added.push(r.title);
+      else problems.push(r.reason);
+    }
+    if (problems.length > 0) {
+      const lead =
+        added.length > 0 ? `Added ${added.length} of ${items.length + skipped.length}. ` : "";
+      say(`${lead}${problems.join(" ")}`, false);
+    } else if (added.length === 1) {
+      say(`Added "${added[0]}".`, true);
+    } else if (added.length > 1) {
+      say(`Added ${added.length} graphs.`, true);
+    }
+  };
+
+  const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
+
+  const onDragOver = (e: DragEvent) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    setDragging(true);
+  };
+
+  const onDragLeave = (e: DragEvent) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+  };
+
+  const onDrop = (e: DragEvent) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    setDragging(false);
+    const files = Array.from(e.dataTransfer.files);
+    if (files.length === 0) return;
+    void (async () => {
+      const items: { text: string; name?: string }[] = [];
+      const skipped: string[] = [];
+      for (const file of files) {
+        if (!/\.json$/i.test(file.name)) {
+          skipped.push(`${file.name} is not a .json file.`);
+          continue;
+        }
+        try {
+          items.push({ text: await file.text(), name: file.name });
+        } catch {
+          skipped.push(`${file.name} could not be read.`);
+        }
+      }
+      addTexts(items, skipped);
+    })();
+  };
+
+  const onPaste = (e: ClipboardEvent) => {
+    const target = e.target as HTMLElement;
+    if (target.closest("input, textarea, select, [contenteditable]")) return;
+    const text = e.clipboardData.getData("text/plain");
+    e.preventDefault();
+    addTexts([{ text }]);
+  };
+
   const openBundle = openBundleId ? bundles.find((b) => b.id === openBundleId) : undefined;
 
   return (
-    <div className="bundle-drawer">
+    // biome-ignore lint/a11y/noStaticElementInteractions: the drawer is the drop and paste target
+    <div
+      className={`bundle-drawer${dragging ? " bundle-drawer--drop" : ""}`}
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: the drawer must hold focus so a paste lands on it
+      tabIndex={0}
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+      onPaste={onPaste}
+    >
+      {dragging && <p className="bundle-drawer__drop-note">Drop to add as bundles</p>}
       {status && (
-        <p className="bundle-drawer__status" role="status">
+        <p
+          className={`bundle-drawer__status${statusOk ? " bundle-drawer__status--ok" : ""}`}
+          role="status"
+        >
           {status}
         </p>
       )}
@@ -152,6 +246,9 @@ function TopViewList({
       {view.cards.length === 0 && (
         <p className="bundle-drawer__empty">No bundles loaded. Open a folder or load a sample.</p>
       )}
+      <p className="bundle-drawer__hint">
+        Drop .json graph files here, or click here and paste graph JSON.
+      </p>
 
       {view.cards.map((card) => (
         <section key={card.bundleId} className="bundle-drawer__card">
