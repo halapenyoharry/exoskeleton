@@ -13,7 +13,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 export type ManifoldSurface = "sphere" | "torus" | "mobius" | "klein" | "trefoil";
 
-const vertexShader = /* glsl */ `
+export const vertexShader = /* glsl */ `
   varying vec2 vUv;
   varying vec3 vNormal;
   varying vec3 vPosition;
@@ -29,7 +29,7 @@ const vertexShader = /* glsl */ `
   }
 `;
 
-const fragmentShader = /* glsl */ `
+export const fragmentShader = /* glsl */ `
   precision highp float;
 
   varying vec2 vUv;
