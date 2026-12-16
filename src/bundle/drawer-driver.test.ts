@@ -144,19 +144,27 @@ test("driver spawns multiple independent views, rewires panes, focuses, and togg
     component: "json-graph3d-inspect",
     title: "3D-Inspect",
     bundleId: "bundle-a",
-    closedEdgeCount: 1,
+    closedEdgeCount: 0,
   });
 
-  // Default closed edges read from defaultClosedEdges(hypergraph) when params.closedEdges is unset
-  assert.deepStrictEqual(driver.getPaneClosedEdges(spawned[0].id), ["e:group"]);
+  // A pane that has not folded anything has nothing closed, though the
+  // bundle has an i2t:member_of_group edge.
+  assert.strictEqual(spawned[0].params.closedEdges, undefined);
+  assert.deepStrictEqual(driver.getPaneClosedEdges(spawned[0].id), []);
 
   let bindingFires = 0;
   const offBindings = driver.onPaneBindingsChange(() => bindingFires++);
 
-  // Opening the containment edge updates panel params and fires onPaneBindingsChange
+  // Closing the containment edge updates panel params and fires onPaneBindingsChange
+  driver.setPaneClosedEdges(spawned[0].id, ["e:group"]);
+  assert.deepStrictEqual(driver.getPaneClosedEdges(spawned[0].id), ["e:group"]);
+  assert.strictEqual(bindingFires, 1);
+  assert.strictEqual(listPaneBindings()[0].closedEdgeCount, 1);
+
+  // Opening it again
   driver.setPaneClosedEdges(spawned[0].id, []);
   assert.deepStrictEqual(driver.getPaneClosedEdges(spawned[0].id), []);
-  assert.strictEqual(bindingFires, 1);
+  assert.strictEqual(bindingFires, 2);
   assert.strictEqual(listPaneBindings()[0].closedEdgeCount, 0);
 
   // Rewiring updates panel parameters and notifies pane bundle request listener

@@ -3,7 +3,7 @@
 // a way to fold or unfold each one in this pane only.
 //
 // It reads the same params as useBundleView (params.bundleId,
-// params.closedEdges, defaultClosedEdges when the pane has not chosen) and
+// params.closedEdges, nothing closed when the pane has not chosen) and
 // writes params.closedEdges, so the pane redraws at its new grain; other
 // panes on the bundle keep their own. It has none of useBundleView's
 // side effects (pane binding, drawer requests), so it can sit in a
@@ -18,7 +18,6 @@ import type { DockviewPanelApi } from "dockview-react";
 import { broadcastBundleSelection, onBundleFocus } from "../osc/channels/bundle.ts";
 import { getBundle, getDefaultBundleId, onBundleChange, onBundleListChange } from "./bundle-bus.ts";
 import { getCurrentNode, onCurrentNode, setCurrentNode } from "./current-node.ts";
-import { defaultClosedEdges } from "./groupings.ts";
 import { foldNodeEdge, isInBundle, labelFor, nodeFoldRows, type NodeFoldRow } from "./node-fold.ts";
 import type { LoadedBundle } from "./types.ts";
 import type { BundleViewParams } from "./useBundleView.ts";
@@ -82,10 +81,7 @@ export function useNodeFold(api: DockviewPanelApi, params: BundleViewParams): No
   }, [bundleId]);
 
   const hypergraph = bundle?.hypergraph;
-  const closedEdges = useMemo(
-    () => params.closedEdges ?? (hypergraph ? defaultClosedEdges(hypergraph) : []),
-    [params.closedEdges, hypergraph],
-  );
+  const closedEdges = useMemo(() => params.closedEdges ?? [], [params.closedEdges]);
 
   const node = useMemo(
     () =>
