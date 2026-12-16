@@ -8,12 +8,12 @@ const manifest: PanelManifest = {
   title: "status",
   component: StatusBarPanel,
   description:
-    "Astromech status bar: json-bus stats, graph connect/decouple toggle, full-width chrome in the bottom edge group. Registered without the exoPanel accent wrapper on purpose.",
+    "Astromech status bar: bundle count, active bundle, its node and edge counts, and a button that toggles the bundles drawer; full-width chrome in the bottom edge group. Registered without the exoPanel accent wrapper on purpose.",
 
   accent: "#00e5ff",
   glyph: "⌬",
 
-  // Universal tier: pure in-process UI over the json-bus.
+  // Universal tier: pure in-process UI over the bundle bus.
   capabilities: [],
 };
 

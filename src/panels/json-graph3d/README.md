@@ -1,6 +1,6 @@
 # json-graph3d
 
-WebGL force-directed 3D graph rendering of the JSON document on the `json-bus`. Built on [`react-force-graph-3d`](https://github.com/vasturiano/react-force-graph) (Three.js under the hood); multi-edges fan out in 3D with per-edge sprite labels.
+WebGL force-directed 3D graph rendering of one bundle, read from the bundle bus and projected to a dyadic graph by `useBundleView`. Built on [`react-force-graph-3d`](https://github.com/vasturiano/react-force-graph) (Three.js under the hood); multi-edges fan out in 3D with per-edge sprite labels.
 
 ## What you see
 

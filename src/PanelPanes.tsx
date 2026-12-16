@@ -681,7 +681,7 @@ function EmptyPane(_props: IPaneviewPanelProps) {
 }
 
 /** Header of the title pane: renders the live title from context (a pane's
- *  own title is fixed at creation; json-edit's changes with the document). */
+ *  own title is fixed at creation; the context title can change). */
 function TitleHeader(_props: IPaneviewPanelProps) {
   const ctx = useContext(PanelPanesCtx);
   return <div className="pp-title">{ctx?.titlePane}</div>;

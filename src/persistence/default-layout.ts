@@ -43,7 +43,8 @@ export const DEFAULT_WEBVIEW_URL = "https://dockview.dev";
  *  introduced this panel. `introducedAt` lets `migrateLayout` add new
  *  panels to old saved state without disrupting the user's customizations.
  *  `companions` names panel ids that should exist for this panel to be
- *  useful (e.g. the json viewers read from json-edit via the json-bus);
+ *  useful (e.g. topology-extract names json-dyadic, a viewer for the bundle it
+ *  puts on the bundle bus);
  *  every add path creates missing companions alongside. Mirrors
  *  PanelManifest.companions and PanelManifest.capabilities. */
 export type RegistryEntry = AddPanelOptions & {
@@ -188,9 +189,9 @@ export const panelRegistry: RegistryEntry[] = [
     introducedAt: 11,
   },
   // v9 — topology-extract: ingestion furnace for the info2topo pipeline.
-  // Takes source text, runs AI extraction, and pushes normalized-dyadic
-  // topology JSON to the json-bus where json-dyadic and other viewers
-  // consume it. Appears in json-lab.
+  // Takes source text, runs AI extraction, and puts the normalized-dyadic
+  // topology on the bundle bus as a bundle that json-dyadic and other viewers
+  // read. Appears in json-lab.
   {
     id: "topology-extract",
     component: "topology-extract",
@@ -435,7 +436,7 @@ export function isPanelSupported(
 
 /** Panels that legitimately live in an edge group. Anything else found in
  *  one is treated as misplaced by `repairLayout`. (status-bar → bottom,
- *  settings → the Cmd+B side-grid on the right, json-edit → the document edge
+ *  settings → the Cmd+B side-grid on the right, bundle-drawer → the document edge
  *  on the left.) */
 const EDGE_RESIDENTS = new Set(["status-bar", "settings", "menu", DOCUMENT_PANEL_ID]);
 
@@ -539,7 +540,7 @@ export function addRegistryPanel(
 }
 
 /** Add any missing companion panels declared by the registry entry for
- *  `id` (e.g. a json viewer pulls in json-edit, its json-bus producer). */
+ *  `id` (e.g. topology-extract pulls in json-dyadic, a viewer for the bundle it puts on the bundle bus). */
 export function ensureCompanions(api: DockviewApi, id: string) {
   for (const cid of getRegistryEntry(id)?.companions ?? []) {
     const centry = getRegistryEntry(cid);

@@ -2,7 +2,7 @@
 
 ## What it is
 
-A GPU force-graph viewer built on [`@cosmos.gl/graph`](https://github.com/cosmosgl/graph) 3.5.1 (the WebGL2 engine underneath Cosmograph). Both the many-body/link force simulation and the point/link drawing run on the GPU via `@luma.gl/*` 9.3.6, so graphs with tens of thousands of nodes stay interactive without a node-count gate. It reads graph-shaped JSON from the `json-bus` alongside `json-graph`, `json-cytoscape`, and `json-graph3d`, and participates in connected selection and focus broadcasts.
+A GPU force-graph viewer built on [`@cosmos.gl/graph`](https://github.com/cosmosgl/graph) 3.5.1 (the WebGL2 engine underneath Cosmograph). Both the many-body/link force simulation and the point/link drawing run on the GPU via `@luma.gl/*` 9.3.6, so graphs with tens of thousands of nodes stay interactive without a node-count gate. It reads one bundle from the bundle bus through `useBundleView`, as a dyadic graph, like `json-graph`, `json-cytoscape`, and `json-graph3d`, and takes part in the per-bundle selection and focus sent over OSC.
 
 ## Labels
 

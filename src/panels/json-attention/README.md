@@ -47,7 +47,7 @@ Same identity-only contract as the other graph viewers ([docs/cross-panel-sync.m
 
 | Param | Default | What it does |
 |---|---|---|
-| `documentId` | `"default"` | json-bus channel to read from. |
+| `bundleId` | unset | Which bundle the pane reads. Unset follows the bundle bus default. |
 | `mode` | `"walk"` | `walk`, `dwell`, or `paused`. |
 | `hopMs` | `700` | Milliseconds between hops or dwell ticks. |
 | `gravityBias` | `1` | Exponent on target mass when choosing the next hop. |

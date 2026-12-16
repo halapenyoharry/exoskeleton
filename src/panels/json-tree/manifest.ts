@@ -8,14 +8,14 @@ const manifest: PanelManifest<JsonTreeParams> = {
   title: "tree",
   component: JsonTreePanel,
   description:
-    "Hierarchical D3 tree (cluster or tidy) of the JSON document on the json-bus. Drag nodes; scroll to zoom; configurable orientation.",
+    "Hierarchical D3 tree (cluster or tidy) of one bundle, read from the bundle bus. Drag nodes; scroll to zoom; configurable orientation.",
 
   // chrome
   accent: "#00e5ff",
   glyph: "ϟ",
 
   // Universal tier: needs nothing from the host (docs/panel-capability-map.md).
-  // json-edit is the json-bus producer this viewer reads from.
+  // Reads one bundle from the bundle bus (src/bundle/); the bundles drawer loads the bundles.
   capabilities: [],
   companions: [],
 

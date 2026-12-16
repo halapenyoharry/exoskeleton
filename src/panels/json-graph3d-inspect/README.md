@@ -1,6 +1,6 @@
 # json-graph3d-inspect ("3D-Inspect")
 
-A copy of [`json-graph3d`](../json-graph3d/README.md) rebuilt for *reading* a topology instead of looking at its shape. Same engine (`react-force-graph-3d`, Three.js), same json-bus and selection/focus sync, different rendering:
+A copy of [`json-graph3d`](../json-graph3d/README.md) rebuilt for *reading* a topology instead of looking at its shape. Same engine (`react-force-graph-3d`, Three.js), same bundle bus and per-bundle selection/focus over OSC, different rendering:
 
 | | json-graph3d | json-graph3d-inspect |
 |---|---|---|

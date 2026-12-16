@@ -5,8 +5,8 @@
 // and focus cross the UDP bridge, that stops being sufficient. Any loopback
 // configuration — send target equal to listen port, or an external controller
 // that mirrors what it receives — turns hover-highlight into an unbounded
-// loop. json-bus made this unreachable by construction; OSC does not, so the
-// guard has to be explicit.
+// loop. An in-process bus, such as the bundle bus, cannot loop this way: one
+// dispatcher, no bridge. OSC can, so the guard has to be explicit.
 //
 // Rule: drop an INBOUND-FROM-BRIDGE message whose sourcePanelId belongs to a
 // panel in this process. If it claims to come from one of our own panels and

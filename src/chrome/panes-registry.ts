@@ -1,6 +1,6 @@
 // Registry of declared panes, keyed by component key. Same
 // exact-then-longest-prefix lookup as src/panel-menu.ts so spawned clones
-// ("json-edit-ab12") resolve to their component's strip. No React imports.
+// ("json-graph-ab12") resolve to their component's strip. No React imports.
 
 import type { PanelPane } from "../panel-manifest.ts";
 
