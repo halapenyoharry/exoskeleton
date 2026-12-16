@@ -4,18 +4,18 @@ import * as d3 from "d3";
 import { onPanelMenu } from "../../panel-menu";
 import { useElementSize } from "../../useElementSize";
 import {
-  jsonToHierarchy,
+  countTreeNodes,
+  dyadicToTree,
+  graphTreeText,
   useBundleView,
   type BundleViewParams,
-  type HierarchyNode,
+  type GraphTreeNode,
 } from "../../bundle";
 import "./JsonCirclesPanel.css";
 
-type PackNode = d3.HierarchyCircularNode<HierarchyNode>;
+type PackNode = d3.HierarchyCircularNode<GraphTreeNode>;
 
 export interface JsonCirclesParams extends BundleViewParams {
-  showArrayIndices: boolean;
-  explodePrimitives: boolean;
   padding: number;
   leafFontSize: number;
   internalGradientStart: string;
@@ -23,12 +23,11 @@ export interface JsonCirclesParams extends BundleViewParams {
   leafFill: string;
   panZoomMin: number;
   panZoomMax: number;
+  /** Tree entries (one per link, one per root, and the top) above which the perf warning fires. */
   nodeThreshold: number;
 }
 
 export const jsonCirclesDefaults: JsonCirclesParams = {
-  showArrayIndices: true,
-  explodePrimitives: false,
   padding: 3,
   leafFontSize: 16,
   internalGradientStart: "#0f1447",
@@ -39,7 +38,8 @@ export const jsonCirclesDefaults: JsonCirclesParams = {
   nodeThreshold: 5000,
 };
 
-const EMPTY_TREE: HierarchyNode = { name: "Waiting for bundle…" };
+const EMPTY_TREE: GraphTreeNode = { name: "Waiting for bundle…" };
+const REPEAT_TIP = "shown in full elsewhere in this tree";
 
 function splitIntoLines(words: string[], n: number): string[] {
   if (n <= 1) return [words.join(" ")];
@@ -116,10 +116,6 @@ export default function JsonCirclesPanel(props: IDockviewPanelProps<JsonCirclesP
     ...(props.params ?? {}),
   };
 
-  const updateParam = <K extends keyof JsonCirclesParams>(key: K, value: JsonCirclesParams[K]) => {
-    props.api.updateParameters({ [key]: value });
-  };
-
   const { bundle, dyadic } = useBundleView(props.api, params, {
     component: "json-circles",
     title: props.api.title || "circles",
@@ -128,28 +124,15 @@ export default function JsonCirclesPanel(props: IDockviewPanelProps<JsonCirclesP
   const containerRef = useRef<HTMLDivElement | null>(null);
   const size = useElementSize(containerRef);
 
+  // The dyadic graph itself, as a tree (src/bundle/graph-tree.ts).
+  const tree = useMemo<GraphTreeNode | null>(
+    () => (bundle && dyadic ? dyadicToTree(dyadic, bundle.title || "root") : null),
+    [bundle, dyadic],
+  );
   const [bypassPerf, setBypassPerf] = useState(false);
-  const nodeCount = dyadic ? dyadic.nodes.length + dyadic.links.length : 0;
+  const nodeCount = useMemo(() => (tree ? countTreeNodes(tree) : 0), [tree]);
   const perfBlocked = nodeCount > params.nodeThreshold && !bypassPerf;
-
-  const rootData = useMemo<HierarchyNode>(() => {
-    if (!bundle || perfBlocked) return EMPTY_TREE;
-    const doc = {
-      metadata: bundle.manifest,
-      nodes: dyadic?.nodes ?? [],
-      links: dyadic?.links ?? [],
-    };
-    try {
-      return jsonToHierarchy(
-        doc,
-        params.explodePrimitives,
-        bundle.title || "root",
-        params.showArrayIndices,
-      );
-    } catch {
-      return { name: "Invalid bundle" };
-    }
-  }, [bundle, dyadic, perfBlocked, params.explodePrimitives, params.showArrayIndices]);
+  const rootData = tree && !perfBlocked ? tree : EMPTY_TREE;
 
   const svgRef = useRef<SVGSVGElement | null>(null);
   const resetRef = useRef<() => void>(() => {});
@@ -168,12 +151,12 @@ export default function JsonCirclesPanel(props: IDockviewPanelProps<JsonCirclesP
     const diameter = Math.min(width, height);
     const container = containerRef.current;
 
+    // Every leaf weighs the same; siblings stay in the order their links appear.
     const hierarchy = d3
-      .hierarchy<HierarchyNode>(rootData, (d) => d.children)
-      .sum((d) => (d.children && d.children.length > 0 ? 0 : 1))
-      .sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
+      .hierarchy<GraphTreeNode>(rootData, (d) => d.children)
+      .sum((d) => (d.children && d.children.length > 0 ? 0 : 1));
 
-    const pack = d3.pack<HierarchyNode>().size([diameter, diameter]).padding(params.padding);
+    const pack = d3.pack<GraphTreeNode>().size([diameter, diameter]).padding(params.padding);
 
     const root = pack(hierarchy);
 
@@ -207,7 +190,9 @@ export default function JsonCirclesPanel(props: IDockviewPanelProps<JsonCirclesP
       .join("circle")
       .attr("class", "json-circle-node")
       .attr("fill", (d) => (d.children ? color(d.depth) : params.leafFill))
+      .attr("fill-opacity", (d) => (d.data.repeat ? 0.45 : null))
       .attr("stroke", (d) => (d.children ? "rgba(0, 229, 255, 0.18)" : "rgba(0, 229, 255, 0.35)"))
+      .attr("stroke-dasharray", (d) => (d.data.repeat ? "3 2" : null))
       .attr("stroke-width", 0.6)
       .attr("pointer-events", (d) => (!d.children ? "none" : null))
       .on("mouseover", function () {
@@ -225,6 +210,13 @@ export default function JsonCirclesPanel(props: IDockviewPanelProps<JsonCirclesP
           event.stopPropagation();
         }
       });
+
+    // A repeat (a node drawn in full elsewhere) is a faint circle with a dashed edge.
+    node
+      .append("title")
+      .text((d) =>
+        d.data.repeat ? `${graphTreeText(d.data)}\n${REPEAT_TIP}` : graphTreeText(d.data),
+      );
 
     const label = panZoomGroup
       .append("g")
@@ -247,8 +239,10 @@ export default function JsonCirclesPanel(props: IDockviewPanelProps<JsonCirclesP
           .attr("class", "leaf-text")
           .attr("text-anchor", "middle")
           .attr("dominant-baseline", "middle")
-          .style("font-size", `${params.leafFontSize}px`);
-        fitWrappedLeafText(textEl, d.data.name, d.r);
+          .style("font-size", `${params.leafFontSize}px`)
+          .style("font-style", d.data.repeat ? "italic" : "normal")
+          .style("opacity", d.data.repeat ? 0.7 : 1);
+        fitWrappedLeafText(textEl, graphTreeText(d.data), d.r);
       } else {
         const pathId = `cp-${i}`;
         const pathR = d.r * 0.92;
@@ -265,7 +259,7 @@ export default function JsonCirclesPanel(props: IDockviewPanelProps<JsonCirclesP
           .attr("href", `#${pathId}`)
           .attr("startOffset", "0")
           .style("text-anchor", "start")
-          .text(d.data.name);
+          .text(graphTreeText(d.data));
       }
     });
 
@@ -371,14 +365,6 @@ export default function JsonCirclesPanel(props: IDockviewPanelProps<JsonCirclesP
     <>
       <div className="panel-header json-circles-header">
         <div className="json-circles-controls">
-          <label title="Toggle [N] prefix on array items">
-            <input
-              type="checkbox"
-              checked={params.showArrayIndices}
-              onChange={(e) => updateParam("showArrayIndices", e.target.checked)}
-            />
-            [N]
-          </label>
           <button
             type="button"
             onClick={() => resetRef.current()}

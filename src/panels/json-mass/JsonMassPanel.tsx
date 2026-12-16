@@ -3,23 +3,31 @@ import type { IDockviewPanelProps } from "dockview-react";
 import * as d3 from "d3";
 import { onPanelMenu } from "../../panel-menu";
 import { useElementSize } from "../../useElementSize";
-import { jsonToHierarchy, useBundleView, type BundleViewParams } from "../../bundle";
+import {
+  countTreeNodes,
+  dyadicToTree,
+  graphTreeText,
+  useBundleView,
+  type BundleViewParams,
+  type GraphTreeNode,
+} from "../../bundle";
 import "./JsonMassPanel.css";
 
 /**
- * json-mass: circle-packing weighted by *mass* (line count, image weight,
- * etc.) instead of leaf count. Designed for project-mass-scanner output
- * but degrades gracefully to count-weighting on arbitrary JSON.
+ * json-mass: circle packing of the bundle's dyadic graph as a tree
+ * (src/bundle/graph-tree.ts), each leaf weighed by its node's `mass`
+ * attribute when the node carries a positive number there, and by
+ * `defaultLeafMass` otherwise. A node's `substrate` attribute ("text",
+ * "image") colours its circle.
  */
 
-export interface MassNode {
-  name: string;
+/** What a node says about its own weight and substrate. */
+interface MassAttrs {
   mass?: number;
-  substrate?: "text" | "image" | string;
-  children?: MassNode[];
+  substrate?: string;
 }
 
-type PackNode = d3.HierarchyCircularNode<MassNode>;
+type PackNode = d3.HierarchyCircularNode<GraphTreeNode>;
 
 export interface JsonMassParams extends BundleViewParams {
   padding: number;
@@ -31,6 +39,7 @@ export interface JsonMassParams extends BundleViewParams {
   defaultLeafMass: number;
   panZoomMin: number;
   panZoomMax: number;
+  /** Tree entries (one per link, one per root, and the top) above which the perf warning fires. */
   nodeThreshold: number;
 }
 
@@ -47,22 +56,8 @@ export const jsonMassDefaults: JsonMassParams = {
   nodeThreshold: 5000,
 };
 
-const EMPTY: MassNode = { name: "Waiting for bundle…", children: [] };
-
-function extractTree(parsed: unknown): MassNode {
-  if (
-    typeof parsed === "object" &&
-    parsed !== null &&
-    "tree" in parsed &&
-    typeof (parsed as Record<string, unknown>).tree === "object"
-  ) {
-    return (parsed as { tree: MassNode }).tree;
-  }
-  if (typeof parsed === "object" && parsed !== null && "name" in parsed) {
-    return parsed as MassNode;
-  }
-  return jsonToHierarchy(parsed, false, "root", true) as MassNode;
-}
+const EMPTY: GraphTreeNode = { name: "Waiting for bundle…", children: [] };
+const REPEAT_TIP = "shown in full elsewhere in this tree";
 
 function splitIntoLines(words: string[], n: number): string[] {
   if (n <= 1) return [words.join(" ")];
@@ -147,23 +142,29 @@ export default function JsonMassPanel(props: IDockviewPanelProps<JsonMassParams>
   const containerRef = useRef<HTMLDivElement | null>(null);
   const size = useElementSize(containerRef);
 
+  // The dyadic graph itself, as a tree (src/bundle/graph-tree.ts).
+  const tree = useMemo<GraphTreeNode | null>(
+    () => (bundle && dyadic ? dyadicToTree(dyadic, bundle.title || "root") : null),
+    [bundle, dyadic],
+  );
   const [bypassPerf, setBypassPerf] = useState(false);
-  const nodeCount = dyadic ? dyadic.nodes.length + dyadic.links.length : 0;
+  const nodeCount = useMemo(() => (tree ? countTreeNodes(tree) : 0), [tree]);
   const perfBlocked = nodeCount > params.nodeThreshold && !bypassPerf;
+  const rootData = tree && !perfBlocked ? tree : EMPTY;
 
-  const rootData = useMemo<MassNode>(() => {
-    if (!bundle || perfBlocked) return EMPTY;
-    const doc = {
-      metadata: bundle.manifest,
-      nodes: dyadic?.nodes ?? [],
-      links: dyadic?.links ?? [],
-    };
-    try {
-      return extractTree(doc);
-    } catch {
-      return { name: "Invalid bundle", children: [] };
+  // Each projected node's own mass and substrate, by id.
+  const massAttrs = useMemo(() => {
+    const out = new Map<string, MassAttrs>();
+    for (const n of dyadic?.nodes ?? []) {
+      const mass = n.attrs?.mass;
+      const substrate = n.attrs?.substrate;
+      const entry: MassAttrs = {};
+      if (typeof mass === "number" && Number.isFinite(mass) && mass > 0) entry.mass = mass;
+      if (typeof substrate === "string" && substrate !== "") entry.substrate = substrate;
+      if (entry.mass !== undefined || entry.substrate !== undefined) out.set(n.id, entry);
     }
-  }, [bundle, dyadic, perfBlocked]);
+    return out;
+  }, [dyadic]);
 
   const svgRef = useRef<SVGSVGElement | null>(null);
   const resetRef = useRef<() => void>(() => {});
@@ -182,15 +183,17 @@ export default function JsonMassPanel(props: IDockviewPanelProps<JsonMassParams>
     const diameter = Math.min(width, height);
     const container = containerRef.current;
 
+    const own = (d: GraphTreeNode) => (d.id === undefined ? undefined : massAttrs.get(d.id));
+    // A leaf (a repeat too) weighs its node's mass, else defaultLeafMass;
+    // siblings stay in the order their links appear.
     const hierarchy = d3
-      .hierarchy<MassNode>(rootData, (d) => d.children)
+      .hierarchy<GraphTreeNode>(rootData, (d) => d.children)
       .sum((d) => {
         if (d.children && d.children.length > 0) return 0;
-        return d.mass && d.mass > 0 ? d.mass : params.defaultLeafMass;
-      })
-      .sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
+        return own(d)?.mass ?? params.defaultLeafMass;
+      });
 
-    const pack = d3.pack<MassNode>().size([diameter, diameter]).padding(params.padding);
+    const pack = d3.pack<GraphTreeNode>().size([diameter, diameter]).padding(params.padding);
 
     const root = pack(hierarchy);
     const maxDepth = d3.max(root.descendants(), (d) => d.depth) ?? 1;
@@ -225,8 +228,10 @@ export default function JsonMassPanel(props: IDockviewPanelProps<JsonMassParams>
       .data(root.descendants().slice(1))
       .join("circle")
       .attr("class", "json-mass-node")
-      .attr("fill", (d) => substrateFill(d.data.substrate, d.depth))
+      .attr("fill", (d) => substrateFill(own(d.data)?.substrate, d.depth))
+      .attr("fill-opacity", (d) => (d.data.repeat ? 0.45 : null))
       .attr("stroke", (d) => (d.children ? "rgba(0, 229, 255, 0.18)" : "rgba(0, 229, 255, 0.35)"))
+      .attr("stroke-dasharray", (d) => (d.data.repeat ? "3 2" : null))
       .attr("stroke-width", 0.6)
       .attr("pointer-events", (d) => (!d.children ? "none" : null))
       .on("mouseover", function () {
@@ -245,10 +250,12 @@ export default function JsonMassPanel(props: IDockviewPanelProps<JsonMassParams>
         }
       });
 
+    // A repeat (a node drawn in full elsewhere) is a faint circle with a dashed edge.
     node.append("title").text((d) => {
       const mass = d.value ?? 0;
-      const substrate = d.data.substrate ?? (d.children ? "container" : "unknown");
-      return `${d.data.name}\nmass: ${mass.toLocaleString()}\nsubstrate: ${substrate}`;
+      const substrate = own(d.data)?.substrate ?? (d.children ? "container" : "unknown");
+      const repeat = d.data.repeat ? `\n${REPEAT_TIP}` : "";
+      return `${graphTreeText(d.data)}\nmass: ${mass.toLocaleString()}\nsubstrate: ${substrate}${repeat}`;
     });
 
     const label = panZoomGroup
@@ -272,8 +279,10 @@ export default function JsonMassPanel(props: IDockviewPanelProps<JsonMassParams>
           .attr("class", "leaf-text")
           .attr("text-anchor", "middle")
           .attr("dominant-baseline", "middle")
-          .style("font-size", `${params.leafFontSize}px`);
-        fitWrappedLeafText(textEl, d.data.name, d.r);
+          .style("font-size", `${params.leafFontSize}px`)
+          .style("font-style", d.data.repeat ? "italic" : "normal")
+          .style("opacity", d.data.repeat ? 0.7 : 1);
+        fitWrappedLeafText(textEl, graphTreeText(d.data), d.r);
       } else {
         const pathId = `mcp-${i}`;
         const pathR = d.r * 0.92;
@@ -290,7 +299,7 @@ export default function JsonMassPanel(props: IDockviewPanelProps<JsonMassParams>
           .attr("href", `#${pathId}`)
           .attr("startOffset", "0")
           .style("text-anchor", "start")
-          .text(d.data.name);
+          .text(graphTreeText(d.data));
       }
     });
 
@@ -379,6 +388,7 @@ export default function JsonMassPanel(props: IDockviewPanelProps<JsonMassParams>
     params.internalGradientStart,
     params.internalGradientEnd,
     params.defaultLeafMass,
+    massAttrs,
     params.panZoomMin,
     params.panZoomMax,
   ]);
