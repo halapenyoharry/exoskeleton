@@ -1,0 +1,327 @@
+{
+  "metadata": {
+    "title": "State chain",
+    "description": "TopoThink topology: a chain of 8 state_change transformations across 9 states, with 3 containment enclosures. Load in json-dyadic.",
+    "i2t:bundle": "state-chain",
+    "i2t:bundle_version": 1,
+    "schema:name": "State chain"
+  },
+  "nodes": [
+    {
+      "id": "engine:s0",
+      "attrs": {
+        "label": "S0",
+        "i2t:kind": "state"
+      }
+    },
+    {
+      "id": "engine:s1",
+      "attrs": {
+        "label": "S1",
+        "i2t:kind": "state"
+      }
+    },
+    {
+      "id": "engine:s2",
+      "attrs": {
+        "label": "S2",
+        "i2t:kind": "state"
+      }
+    },
+    {
+      "id": "engine:s3",
+      "attrs": {
+        "label": "S3",
+        "i2t:kind": "state"
+      }
+    },
+    {
+      "id": "engine:s4",
+      "attrs": {
+        "label": "S4",
+        "i2t:kind": "state"
+      }
+    },
+    {
+      "id": "engine:s5",
+      "attrs": {
+        "label": "S5",
+        "i2t:kind": "state"
+      }
+    },
+    {
+      "id": "engine:s6",
+      "attrs": {
+        "label": "S6",
+        "i2t:kind": "state"
+      }
+    },
+    {
+      "id": "engine:s7",
+      "attrs": {
+        "label": "S7",
+        "i2t:kind": "state"
+      }
+    },
+    {
+      "id": "engine:s8",
+      "attrs": {
+        "label": "S8",
+        "i2t:kind": "state"
+      }
+    },
+    {
+      "id": "engine:ring-a",
+      "attrs": {
+        "label": "Ring A",
+        "i2t:kind": "enclosure"
+      }
+    },
+    {
+      "id": "engine:ring-b",
+      "attrs": {
+        "label": "Ring B",
+        "i2t:kind": "enclosure"
+      }
+    },
+    {
+      "id": "engine:ring-c",
+      "attrs": {
+        "label": "Ring C",
+        "i2t:kind": "enclosure"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "c:rel-transform-0",
+      "attrs": {
+        "i2t:predicate": "transforms",
+        "i2t:edge_category": "state_change",
+        "i2t:layer": "state_layer"
+      }
+    },
+    {
+      "id": "c:rel-transform-1",
+      "attrs": {
+        "i2t:predicate": "transforms",
+        "i2t:edge_category": "state_change",
+        "i2t:layer": "state_layer"
+      }
+    },
+    {
+      "id": "c:rel-transform-2",
+      "attrs": {
+        "i2t:predicate": "transforms",
+        "i2t:edge_category": "state_change",
+        "i2t:layer": "state_layer"
+      }
+    },
+    {
+      "id": "c:rel-transform-3",
+      "attrs": {
+        "i2t:predicate": "transforms",
+        "i2t:edge_category": "state_change",
+        "i2t:layer": "state_layer"
+      }
+    },
+    {
+      "id": "c:rel-transform-4",
+      "attrs": {
+        "i2t:predicate": "transforms",
+        "i2t:edge_category": "state_change",
+        "i2t:layer": "state_layer"
+      }
+    },
+    {
+      "id": "c:rel-transform-5",
+      "attrs": {
+        "i2t:predicate": "transforms",
+        "i2t:edge_category": "state_change",
+        "i2t:layer": "state_layer"
+      }
+    },
+    {
+      "id": "c:rel-transform-6",
+      "attrs": {
+        "i2t:predicate": "transforms",
+        "i2t:edge_category": "state_change",
+        "i2t:layer": "state_layer"
+      }
+    },
+    {
+      "id": "c:rel-transform-7",
+      "attrs": {
+        "i2t:predicate": "transforms",
+        "i2t:edge_category": "state_change",
+        "i2t:layer": "state_layer"
+      }
+    },
+    {
+      "id": "c:rel-enclose-0",
+      "attrs": {
+        "i2t:predicate": "contains",
+        "i2t:edge_category": "containment",
+        "i2t:layer": "containment_layer"
+      }
+    },
+    {
+      "id": "c:rel-enclose-1",
+      "attrs": {
+        "i2t:predicate": "contains",
+        "i2t:edge_category": "containment",
+        "i2t:layer": "containment_layer"
+      }
+    },
+    {
+      "id": "c:rel-enclose-2",
+      "attrs": {
+        "i2t:predicate": "contains",
+        "i2t:edge_category": "containment",
+        "i2t:layer": "containment_layer"
+      }
+    }
+  ],
+  "incidences": [
+    {
+      "edge": "c:rel-transform-0",
+      "node": "engine:s0",
+      "role": "input"
+    },
+    {
+      "edge": "c:rel-transform-0",
+      "node": "engine:s1",
+      "role": "output"
+    },
+    {
+      "edge": "c:rel-transform-1",
+      "node": "engine:s1",
+      "role": "input"
+    },
+    {
+      "edge": "c:rel-transform-1",
+      "node": "engine:s2",
+      "role": "output"
+    },
+    {
+      "edge": "c:rel-transform-2",
+      "node": "engine:s2",
+      "role": "input"
+    },
+    {
+      "edge": "c:rel-transform-2",
+      "node": "engine:s3",
+      "role": "output"
+    },
+    {
+      "edge": "c:rel-transform-3",
+      "node": "engine:s3",
+      "role": "input"
+    },
+    {
+      "edge": "c:rel-transform-3",
+      "node": "engine:s4",
+      "role": "output"
+    },
+    {
+      "edge": "c:rel-transform-4",
+      "node": "engine:s4",
+      "role": "input"
+    },
+    {
+      "edge": "c:rel-transform-4",
+      "node": "engine:s5",
+      "role": "output"
+    },
+    {
+      "edge": "c:rel-transform-5",
+      "node": "engine:s5",
+      "role": "input"
+    },
+    {
+      "edge": "c:rel-transform-5",
+      "node": "engine:s6",
+      "role": "output"
+    },
+    {
+      "edge": "c:rel-transform-6",
+      "node": "engine:s6",
+      "role": "input"
+    },
+    {
+      "edge": "c:rel-transform-6",
+      "node": "engine:s7",
+      "role": "output"
+    },
+    {
+      "edge": "c:rel-transform-7",
+      "node": "engine:s7",
+      "role": "input"
+    },
+    {
+      "edge": "c:rel-transform-7",
+      "node": "engine:s8",
+      "role": "output"
+    },
+    {
+      "edge": "c:rel-enclose-0",
+      "node": "engine:ring-a",
+      "role": "container"
+    },
+    {
+      "edge": "c:rel-enclose-0",
+      "node": "engine:s0",
+      "role": "contained"
+    },
+    {
+      "edge": "c:rel-enclose-0",
+      "node": "engine:s1",
+      "role": "contained"
+    },
+    {
+      "edge": "c:rel-enclose-0",
+      "node": "engine:s2",
+      "role": "contained"
+    },
+    {
+      "edge": "c:rel-enclose-1",
+      "node": "engine:ring-b",
+      "role": "container"
+    },
+    {
+      "edge": "c:rel-enclose-1",
+      "node": "engine:s3",
+      "role": "contained"
+    },
+    {
+      "edge": "c:rel-enclose-1",
+      "node": "engine:s4",
+      "role": "contained"
+    },
+    {
+      "edge": "c:rel-enclose-1",
+      "node": "engine:s5",
+      "role": "contained"
+    },
+    {
+      "edge": "c:rel-enclose-2",
+      "node": "engine:ring-c",
+      "role": "container"
+    },
+    {
+      "edge": "c:rel-enclose-2",
+      "node": "engine:s6",
+      "role": "contained"
+    },
+    {
+      "edge": "c:rel-enclose-2",
+      "node": "engine:s7",
+      "role": "contained"
+    },
+    {
+      "edge": "c:rel-enclose-2",
+      "node": "engine:s8",
+      "role": "contained"
+    }
+  ]
+}

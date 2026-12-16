@@ -1,0 +1,24 @@
+{
+  "slug": "berry-thief",
+  "title": "Berry Thief",
+  "author": "Harold Young",
+  "kind": "document",
+  "rights": "harold",
+  "version": 1,
+  "files": {
+    "text": null,
+    "hypergraph": "berry-thief.hypergraph.topothink.json",
+    "dyadic": null
+  },
+  "source": {
+    "origin": "src/fixtures/graphs/berry-thief.json in Exoskeleton (The Epic of Elinor Jones, Act 1, Chapter 1: the hand-built gold extraction), turned back into its hypergraph by dyadicToCanonical"
+  },
+  "counts": {
+    "nodes": 70,
+    "edges": 117,
+    "incidences": 309
+  },
+  "sha256": {
+    "berry-thief.hypergraph.topothink.json": "54b55d17337006eb66600531650b649e177d7acfbefb236a13fbc2dc216aaaf4"
+  }
+}
