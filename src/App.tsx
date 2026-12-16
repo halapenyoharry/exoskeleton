@@ -198,7 +198,7 @@ export default function App() {
   const collapsingRef = useRef(false);
   const mruRef = useRef<string[]>([]);
   // The ⊞ menu (add panel / workspaces) and settings are tabs in the
-  // document edge (left), beside json-edit; see ensureEdgeTabs.
+  // document edge (left), beside the bundles drawer; see ensureEdgeTabs.
 
   // Preferences state. Currently empty (see Preferences interface in
   // storage.ts); included in the save so future fields persist automatically.

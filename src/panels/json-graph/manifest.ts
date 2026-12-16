@@ -7,13 +7,13 @@ const manifest: PanelManifest<JsonGraphParams> = {
   title: "graph",
   component: JsonGraphPanel,
   description:
-    "D3 force-directed graph of the JSON document on the json-bus. Drag nodes; scroll to zoom; freeze the layout to explore stably. Detects {nodes, edges}, edge arrays, and rooted-node shapes.",
+    "D3 force-directed graph of one bundle, read from the bundle bus and projected to a dyadic graph. Drag nodes; scroll to zoom; freeze the layout to explore stably.",
 
   accent: "#06d6a0",
   glyph: "✦",
 
   // Universal tier: needs nothing from the host (docs/panel-capability-map.md).
-  // json-edit is the json-bus producer this viewer reads from.
+  // Reads one bundle from the bundle bus (src/bundle/); the bundles drawer loads the bundles.
   capabilities: [],
   companions: [],
 

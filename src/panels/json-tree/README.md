@@ -1,6 +1,6 @@
 # json-tree
 
-Hierarchical D3 tree of the JSON document published on the `json-bus`. Pairs with [`json-edit`](../json-edit) (the producer); becomes one tab of the viewer group along with `json-graph`, `json-cytoscape`, `json-graph3d`, `json-circles`, `json-mass`.
+Hierarchical D3 tree of one bundle, read from the bundle bus. The bundles drawer (`bundle-drawer`) loads the bundles; this panel becomes one tab of the viewer group along with `json-graph`, `json-cytoscape`, `json-graph3d`, `json-circles`, `json-mass`.
 
 ## What you see
 
@@ -12,7 +12,7 @@ Hierarchical D3 tree of the JSON document published on the `json-bus`. Pairs wit
 
 | Param | Default | What it does |
 |---|---|---|
-| `documentId` | `"default"` | json-bus channel to read from. |
+| `bundleId` | unset | Which bundle the pane reads. Unset follows the bundle bus default. |
 | `layout` | `"cluster"` | `"cluster"` (equal-depth leaves) or `"tidy"` (compact). |
 | `direction` | `"LR"` | `"LR"` \| `"RL"` \| `"TB"` \| `"BT"` |
 | `spacingX` | `14` | Density along the perpendicular axis (smaller = tighter). |
@@ -26,16 +26,15 @@ Hierarchical D3 tree of the JSON document published on the `json-bus`. Pairs wit
 
 All params persist via `props.api.updateParameters`.
 
-## Subscribing to json-bus
+## Reading a bundle
 
 ```ts
-import { getJson, onJsonChange } from "../../data/json-bus";
+import { useBundleView } from "../../bundle";
 
-const [doc, setDoc] = useState(() => getJson(params.documentId));
-useEffect(() => onJsonChange(params.documentId, setDoc), [params.documentId]);
+const { bundle, dyadic } = useBundleView(props.api, params, { component: "json-tree", title: "tree" });
 ```
 
-If nothing is on the bus yet (e.g. no `json-edit` panel is open), `doc` is `undefined` and the panel shows a "Waiting for JSON…" placeholder.
+`useBundleView` returns the bundle named by `params.bundleId` (or the bundle bus default) and its dyadic projection. If no bundle is loaded yet (the bundles drawer has none), the panel shows a placeholder.
 
 ## Dependencies
 
@@ -46,8 +45,8 @@ If nothing is on the bus yet (e.g. no `json-edit` panel is open), `doc` is `unde
 
 - **Large documents.** The d3 hierarchy + SVG rendering scales linearly but rendering 10k+ nodes is sluggish. The perf gate fires above `nodeThreshold`.
 - **Drag is visual only.** Dragging a node nudges its position on screen but doesn't relink edges or persist. Reset (⤢) restores the layout.
-- **Popout windows.** Per the [json-bus FAQ entry](https://github.com/halapenyoharry/exoskeleton/blob/main/docs/AGENTS-FAQ.md), this panel won't receive bus updates if popped out into a separate Tauri window. Stay in the main window for now.
+- **Popout windows.** The bundle bus is in-process (one JS heap), so this panel won't receive bundle updates if popped out into a separate Tauri window. Stay in the main window for now.
 
 ## Provenance
 
-Adapted from [`halapenyoharry/json-visual-viewer`](https://github.com/halapenyoharry/json-visual-viewer) `src/components/TreeView.tsx` on 2026-05-19. D3 rendering preserved verbatim; store reads replaced with params + json-bus subscription.
+Adapted from [`halapenyoharry/json-visual-viewer`](https://github.com/halapenyoharry/json-visual-viewer) `src/components/TreeView.tsx` on 2026-05-19. D3 rendering preserved verbatim; store reads replaced with params + a bundle bus subscription.

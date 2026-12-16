@@ -10,13 +10,13 @@ const manifest: PanelManifest<JsonCytoscapeParams> = {
   title: "cyto",
   component: JsonCytoscapePanel,
   description:
-    "Cytoscape.js graph (multi-layout: fcose, cose, breadthfirst, concentric, circle, grid, random). Detects graph-shaped JSON from the json-bus; supports multi-edge, layer toggles, attribute tooltips.",
+    "Cytoscape.js graph (multi-layout: fcose, cose, breadthfirst, concentric, circle, grid, random). Reads one bundle from the bundle bus as a dyadic graph; supports multi-edge, layer toggles, attribute tooltips.",
 
   accent: "#b388ff",
   glyph: "⬢",
 
   // Universal tier: needs nothing from the host (docs/panel-capability-map.md).
-  // json-edit is the json-bus producer this viewer reads from.
+  // Reads one bundle from the bundle bus (src/bundle/); the bundles drawer loads the bundles.
   capabilities: [],
   companions: [],
 

@@ -7,13 +7,13 @@ const manifest: PanelManifest<JsonGraph3DParams> = {
   title: "3d",
   component: JsonGraph3DPanel,
   description:
-    "WebGL force-directed 3D graph (react-force-graph-3d). Fan-out multi-edges with sprite labels, layer toggles, freeze, 2D/3D mode switch. Detects graph-shaped JSON from the json-bus.",
+    "WebGL force-directed 3D graph (react-force-graph-3d). Fan-out multi-edges with sprite labels, layer toggles, freeze, 2D/3D mode switch. Reads one bundle from the bundle bus as a dyadic graph.",
 
   accent: "#ff9f1c",
   glyph: "⌬",
 
   // Universal tier: needs nothing from the host (docs/panel-capability-map.md).
-  // json-edit is the json-bus producer this viewer reads from.
+  // Reads one bundle from the bundle bus (src/bundle/); the bundles drawer loads the bundles.
   capabilities: [],
   companions: [],
 

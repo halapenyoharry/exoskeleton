@@ -15,7 +15,7 @@ const manifest: PanelManifest<JsonAttentionParams> = {
   glyph: "◉",
 
   // Universal tier: needs nothing from the host (docs/panel-capability-map.md).
-  // json-edit is the json-bus producer this viewer reads from.
+  // Reads one bundle from the bundle bus (src/bundle/); the bundles drawer loads the bundles.
   capabilities: [],
   companions: [],
 

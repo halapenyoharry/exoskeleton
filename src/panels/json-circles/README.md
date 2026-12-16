@@ -1,16 +1,16 @@
 # json-circles
 
-Zoomable circle packing of the JSON document on the `json-bus`. Click any circle to zoom in; click the background to zoom out; scroll/drag to pan-zoom freely.
+Zoomable circle packing of one bundle, read from the bundle bus. Click any circle to zoom in; click the background to zoom out; scroll/drag to pan-zoom freely.
 
 ## What you see
 
-Bostock's classic circle-packing visualization (D3 `pack` layout), reading from the json-bus. Internal nodes are colored by depth (gradient `internalGradientStart` → `internalGradientEnd`); leaves use `leafFill`. Hover highlights; click triggers an animated zoom focus transition.
+Bostock's classic circle-packing visualization (D3 `pack` layout), reading one bundle through `useBundleView`. Internal nodes are colored by depth (gradient `internalGradientStart` → `internalGradientEnd`); leaves use `leafFill`. Hover highlights; click triggers an animated zoom focus transition.
 
 ## Params
 
 | Param | Default | What it does |
 |---|---|---|
-| `documentId` | `"default"` | json-bus channel to read from. |
+| `bundleId` | unset | Which bundle the pane reads. Unset follows the bundle bus default. |
 | `showArrayIndices` | `true` | Show `[N]` prefix on array items. |
 | `explodePrimitives` | `false` | Separate `key: value` into `key` → `value`. |
 | `padding` | `3` | Pixel padding between sibling circles. |

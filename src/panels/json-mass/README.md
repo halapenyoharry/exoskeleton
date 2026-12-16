@@ -20,7 +20,7 @@ This panel expects one of three JSON shapes, in order of preference:
 
 | Param | Default | What it does |
 |---|---|---|
-| `documentId` | `"default"` | json-bus channel to read from. |
+| `bundleId` | unset | Which bundle the pane reads. Unset follows the bundle bus default. |
 | `padding` | `3` | Pixel padding between sibling circles. |
 | `leafFontSize` | `16` | Base font size for leaf labels. |
 | `textSubstrateColor` | `#0f1447` | Fill for `substrate: "text"` leaves. |
