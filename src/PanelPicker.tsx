@@ -1,9 +1,9 @@
-import { isPanelSupported, panelRegistry } from "./persistence/default-layout";
+import { isPanelOffered, isPanelSupported, panelRegistry } from "./persistence/default-layout";
 import { panelAccent, panelGlyph } from "./ColoredTab";
 import "./PanelPicker.css";
 
 /**
- * Shared component picker: one button per supported panelRegistry entry, tinted
+ * Shared component picker: one button per supported, non-deprecated panelRegistry entry, tinted
  * with the panel's accent. Used by the Watermark (empty grid) and BlankPanel
  * (the header "+"). The caller decides what "choose" means.
  */
@@ -17,7 +17,7 @@ export default function PanelPicker({
   return (
     <div className={`panel-picker panel-picker--${variant}`}>
       {panelRegistry
-        .filter((entry) => isPanelSupported(entry))
+        .filter((entry) => isPanelOffered(entry) && isPanelSupported(entry))
         .map((entry) => (
           <button
             type="button"

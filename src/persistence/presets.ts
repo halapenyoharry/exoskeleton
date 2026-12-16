@@ -145,44 +145,17 @@ export const presets: LayoutPreset[] = [
     id: "procedural-lab",
     name: "Procedural Lab",
     description:
-      "Generative visualizers and 3D topological manifolds driven by central OSC controls.",
-    panelIds: [
-      "procedural-visuals-control",
-      "procedural-visuals-manifold",
-      "procedural-visuals-balls",
-      "procedural-visuals-fountain",
-      "procedural-visuals-recursive",
-    ],
+      "Opens the procedural image panel. It replaces the five older procedural panels (control, manifold, balls, fountain, recursive), which are deprecated.",
+    panelIds: ["procedural-image"],
     layouts: {
-      phone: [
-        { id: "procedural-visuals-control", direction: "right" },
-        {
-          id: "procedural-visuals-manifold",
-          reference: "procedural-visuals-control",
-          direction: "below",
-        },
-        {
-          id: "procedural-visuals-balls",
-          reference: "procedural-visuals-manifold",
-          direction: "within",
-        },
-        {
-          id: "procedural-visuals-fountain",
-          reference: "procedural-visuals-manifold",
-          direction: "within",
-        },
-        {
-          id: "procedural-visuals-recursive",
-          reference: "procedural-visuals-manifold",
-          direction: "within",
-        },
-      ],
+      phone: [{ id: "procedural-image", direction: "right" }],
     },
   },
   {
     id: "everything",
     name: "Everything",
-    description: "The full omni-workshop — every panel in the registry.",
+    description:
+      "The full omni-workshop — every panel the pickers offer (deprecated panels are left out).",
     panelIds: [], // empty means "all of them"; see resolvePresetPanelIds
     layouts: {
       // A phone has room for one panel at a time: all of them as tabs.

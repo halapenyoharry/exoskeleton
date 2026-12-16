@@ -1,3 +1,8 @@
+// DEPRECATED 2026-12-16 (Harold: the procedural image panel replaces all of
+// these, maintain only the one). The five panels stay registered so a saved
+// workspace that holds one still restores and works, but no picker, menu or
+// preset offers them. Do not move or delete this folder: the procedural image
+// panel still imports manifold-scene.ts and other pieces from it.
 import type { PanelManifest } from "../../panel-manifest";
 import type { ProceduralSuiteParams } from "./types";
 import ControlPanel from "./ControlPanel";
@@ -11,7 +16,7 @@ export const controlManifest: PanelManifest<ProceduralSuiteParams> = {
   title: "Procedural Suite Control",
   component: ControlPanel,
   description:
-    "Centralized control hub for the procedural visuals suite, emitting real-time OSC parameters.",
+    "Deprecated 2026-12-16 in favour of the procedural image panel. Centralized control hub for the procedural visuals suite, emitting real-time OSC parameters.",
   accent: "#f5a623",
   glyph: "▦",
   capabilities: ["persistence"],
@@ -46,7 +51,7 @@ export const bouncingBallsManifest: PanelManifest<ProceduralSuiteParams> = {
   title: "Bouncing Balls",
   component: BouncingBallsPanel,
   description:
-    "2D canvas physics simulation with gravity, elastic restitution, and real-time ball count modulation.",
+    "Deprecated 2026-12-16 in favour of the procedural image panel. 2D canvas physics simulation with gravity, elastic restitution, and real-time ball count modulation.",
   accent: "#7c6af5",
   glyph: "○",
   capabilities: ["persistence"],
@@ -74,7 +79,7 @@ export const fountainManifest: PanelManifest<ProceduralSuiteParams> = {
   title: "Configurable Fountain",
   component: FountainPanel,
   description:
-    "High-performance procedural particle fountain with trail fade, multi-source emission, and color maps.",
+    "Deprecated 2026-12-16 in favour of the procedural image panel. High-performance procedural particle fountain with trail fade, multi-source emission, and color maps.",
   accent: "#4ecca3",
   glyph: "≈",
   capabilities: ["persistence"],
@@ -102,7 +107,7 @@ export const recursiveManifest: PanelManifest<ProceduralSuiteParams> = {
   title: "Recursive Subdivision",
   component: RecursiveSubdivisionPanel,
   description:
-    "SVG recursive quadrant subdivision generator with probabilistic split thresholds and palette shifts.",
+    "Deprecated 2026-12-16 in favour of the procedural image panel. SVG recursive quadrant subdivision generator with probabilistic split thresholds and palette shifts.",
   accent: "#f26d85",
   glyph: "▣",
   capabilities: ["persistence"],
@@ -130,7 +135,7 @@ export const manifoldManifest: PanelManifest<ProceduralSuiteParams> = {
   title: "Manifold",
   component: ManifoldPanel,
   description:
-    "Interactive 3D manifold visualizer (Klein bottle, Torus, Möbius, Trefoil) with procedural GLSL shaders.",
+    "Deprecated 2026-12-16 in favour of the procedural image panel. Interactive 3D manifold visualizer (Klein bottle, Torus, Möbius, Trefoil) with procedural GLSL shaders.",
   accent: "#61c0ff",
   glyph: "◎",
   capabilities: ["persistence"],

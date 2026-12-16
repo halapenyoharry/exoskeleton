@@ -13,7 +13,9 @@ import {
 } from "./presets.ts";
 import {
   buildDefaultLayout,
+  isPanelOffered,
   isPanelSupported,
+  offeredPanelIds,
   panelRegistry,
   resetLayout,
   spawnPanelInstance,
@@ -116,27 +118,7 @@ test("phone layouts match preferred one-column arrangements", () => {
     { id: "scope", reference: "piano", direction: "below" },
   ]);
   assert.deepStrictEqual(resolvePresetPlacements("procedural-lab", "phone"), [
-    { id: "procedural-visuals-control", direction: "right" },
-    {
-      id: "procedural-visuals-manifold",
-      reference: "procedural-visuals-control",
-      direction: "below",
-    },
-    {
-      id: "procedural-visuals-balls",
-      reference: "procedural-visuals-manifold",
-      direction: "within",
-    },
-    {
-      id: "procedural-visuals-fountain",
-      reference: "procedural-visuals-manifold",
-      direction: "within",
-    },
-    {
-      id: "procedural-visuals-recursive",
-      reference: "procedural-visuals-manifold",
-      direction: "within",
-    },
+    { id: "procedural-image", direction: "right" },
   ]);
   // "tabs": every panel of the preset, in registry order, in one group.
   const ids = panelRegistry.map((p) => p.id);
@@ -367,4 +349,53 @@ test("spawnPanelInstance opens canonical id first, then mints independent instan
   assert.strictEqual(drawer2?.id, "bundle-drawer");
   assert.strictEqual(api.getEdgeGroup("left")?.isCollapsed(), false);
   assert.ok(!api.gridPanelIds().includes("bundle-drawer"));
+});
+
+const OLD_PROCEDURAL_IDS = [
+  "procedural-visuals-control",
+  "procedural-visuals-manifold",
+  "procedural-visuals-balls",
+  "procedural-visuals-fountain",
+  "procedural-visuals-recursive",
+];
+
+test("the five old procedural panels are deprecated but stay registered so saved workspaces restore them", () => {
+  for (const id of OLD_PROCEDURAL_IDS) {
+    const entry = panelRegistry.find((e) => e.id === id);
+    assert.ok(entry, `${id} stays in panelRegistry`);
+    assert.strictEqual(entry.deprecated, true, `${id} is deprecated`);
+    assert.strictEqual(isPanelOffered(entry), false);
+  }
+  const image = panelRegistry.find((e) => e.id === "procedural-image");
+  assert.ok(image && isPanelOffered(image), "procedural-image is offered");
+});
+
+test("deprecated entries are left out of what the pickers and the Everything preset list", () => {
+  for (const web of [true, false]) {
+    const offered = offeredPanelIds(web);
+    for (const id of OLD_PROCEDURAL_IDS) assert.ok(!offered.includes(id), `${id} not offered`);
+    assert.ok(offered.includes("procedural-image") || !isPanelSupported("procedural-image", web));
+    const everything = resolvePresetPanelIds("everything", offered);
+    for (const id of OLD_PROCEDURAL_IDS)
+      assert.ok(!everything.includes(id), `${id} not in everything`);
+    const tabs = resolvePresetPlacements("everything", "phone", offered) ?? [];
+    for (const id of OLD_PROCEDURAL_IDS) assert.ok(!tabs.some((t) => t.id === id));
+  }
+  assert.ok(offeredPanelIds(true).includes("procedural-image"));
+});
+
+test("the Procedural Lab preset opens the procedural image panel and none of the five old ones", () => {
+  const lab = presets.find((p) => p.id === "procedural-lab");
+  assert.ok(lab);
+  assert.strictEqual(lab.name, "Procedural Lab");
+  assert.deepStrictEqual(lab.panelIds, ["procedural-image"]);
+  const offered = offeredPanelIds(true);
+  assert.deepStrictEqual(resolvePresetPanelIds("procedural-lab", offered), ["procedural-image"]);
+  for (const platform of ["phone", "desktop"] as const) {
+    const placed = (resolvePresetPlacements("procedural-lab", platform, offered) ?? []).map(
+      (p) => p.id,
+    );
+    for (const id of OLD_PROCEDURAL_IDS) assert.ok(!placed.includes(id));
+  }
+  assert.match(lab.description, /deprecated/);
 });
