@@ -172,6 +172,57 @@ export function closeContainment(
   doc: CanonicalHypergraph,
   closedEdgeIds: Iterable<string>,
 ): CanonicalHypergraph {
+  const { closing, resolve, hidden } = closure(doc, closedEdgeIds);
+
+  const kept = (doc.incidences ?? []).filter((i) => !closing.has(i.edge));
+  const key = (edge: string, node: string, role: string | undefined) =>
+    JSON.stringify([edge, node, role ?? null]);
+  const unmovedKeys = new Set<string>();
+  for (const i of kept) if (!hidden.has(i.node)) unmovedKeys.add(key(i.edge, i.node, i.role));
+  const emitted = new Set<string>();
+  const incidences: CanonicalIncidence[] = [];
+  for (const i of kept) {
+    if (!hidden.has(i.node)) {
+      incidences.push({ ...i });
+      continue;
+    }
+    const node = resolve(i.node);
+    const k = key(i.edge, node, i.role);
+    if (unmovedKeys.has(k) || emitted.has(k)) continue;
+    emitted.add(k);
+    incidences.push({ ...i, node });
+  }
+
+  const out: CanonicalHypergraph = { ...doc, nodes: [], edges: [], incidences };
+  out.nodes = (doc.nodes ?? []).filter((n) => !hidden.has(n.id)).map((n) => ({ ...n }));
+  out.edges = (doc.edges ?? []).filter((e) => !closing.has(e.id)).map((e) => ({ ...e }));
+  return out;
+}
+
+/**
+ * The node that stands for `nodeId` in the view of `doc` with
+ * `closedEdgeIds` closed (closeContainment): `nodeId` itself when that view
+ * shows it, the open container its members were folded into when it is
+ * hidden, and null when `doc` has no node `nodeId`.
+ */
+export function foldedInto(
+  doc: CanonicalHypergraph,
+  closedEdgeIds: Iterable<string>,
+  nodeId: string,
+): string | null {
+  if (!(doc.nodes ?? []).some((n) => n.id === nodeId)) return null;
+  return closure(doc, closedEdgeIds).resolve(nodeId);
+}
+
+/**
+ * Which edges close, and where each hidden member goes. A member of several
+ * closed edges goes to the container of the first in edge order; members
+ * map transitively to their nearest open container.
+ */
+function closure(
+  doc: CanonicalHypergraph,
+  closedEdgeIds: Iterable<string>,
+): { closing: Set<string>; resolve: (id: string) => string; hidden: Set<string> } {
   const wanted = new Set(closedEdgeIds);
   const closing = new Set<string>();
   const parentOf = new Map<string, string>();
@@ -202,28 +253,5 @@ export function closeContainment(
   };
   const hidden = new Set<string>();
   for (const m of parentOf.keys()) if (resolve(m) !== m) hidden.add(m);
-
-  const kept = (doc.incidences ?? []).filter((i) => !closing.has(i.edge));
-  const key = (edge: string, node: string, role: string | undefined) =>
-    JSON.stringify([edge, node, role ?? null]);
-  const unmovedKeys = new Set<string>();
-  for (const i of kept) if (!hidden.has(i.node)) unmovedKeys.add(key(i.edge, i.node, i.role));
-  const emitted = new Set<string>();
-  const incidences: CanonicalIncidence[] = [];
-  for (const i of kept) {
-    if (!hidden.has(i.node)) {
-      incidences.push({ ...i });
-      continue;
-    }
-    const node = resolve(i.node);
-    const k = key(i.edge, node, i.role);
-    if (unmovedKeys.has(k) || emitted.has(k)) continue;
-    emitted.add(k);
-    incidences.push({ ...i, node });
-  }
-
-  const out: CanonicalHypergraph = { ...doc, nodes: [], edges: [], incidences };
-  out.nodes = (doc.nodes ?? []).filter((n) => !hidden.has(n.id)).map((n) => ({ ...n }));
-  out.edges = (doc.edges ?? []).filter((e) => !closing.has(e.id)).map((e) => ({ ...e }));
-  return out;
+  return { closing, resolve, hidden };
 }
