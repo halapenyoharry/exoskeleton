@@ -26,6 +26,13 @@ import {
   areGraphsConnected,
   setGraphsConnected,
   onGraphsConnectionChange,
+  broadcastBundleSelection,
+  onBundleSelection,
+  getSelectedNodeForBundle,
+  broadcastBundleFocus,
+  onBundleFocus,
+  type BundleSelectionEvent,
+  type BundleFocusEvent,
   ADDR,
 } from "./index.ts";
 import { sendOsc } from "../index.ts";
@@ -291,4 +298,119 @@ test("the four channels do not cross-talk", () => {
     off();
   });
   assert.deepStrictEqual(hits, { selection: 1, focus: 1, active: 1, connected: 1 });
+});
+
+// --- Per-bundle selection and focus ---------------------------------------
+
+const A = "spinoza-ethics";
+const B = "humans-me-you";
+
+test("two bundles retain their selection independently", () => {
+  reset();
+  broadcastBundleSelection(A, "prop-1", "graph-a1", "Proposition 1");
+  broadcastBundleSelection(B, "you", "tree-b2");
+  assert.deepStrictEqual(getSelectedNodeForBundle(A), {
+    bundleId: A,
+    nodeId: "prop-1",
+    label: "Proposition 1",
+  });
+  assert.deepStrictEqual(getSelectedNodeForBundle(B), { bundleId: B, nodeId: "you" });
+  // Without a bundle id: the most recent, in whichever bundle it happened.
+  assert.deepStrictEqual(getSelectedNodeForBundle(), { bundleId: B, nodeId: "you" });
+  broadcastBundleSelection(A, "prop-2", "graph-a1");
+  assert.deepStrictEqual(getSelectedNodeForBundle(), { bundleId: A, nodeId: "prop-2" });
+  assert.strictEqual(getSelectedNodeForBundle(B).nodeId, "you", "B kept its own selection");
+});
+
+test("clearing one bundle's selection leaves the other", () => {
+  reset();
+  broadcastBundleSelection(A, "prop-1", "graph-a1");
+  broadcastBundleSelection(B, "you", "tree-b2");
+  broadcastBundleSelection(A, null, "graph-a1");
+  assert.strictEqual(getSelectedNodeForBundle(A).nodeId, null);
+  assert.strictEqual(getSelectedNodeForBundle(B).nodeId, "you");
+});
+
+test("with nothing retained, bundle selection reads as empty", () => {
+  reset();
+  assert.deepStrictEqual(getSelectedNodeForBundle(), { nodeId: null });
+  assert.deepStrictEqual(getSelectedNodeForBundle(A), { bundleId: A, nodeId: null });
+});
+
+test("a subscriber filtered to one bundle hears only that bundle", () => {
+  reset();
+  const onA: BundleSelectionEvent[] = [];
+  const onB: BundleSelectionEvent[] = [];
+  const onAll: string[] = [];
+  const offs = [
+    onBundleSelection((e) => onA.push(e), A),
+    onBundleSelection((e) => onB.push(e), B),
+    onBundleSelection((e) => onAll.push(e.bundleId)),
+  ];
+  broadcastBundleSelection(A, "prop-1", "graph-a1");
+  broadcastBundleSelection(B, "you", "tree-b2", "you");
+  for (const off of offs) off();
+  assert.deepStrictEqual(onA, [{ bundleId: A, nodeId: "prop-1", sourcePanelId: "graph-a1" }]);
+  assert.deepStrictEqual(onB, [
+    { bundleId: B, nodeId: "you", sourcePanelId: "tree-b2", label: "you" },
+  ]);
+  assert.deepStrictEqual(onAll, [A, B]);
+});
+
+test("bundle selection and the /json selection do not cross-talk", () => {
+  reset();
+  let json = 0;
+  let bundle = 0;
+  const offs = [onNodeSelectionBroadcast(() => json++), onBundleSelection(() => bundle++)];
+  broadcastBundleSelection(A, "n", "p");
+  broadcastNodeSelection("default", "n", "p");
+  for (const off of offs) off();
+  assert.deepStrictEqual({ json, bundle }, { json: 1, bundle: 1 });
+  assert.strictEqual(getSelectedNode("default").nodeId, "n");
+  assert.strictEqual(getSelectedNodeForBundle(A).nodeId, "n");
+});
+
+test("a bundle id with a slash survives the round trip on the bus", () => {
+  reset();
+  const id = "/Volumes/Media/.topothink";
+  const seen: string[] = [];
+  const off = onBundleSelection((e) => seen.push(e.bundleId), id);
+  broadcastBundleSelection(id, "shard-1", "graph-a1");
+  off();
+  assert.deepStrictEqual(seen, [id]);
+  assert.strictEqual(getSelectedNodeForBundle(id).nodeId, "shard-1");
+});
+
+test("bundle focus reaches only its bundle's subscribers", () => {
+  reset();
+  const onA: BundleFocusEvent[] = [];
+  const onB: BundleFocusEvent[] = [];
+  const offs = [onBundleFocus((e) => onA.push(e), A), onBundleFocus((e) => onB.push(e), B)];
+  broadcastBundleFocus(A, "prop-1", "graph-a1");
+  for (const off of offs) off();
+  assert.deepStrictEqual(onA, [{ bundleId: A, nodeId: "prop-1", sourcePanelId: "graph-a1" }]);
+  assert.deepStrictEqual(onB, []);
+});
+
+test("bundle focus is NOT retained", () => {
+  reset();
+  broadcastBundleFocus(A, "prop-1", "graph-a1");
+  const seen: unknown[] = [];
+  const off = onBundleFocus((e) => seen.push(e));
+  off();
+  assert.deepStrictEqual(seen, []);
+  // And it did not land in the selection retainer either.
+  assert.deepStrictEqual(getSelectedNodeForBundle(), { nodeId: null });
+});
+
+test("our own bundle selection coming back over the bridge is dropped", () => {
+  reset();
+  const seen: unknown[] = [];
+  const off = onBundleSelection((e) => seen.push(e), A);
+  broadcastBundleSelection(A, "prop-1", "graph-a1");
+  beginBridgeDispatch();
+  broadcastBundleSelection(A, "prop-1", "graph-a1");
+  endBridgeDispatch();
+  off();
+  assert.strictEqual(seen.length, 1);
 });
