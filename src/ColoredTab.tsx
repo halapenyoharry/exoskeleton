@@ -39,6 +39,7 @@ const accents: Record<string, string> = {
   "procedural-visuals-manifold": "var(--accent-procedural-manifold)",
   "json-attention": "var(--accent-json-attention)",
   "json-cosmos": "var(--accent-json-cosmos)",
+  "procedural-image": "var(--accent-procedural-image)",
 };
 
 const glyphs: Record<string, string> = {
@@ -68,6 +69,7 @@ const glyphs: Record<string, string> = {
   "procedural-visuals-manifold": '"◎"',
   "json-attention": '"◉"',
   "json-cosmos": '"⁂"',
+  "procedural-image": '"▚"',
 };
 
 /** Resolve a panel id to the component key the accent/glyph maps use.

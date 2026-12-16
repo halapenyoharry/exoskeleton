@@ -276,6 +276,18 @@ export const panelRegistry: RegistryEntry[] = [
     introducedAt: 11,
     companions: ["json-edit"],
   },
+  // procedural-image: one panel that loads any generator from
+  // src/panels/procedural-image/generators (greeble fill / graph first /
+  // scatter, recursive subdivision, manifold, bouncing balls, fountain), with
+  // its dials beside the picture. Not auto-added: reach it via the ⊞ menu,
+  // the + picker, or the Everything preset.
+  {
+    id: "procedural-image",
+    component: "procedural-image",
+    title: "procedural image",
+    introducedAt: 8,
+    capabilities: ["persistence"],
+  },
 ];
 
 /** Components mounted by the shell that are not in `panelRegistry`. */

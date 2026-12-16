@@ -94,6 +94,7 @@ const RecursiveSubdivisionPanel = lazy(
   () => import("./panels/procedural-visuals-suite/RecursiveSubdivisionPanel"),
 );
 const ManifoldPanel = lazy(() => import("./panels/procedural-visuals-suite/ManifoldPanel"));
+const ProceduralImagePanel = lazy(() => import("./panels/procedural-image/ProceduralImagePanel"));
 const JsonCosmosPanel = lazy(() => import("./panels/json-cosmos/JsonCosmosPanel"));
 
 function lazyPanel(Component: React.ComponentType<any>, accent: string) {
@@ -144,6 +145,7 @@ const components = {
   "procedural-visuals-manifold": lazyPanel(ManifoldPanel, "var(--accent-procedural-manifold)"),
   "json-attention": lazyPanel(JsonAttentionPanel, "var(--accent-json-attention)"),
   "json-cosmos": lazyPanel(JsonCosmosPanel, "var(--accent-json-cosmos)"),
+  "procedural-image": lazyPanel(ProceduralImagePanel, "var(--accent-procedural-image)"),
   // Registered raw (no exoPanel wrapper) on purpose: the status bar owns
   // its full-width chrome and doesn't take the accent-stripe convention.
   "status-bar-panel": StatusBarPanel,
