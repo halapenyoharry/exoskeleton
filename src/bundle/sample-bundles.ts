@@ -18,8 +18,26 @@ export interface SampleBundleEntry {
   load: () => Promise<{ manifest: unknown; hypergraph: unknown }>;
 }
 
-const pair = (manifest: Promise<{ default: unknown }>, hypergraph: Promise<{ default: unknown }>) =>
-  Promise.all([manifest, hypergraph]).then(([m, h]) => ({
+const inVite = Boolean((import.meta as unknown as { env?: unknown }).env);
+
+async function readNodeJson(relFromHere: string): Promise<{ default: unknown }> {
+  const fsMod = "node:fs/promises";
+  const fs = (await import(/* @vite-ignore */ fsMod)) as {
+    readFile: (path: URL, enc: string) => Promise<string>;
+  };
+  return { default: JSON.parse(await fs.readFile(new URL(relFromHere, import.meta.url), "utf8")) };
+}
+
+const pair = (
+  viteManifest: () => Promise<{ default: unknown }>,
+  nodeManifestRel: string,
+  viteHypergraph: () => Promise<{ default: unknown }>,
+  nodeHypergraphRel: string,
+) =>
+  Promise.all([
+    inVite ? viteManifest() : readNodeJson(nodeManifestRel),
+    inVite ? viteHypergraph() : readNodeJson(nodeHypergraphRel),
+  ]).then(([m, h]) => ({
     manifest: m.default,
     hypergraph: h.default,
   }));
@@ -32,12 +50,13 @@ export const sampleBundles: SampleBundleEntry[] = [
       "The Epic of Elinor Jones, Act 1, Chapter 1: 70 entities, 117 relations, the hand-built gold extraction.",
     load: () =>
       pair(
-        import("../fixtures/bundles/berry-thief.src-bundle/manifest.json", {
-          with: { type: "json" },
-        }),
-        import("../fixtures/bundles/berry-thief.src-bundle/berry-thief.hypergraph.topothink.json", {
-          with: { type: "json" },
-        }),
+        () => import("../fixtures/bundles/berry-thief.src-bundle/manifest.json"),
+        "../fixtures/bundles/berry-thief.src-bundle/manifest.json",
+        () =>
+          import(
+            "../fixtures/bundles/berry-thief.src-bundle/berry-thief.hypergraph.topothink.json"
+          ),
+        "../fixtures/bundles/berry-thief.src-bundle/berry-thief.hypergraph.topothink.json",
       ),
   },
   {
@@ -46,12 +65,13 @@ export const sampleBundles: SampleBundleEntry[] = [
     description: "A chain of 8 state changes across 9 states, inside 3 containment enclosures.",
     load: () =>
       pair(
-        import("../fixtures/bundles/state-chain.src-bundle/manifest.json", {
-          with: { type: "json" },
-        }),
-        import("../fixtures/bundles/state-chain.src-bundle/state-chain.hypergraph.topothink.json", {
-          with: { type: "json" },
-        }),
+        () => import("../fixtures/bundles/state-chain.src-bundle/manifest.json"),
+        "../fixtures/bundles/state-chain.src-bundle/manifest.json",
+        () =>
+          import(
+            "../fixtures/bundles/state-chain.src-bundle/state-chain.hypergraph.topothink.json"
+          ),
+        "../fixtures/bundles/state-chain.src-bundle/state-chain.hypergraph.topothink.json",
       ),
   },
   {
@@ -61,13 +81,13 @@ export const sampleBundles: SampleBundleEntry[] = [
       "Hand-verified map of the Exoskeleton app: containment, state change, interactivity, reference.",
     load: () =>
       pair(
-        import("../fixtures/bundles/exoskeleton-system.src-bundle/manifest.json", {
-          with: { type: "json" },
-        }),
-        import(
-          "../fixtures/bundles/exoskeleton-system.src-bundle/exoskeleton-system.hypergraph.topothink.json",
-          { with: { type: "json" } }
-        ),
+        () => import("../fixtures/bundles/exoskeleton-system.src-bundle/manifest.json"),
+        "../fixtures/bundles/exoskeleton-system.src-bundle/manifest.json",
+        () =>
+          import(
+            "../fixtures/bundles/exoskeleton-system.src-bundle/exoskeleton-system.hypergraph.topothink.json"
+          ),
+        "../fixtures/bundles/exoskeleton-system.src-bundle/exoskeleton-system.hypergraph.topothink.json",
       ),
   },
 ];
