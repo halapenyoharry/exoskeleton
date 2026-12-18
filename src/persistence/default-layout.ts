@@ -287,6 +287,16 @@ export const panelRegistry: RegistryEntry[] = [
     introducedAt: 8,
     capabilities: ["persistence"],
   },
+  // v12 — textual-graph: 2D pan/zoom graph where every node is rendered as
+  // its actual source passage box, with manual drag-to-resize and double-tap
+  // discrete reveal levels (slug → sentence → paragraph → section → document).
+  {
+    id: "textual-graph",
+    component: "textual-graph",
+    title: "textual-graph",
+    position: { referencePanel: "json-tree", direction: "within" },
+    introducedAt: 12,
+  },
 ];
 
 /** Components mounted by the shell that are not in `panelRegistry`. */

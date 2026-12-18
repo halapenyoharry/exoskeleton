@@ -468,19 +468,32 @@ export async function openBundleFromUrl(manifestUrl: string): Promise<LoadedBund
   return loadAt(read, spot, base.href);
 }
 
-/**
- * Hand the bundle to the person as one file. For now this is a JSON
- * envelope `{ manifest, hypergraph, text }` named `<slug>.src-bundle.json`,
- * not a folder: a browser cannot write a folder, and the desktop app's
- * folder export is still to be built.
- */
-export async function exportBundleDownload(bundle: LoadedBundle): Promise<void> {
-  const { saveTextFile } = await import("../utils/file-io.ts");
-  const envelope = {
+export interface BundleEnvelope {
+  manifest: BundleManifest;
+  hypergraph: CanonicalHypergraph;
+  text: string | null;
+  projections: Record<string, unknown>;
+}
+
+/** Build the portable `.src-bundle.json` envelope object for `bundle`. */
+export function buildBundleEnvelope(bundle: LoadedBundle): BundleEnvelope {
+  return {
     manifest: bundle.manifest,
     hypergraph: bundle.hypergraph,
     text: typeof bundle.inlineText === "string" ? bundle.inlineText : null,
+    projections: bundle.projectionsData ?? {},
   };
+}
+
+/**
+ * Hand the bundle to the person as one file. For now this is a JSON
+ * envelope `{ manifest, hypergraph, text, projections }` named
+ * `<slug>.src-bundle.json`, not a folder: a browser cannot write a folder,
+ * and the desktop app's folder export is still to be built.
+ */
+export async function exportBundleDownload(bundle: LoadedBundle): Promise<void> {
+  const { saveTextFile } = await import("../utils/file-io.ts");
+  const envelope = buildBundleEnvelope(bundle);
   await saveTextFile(serializeJson(envelope), `${bundle.slug}.src-bundle.json`, [
     { name: "src-bundle envelope", extensions: ["json"] },
   ]);

@@ -9,18 +9,28 @@ import {
   onBundleFocus,
 } from "../../osc/channels";
 import {
+  JSON_GRAPH_PROJECTION_KEY,
+  JSON_GRAPH_PROJECTION_OPTS,
   buildLayerVisibility,
   colorForLayer,
+  getBundle,
   graphStats,
+  promoteVersionedProjection,
+  readBundleProjection,
+  recordDerivedProjection,
   useBundleView,
   type BundleViewParams,
   type DetectedGraph,
   type GraphNode,
+  type JsonGraphNodeProjection,
+  type JsonGraphProjectionData,
 } from "../../bundle";
 import { useElementSize } from "../../useElementSize";
 import "./JsonGraphPanel.css";
 
-interface SimNode extends GraphNode, d3.SimulationNodeDatum {}
+interface SimNode extends GraphNode, d3.SimulationNodeDatum {
+  userPinned?: boolean;
+}
 interface SimLink extends d3.SimulationLinkDatum<SimNode> {
   label?: string;
   directed?: boolean;
@@ -128,11 +138,13 @@ export default function JsonGraphPanel(props: IDockviewPanelProps<JsonGraphParam
     unknown
   > | null>(null);
   const resetRef = useRef<() => void>(() => {});
+  const relayoutRef = useRef<() => void>(() => {});
 
-  // Header-action "fit" dispatches to the hidden toolbar's action.
+  // Header-action "fit" (and optional "release" / "relayout") dispatches to graph actions.
   const menuRef = useRef<(id: string) => void>(() => {});
   menuRef.current = (id) => {
     if (id === "fit") resetRef.current();
+    else if (id === "release" || id === "relayout") relayoutRef.current();
   };
   useEffect(() => onPanelMenu(props.api.id, (id) => menuRef.current(id)), [props.api.id]);
 
@@ -157,9 +169,61 @@ export default function JsonGraphPanel(props: IDockviewPanelProps<JsonGraphParam
     const container = containerRef.current;
     const { width, height } = size;
 
-    const nodes: SimNode[] = graph.nodes.map((n) => ({ ...n }));
+    const currentBundle = bundleId ? (getBundle(bundleId) ?? bundle) : bundle;
+    const savedProj = readBundleProjection<JsonGraphProjectionData>(
+      currentBundle,
+      JSON_GRAPH_PROJECTION_KEY,
+    );
+    const savedNodes =
+      savedProj?.data?.kind === "exoskeleton.json-graph.v1" && savedProj.data.nodes
+        ? savedProj.data.nodes
+        : null;
+
+    let seededCount = 0;
+    let pinnedCount = 0;
+    const nodes: SimNode[] = graph.nodes.map((n) => {
+      const saved = savedNodes?.[n.id];
+      if (
+        saved &&
+        typeof saved.x === "number" &&
+        Number.isFinite(saved.x) &&
+        typeof saved.y === "number" &&
+        Number.isFinite(saved.y)
+      ) {
+        seededCount++;
+        const pinned = saved.pinned === true;
+        if (pinned) pinnedCount++;
+        return {
+          ...n,
+          x: saved.x,
+          y: saved.y,
+          userPinned: pinned,
+          ...(pinned ? { fx: saved.x, fy: saved.y } : {}),
+        };
+      }
+      return { ...n };
+    });
     const links: SimLink[] = graph.links.map((l) => ({ ...l }));
     simNodesRef.current = nodes;
+
+    const snapshotProjection = (): JsonGraphProjectionData => {
+      const out: Record<string, JsonGraphNodeProjection> = {};
+      for (const n of nodes) {
+        if (
+          typeof n.x === "number" &&
+          Number.isFinite(n.x) &&
+          typeof n.y === "number" &&
+          Number.isFinite(n.y)
+        ) {
+          out[n.id] = {
+            x: Math.round(n.x * 100) / 100,
+            y: Math.round(n.y * 100) / 100,
+            ...(n.userPinned ? { pinned: true } : {}),
+          };
+        }
+      }
+      return { kind: "exoskeleton.json-graph.v1", nodes: out };
+    };
 
     const svg = d3.select(container).append("svg").attr("width", width).attr("height", height);
     svgRef.current = svg.node();
@@ -176,6 +240,7 @@ export default function JsonGraphPanel(props: IDockviewPanelProps<JsonGraphParam
     const fitToBounds = () => {
       const bounds = g.node()?.getBBox();
       if (!bounds || !svgRef.current) return;
+      if (bounds.width === 0 && bounds.height === 0) return;
       const cx = bounds.x + bounds.width / 2;
       const cy = bounds.y + bounds.height / 2;
       const scale = Math.min(
@@ -229,12 +294,27 @@ export default function JsonGraphPanel(props: IDockviewPanelProps<JsonGraphParam
           .strength(params.collideStrength)
           .iterations(1),
       )
-      .force("center", d3.forceCenter(width / 2, height / 2))
       .velocityDecay(params.velocityDecay)
       .alphaDecay(params.alphaDecay)
       .alphaMin(params.alphaMin);
 
+    if (!(savedProj?.versioned && pinnedCount > 0)) {
+      simulation.force("center", d3.forceCenter(width / 2, height / 2));
+    }
+    if (savedProj?.versioned && seededCount === nodes.length) {
+      simulation.alpha(0.15);
+    }
+
     simulationRef.current = simulation;
+    relayoutRef.current = () => {
+      for (const n of nodes) {
+        n.userPinned = false;
+        n.fx = null;
+        n.fy = null;
+      }
+      simulation.force("center", d3.forceCenter(width / 2, height / 2));
+      simulation.alpha(0.8).restart();
+    };
 
     const link = g
       .selectAll<SVGLineElement, SimLink>(".json-graph-link")
@@ -263,6 +343,10 @@ export default function JsonGraphPanel(props: IDockviewPanelProps<JsonGraphParam
       );
     linkLabelSelectionRef.current = linkLabel;
 
+    let dragStartX = 0;
+    let dragStartY = 0;
+    let pointerMoved = false;
+
     const node = g
       .selectAll<SVGGElement, SimNode>(".json-graph-node")
       .data(nodes)
@@ -273,18 +357,40 @@ export default function JsonGraphPanel(props: IDockviewPanelProps<JsonGraphParam
         d3
           .drag<SVGGElement, SimNode>()
           .on("start", (event, d) => {
+            dragStartX = d.x ?? event.x;
+            dragStartY = d.y ?? event.y;
+            pointerMoved = false;
             if (!event.active) simulation.alphaTarget(0.3).restart();
             d.fx = d.x;
             d.fy = d.y;
           })
           .on("drag", (event, d) => {
+            if (Math.hypot(event.x - dragStartX, event.y - dragStartY) > 1.5) {
+              pointerMoved = true;
+            }
             d.fx = event.x;
             d.fy = event.y;
+            d.x = event.x;
+            d.y = event.y;
           })
           .on("end", (event, d) => {
             if (!event.active) simulation.alphaTarget(0);
-            d.fx = null;
-            d.fy = null;
+            if (pointerMoved) {
+              d.userPinned = true;
+              d.fx = d.x ?? event.x;
+              d.fy = d.y ?? event.y;
+              if (bundleId) {
+                void promoteVersionedProjection(
+                  bundleId,
+                  JSON_GRAPH_PROJECTION_KEY,
+                  snapshotProjection(),
+                  JSON_GRAPH_PROJECTION_OPTS,
+                );
+              }
+            } else if (!params.freezeLayout && !d.userPinned) {
+              d.fx = null;
+              d.fy = null;
+            }
           }),
       )
       .on("mouseover", (_event, d) => {
@@ -317,7 +423,7 @@ export default function JsonGraphPanel(props: IDockviewPanelProps<JsonGraphParam
           : label;
       });
 
-    simulation.on("tick", () => {
+    const renderPositions = () => {
       link
         .attr("x1", (d) => (d.source as SimNode).x!)
         .attr("y1", (d) => (d.source as SimNode).y!)
@@ -329,11 +435,27 @@ export default function JsonGraphPanel(props: IDockviewPanelProps<JsonGraphParam
         .attr("y", (d) => ((d.source as SimNode).y! + (d.target as SimNode).y!) / 2);
 
       node.attr("transform", (d) => `translate(${d.x},${d.y})`);
-    });
+    };
 
-    if (params.fitOnLoad) {
-      setTimeout(fitToBounds, params.fitDelayMs);
-    }
+    renderPositions();
+    simulation.on("tick", renderPositions);
+
+    let alive = true;
+    const saveDerivedIfNeeded = () => {
+      if (!alive || !bundleId) return;
+      void recordDerivedProjection(
+        bundleId,
+        JSON_GRAPH_PROJECTION_KEY,
+        snapshotProjection(),
+        JSON_GRAPH_PROJECTION_OPTS,
+      );
+    };
+
+    simulation.on("end", saveDerivedIfNeeded);
+    const derivedTimer =
+      !savedProj?.versioned && bundleId ? setTimeout(saveDerivedIfNeeded, 350) : null;
+
+    const fitTimer = params.fitOnLoad ? setTimeout(fitToBounds, params.fitDelayMs) : null;
 
     if (params.freezeLayout) {
       simulation.stop();
@@ -341,6 +463,7 @@ export default function JsonGraphPanel(props: IDockviewPanelProps<JsonGraphParam
         n.fx = n.x ?? null;
         n.fy = n.y ?? null;
       }
+      saveDerivedIfNeeded();
     }
 
     const unsubSelection = bundleId
@@ -370,6 +493,9 @@ export default function JsonGraphPanel(props: IDockviewPanelProps<JsonGraphParam
       : () => {};
 
     return () => {
+      alive = false;
+      if (derivedTimer !== null) clearTimeout(derivedTimer);
+      if (fitTimer !== null) clearTimeout(fitTimer);
       unsubSelection();
       unsubFocus();
       destroyGraph();
@@ -390,8 +516,10 @@ export default function JsonGraphPanel(props: IDockviewPanelProps<JsonGraphParam
       }
     } else {
       for (const n of simNodesRef.current) {
-        n.fx = null;
-        n.fy = null;
+        if (!n.userPinned) {
+          n.fx = null;
+          n.fy = null;
+        }
       }
       sim.alpha(0.3).restart();
     }

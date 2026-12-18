@@ -7,10 +7,15 @@
 // here touches the bus: the caller puts the bundle.
 
 import { dyadicToCanonical } from "./dyadic.ts";
-import type { CanonicalHypergraph, LoadedBundle } from "./types.ts";
+import type {
+  BundleManifest,
+  CanonicalHypergraph,
+  LoadedBundle,
+  LoadedBundleKind,
+} from "./types.ts";
 
 export type JsonBundleResult =
-  | { ok: true; bundle: LoadedBundle; shape: "canonical" | "dyadic" }
+  | { ok: true; bundle: LoadedBundle; shape: "canonical" | "dyadic" | "envelope" }
   | { ok: false; reason: string };
 
 type Obj = Record<string, unknown>;
@@ -105,6 +110,62 @@ export function bundleFromJsonText(
     return fail(
       "It is JSON, but not a graph: a graph is an object with nodes and links, or with nodes, edges and incidences.",
     );
+  }
+
+  // Recognise an exported `.src-bundle.json` envelope `{ manifest, hypergraph, text, projections }`.
+  if (
+    isObject(parsed.manifest) &&
+    isObject(parsed.hypergraph) &&
+    Array.isArray(parsed.hypergraph.nodes)
+  ) {
+    const rawGraph: Obj = {
+      ...parsed.hypergraph,
+      nodes: parsed.hypergraph.nodes,
+      edges: Array.isArray(parsed.hypergraph.edges) ? parsed.hypergraph.edges : [],
+      incidences: Array.isArray(parsed.hypergraph.incidences) ? parsed.hypergraph.incidences : [],
+    };
+    const problem = canonicalProblem(rawGraph);
+    if (problem) return fail(`Not a usable hypergraph: ${problem}`);
+    const hypergraph = rawGraph as unknown as CanonicalHypergraph;
+    const manifest = parsed.manifest as BundleManifest;
+    const isLibrary = typeof manifest["i2t:library"] === "string";
+    const bundleKind: LoadedBundleKind = isLibrary
+      ? "topothink-library"
+      : manifest.content?.held === "beside the bundle"
+        ? "structure-only"
+        : "content-included";
+
+    const rawSlug =
+      (typeof manifest.slug === "string" && manifest.slug.trim() !== ""
+        ? manifest.slug.trim()
+        : undefined) ??
+      (typeof manifest["i2t:library"] === "string" && manifest["i2t:library"].trim() !== ""
+        ? manifest["i2t:library"].trim()
+        : undefined);
+    const fileTitle = fileName ? fileName.replace(/\.[a-z0-9.]*json$/i, "").trim() : "";
+    const finalTitle =
+      (typeof manifest.title === "string" && manifest.title.trim() !== ""
+        ? manifest.title.trim()
+        : null) ??
+      titleOf(hypergraph.metadata) ??
+      (fileTitle || rawSlug || "Pasted bundle");
+    const baseSlug =
+      rawSlug || (fileName ? slugFromName(fileName) : "") || slugFromName(finalTitle) || "bundle";
+    const id = uniqueId(baseSlug, isTaken);
+    const slug = rawSlug || id;
+
+    const bundle: LoadedBundle = {
+      id,
+      slug,
+      title: finalTitle,
+      bundleKind,
+      manifest,
+      hypergraph,
+      inlineText: typeof parsed.text === "string" ? parsed.text : null,
+      projectionsData: isObject(parsed.projections) ? parsed.projections : undefined,
+      origin: fileName ? `dropped file ${fileName}` : "pasted text",
+    };
+    return { ok: true, bundle, shape: "envelope" };
   }
 
   const hasNodes = Array.isArray(parsed.nodes);
