@@ -421,6 +421,7 @@ export default function JsonCirclesPanel(props: IDockviewPanelProps<JsonCirclesP
     params.leafFill,
     params.panZoomMin,
     params.panZoomMax,
+    props.api.id,
   ]);
 
   useEffect(

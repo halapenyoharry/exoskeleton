@@ -352,6 +352,7 @@ export default function JsonTreePanel(props: IDockviewPanelProps<JsonTreeParams>
     params.fitPadding,
     params.fitMaxScale,
     params.fitMinScale,
+    props.api.id,
   ]);
 
   return (

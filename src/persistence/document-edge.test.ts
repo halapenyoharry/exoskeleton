@@ -12,7 +12,7 @@ import {
   toggleDocument,
 } from "./document-edge.ts";
 import { buildDeckLayout, edgeViewIds, layoutPanelOrder, reconcileLayouts } from "./deck.ts";
-import { migrateSavedLayout } from "./default-layout.ts";
+import { applyWorkspaceState, migrateSavedLayout } from "./default-layout.ts";
 
 /** The pre-2026-10-12 Cmd+B settings group id, as old saved layouts carry it. */
 const SETTINGS_EDGE_ID = "side-grid";
@@ -397,4 +397,170 @@ test("toggleDocument switches to bundle-drawer and keeps edge expanded when menu
   openDocument(fakeApi, true);
   assert.strictEqual(collapsed, false);
   assert.strictEqual(activeId, DOCUMENT_PANEL_ID);
+});
+
+test("phone migration moves activeGroup off document-edge when the menu sheet was open at capture time", () => {
+  const capturedFromMenu = migrateEdgeLayout(misplacedDrawer());
+  edges(capturedFromMenu).left.collapsed = false;
+  edges(capturedFromMenu).left.group.views = [DOCUMENT_PANEL_ID, "settings", "menu"];
+  edges(capturedFromMenu).left.group.activeView = "menu";
+  capturedFromMenu.activeGroup = DOCUMENT_EDGE_ID;
+  capturedFromMenu.panels.menu = p("menu") as any;
+
+  // Desktop keeps the open document-edge and activeGroup as captured.
+  assert.strictEqual(migrateEdgeLayout(capturedFromMenu, { phone: false }), capturedFromMenu);
+
+  // Phone collapses the sheet and shifts activeGroup to the first main grid leaf group.
+  const onPhone = migrateEdgeLayout(capturedFromMenu, { phone: true });
+  assert.strictEqual(edges(onPhone).left.collapsed, true);
+  assert.strictEqual(onPhone.activeGroup, "g2");
+  assert.strictEqual(migrateEdgeLayout(onPhone, { phone: true }), onPhone);
+
+  // Even if collapsed was already true, an activeGroup of document-edge on phone moves to the grid.
+  const alreadyCollapsedWithEdgeActive: SerializedDockview = {
+    ...onPhone,
+    activeGroup: DOCUMENT_EDGE_ID,
+  };
+  const fixedActive = migrateEdgeLayout(alreadyCollapsedWithEdgeActive, { phone: true });
+  assert.strictEqual(fixedActive.activeGroup, "g2");
+
+  // Blank grid on phone: activeGroup is cleared rather than pointing at the collapsed sheet.
+  const blankWithOpenMenu: SerializedDockview = {
+    ...capturedFromMenu,
+    grid: {
+      ...capturedFromMenu.grid,
+      root: { type: "branch", size: 800, data: [] } as any,
+    },
+  };
+  const blankOnPhone = migrateEdgeLayout(blankWithOpenMenu, { phone: true });
+  assert.strictEqual(edges(blankOnPhone).left.collapsed, true);
+  assert.strictEqual(blankOnPhone.activeGroup, undefined);
+});
+
+test("applyWorkspaceState on phone collapses the document-edge sheet and syncs its header to left", () => {
+  const capturedFromMenu = migrateEdgeLayout(misplacedDrawer());
+  edges(capturedFromMenu).left.collapsed = false;
+  edges(capturedFromMenu).left.group.views = [DOCUMENT_PANEL_ID, "settings", "menu"];
+  edges(capturedFromMenu).left.group.activeView = "menu";
+  capturedFromMenu.activeGroup = DOCUMENT_EDGE_ID;
+  capturedFromMenu.panels.menu = p("menu") as any;
+
+  let collapsed = false;
+  let headerPos: "left" | "top" = "top";
+  let restoredJson: SerializedDockview | null = null;
+  const panelMap = new Map<string, any>();
+
+  const makePanel = (id: string, loc: "edge" | "grid") => ({
+    id,
+    title: id === "settings" ? "Settings" : id === "menu" ? "Exo-skeleton" : id,
+    api: {
+      location: { type: loc },
+      setActive: () => {},
+      setTitle: () => {},
+    },
+  });
+
+  const edgeGroup = {
+    id: DOCUMENT_EDGE_ID,
+    isCollapsed: () => collapsed,
+    collapse: () => {
+      collapsed = true;
+    },
+    expand: () => {
+      collapsed = false;
+    },
+    getHeaderPosition: () => headerPos,
+    setHeaderPosition: (pos: "left" | "top") => {
+      headerPos = pos;
+    },
+  };
+
+  let hasLeftEdge = false;
+  const fakeApi = {
+    get panels() {
+      return [...panelMap.values()];
+    },
+    get activePanel() {
+      return panelMap.get("json-tree");
+    },
+    clear: () => {
+      panelMap.clear();
+      hasLeftEdge = false;
+    },
+    getEdgeGroup: (pos: string) => (pos === "left" && hasLeftEdge ? edgeGroup : undefined),
+    addEdgeGroup: (_pos: string, opts: { collapsed: boolean }) => {
+      hasLeftEdge = true;
+      collapsed = opts.collapsed;
+      return edgeGroup;
+    },
+    getPanel: (id: string) => panelMap.get(id),
+    addPanel: (opts: { id: string; position?: { referenceGroup?: string } }) => {
+      const isEdge = opts.position?.referenceGroup === DOCUMENT_EDGE_ID;
+      const created = makePanel(opts.id, isEdge ? "edge" : "grid");
+      panelMap.set(opts.id, created);
+      return created;
+    },
+    fromJSON: (json: SerializedDockview) => {
+      restoredJson = json;
+      hasLeftEdge = true;
+      // Simulate Dockview expanding the edge or resetting header position during fromJSON.
+      collapsed = false;
+      headerPos = "top";
+      panelMap.set(DOCUMENT_PANEL_ID, makePanel(DOCUMENT_PANEL_ID, "edge"));
+      panelMap.set("settings", makePanel("settings", "edge"));
+      panelMap.set("menu", makePanel("menu", "edge"));
+      panelMap.set("json-tree", makePanel("json-tree", "grid"));
+    },
+  } as any;
+
+  applyWorkspaceState(fakeApi, capturedFromMenu, 11, true);
+  assert.ok(restoredJson);
+  assert.strictEqual((restoredJson as SerializedDockview).activeGroup, "g2");
+  assert.strictEqual(edges(restoredJson as SerializedDockview).left.collapsed, true);
+  assert.strictEqual(collapsed, true, "phone workspace apply always collapses the left sheet");
+  assert.strictEqual(headerPos, "left", "document-edge header position is synced to left");
+});
+
+test("saved workspaces keep JsonTreeParams with cluster layout and RL, TB, and BT directions", () => {
+  for (const direction of ["RL", "TB", "BT"] as const) {
+    const layout = migrateEdgeLayout(misplacedDrawer());
+    layout.panels["json-tree"] = p("json-tree", {
+      bundleId: "state-chain",
+      layout: "cluster",
+      direction,
+      spacingX: 18,
+      spacingY: 220,
+    }) as any;
+    (layout.grid.root as any).data[0].data.views.push("json-tree-c1");
+    layout.panels["json-tree-c1"] = p(
+      "json-tree-c1",
+      { bundleId: "berry-thief", layout: "cluster", direction },
+      "json-tree",
+    ) as any;
+
+    const desktop = migrateSavedLayout(layout, 11, { phone: false });
+    assert.deepStrictEqual((desktop.panels["json-tree"] as any).params, {
+      bundleId: "state-chain",
+      layout: "cluster",
+      direction,
+      spacingX: 18,
+      spacingY: 220,
+    });
+    assert.deepStrictEqual((desktop.panels["json-tree-c1"] as any).params, {
+      bundleId: "berry-thief",
+      layout: "cluster",
+      direction,
+    });
+
+    const phone = migrateSavedLayout(layout, 11, { phone: true });
+    assert.strictEqual((phone.panels["json-tree"] as any).params.layout, "cluster");
+    assert.strictEqual((phone.panels["json-tree"] as any).params.direction, direction);
+
+    const deck = buildDeckLayout(desktop);
+    assert.strictEqual((deck.panels["json-tree"] as any).params.layout, "cluster");
+    assert.strictEqual((deck.panels["json-tree"] as any).params.direction, direction);
+    const reconciled = reconcileLayouts(desktop, deck);
+    assert.strictEqual((reconciled.panels["json-tree"] as any).params.layout, "cluster");
+    assert.strictEqual((reconciled.panels["json-tree"] as any).params.direction, direction);
+  }
 });

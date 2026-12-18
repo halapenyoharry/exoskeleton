@@ -440,6 +440,7 @@ export default function JsonMassPanel(props: IDockviewPanelProps<JsonMassParams>
     massAttrs,
     params.panZoomMin,
     params.panZoomMax,
+    props.api.id,
   ]);
 
   useEffect(
