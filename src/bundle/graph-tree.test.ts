@@ -1,8 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert";
+import * as d3 from "d3";
 import { countTreeNodes, dyadicToTree, graphTreeText, type GraphTreeNode } from "./graph-tree.ts";
 import { hypergraphToDyadic } from "./dyadic.ts";
 import { openSampleBundle } from "./sample-bundles.ts";
+import { buildMassHierarchy, extractMassAttrs } from "../panels/json-mass/mass.ts";
 import type { ProjectedLink, ProjectedNode } from "./types.ts";
 
 const node = (id: string, label = id.toUpperCase()): ProjectedNode => ({ id, label, kind: "node" });
@@ -214,4 +216,57 @@ test("State chain keeps its chain of states in one branch", async () => {
     cur = cur.children?.find((c) => c.edge === "transforms" && !c.repeat);
   }
   assert.deepStrictEqual(path, ["S0", "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8"]);
+});
+
+test("mass packing uses positive finite mass and falls back to defaultLeafMass for zero, negative, or missing mass", () => {
+  const nodes: ProjectedNode[] = [
+    { id: "container", label: "Container", kind: "node", attrs: { mass: 999 } },
+    { id: "heavy", label: "Heavy", kind: "node", attrs: { mass: 9, substrate: "image" } },
+    { id: "zero", label: "Zero", kind: "node", attrs: { mass: 0, substrate: "text" } },
+    { id: "neg", label: "Negative", kind: "node", attrs: { mass: -4 } },
+    { id: "nan", label: "NaN", kind: "node", attrs: { mass: Number.NaN } },
+    { id: "missing", label: "Missing", kind: "node" },
+  ];
+  const links: ProjectedLink[] = [
+    link("container", "heavy"),
+    link("container", "zero"),
+    link("container", "neg"),
+    link("container", "nan"),
+    link("container", "missing"),
+    // A second root pointing to `heavy` produces a repeat leaf that keeps id "heavy" and its mass.
+    link("extra", "heavy"),
+  ];
+  const tree = dyadicToTree({ nodes, links }, "Mass Bundle");
+  const attrs = extractMassAttrs(nodes);
+
+  assert.strictEqual(attrs.get("heavy")?.mass, 9);
+  assert.strictEqual(attrs.get("heavy")?.substrate, "image");
+  assert.strictEqual(attrs.get("zero")?.mass, undefined);
+  assert.strictEqual(attrs.get("zero")?.substrate, "text");
+  assert.strictEqual(attrs.has("neg"), false);
+  assert.strictEqual(attrs.has("nan"), false);
+  assert.strictEqual(attrs.has("missing"), false);
+
+  const hierarchy = buildMassHierarchy(tree, attrs, 2);
+  const packed = d3.pack<GraphTreeNode>().size([400, 400]).padding(3)(hierarchy);
+
+  // Container ignores its own 999 mass because it has children: 9 + 2 + 2 + 2 + 2 = 17.
+  // Extra root has repeat child "heavy" (mass 9), so total root value is 17 + 9 = 26.
+  const byName = new Map(
+    packed.descendants().map((d) => [`${d.data.name}${d.data.repeat ? "*" : ""}`, d]),
+  );
+  assert.strictEqual(packed.value, 26);
+  assert.strictEqual(byName.get("Container")?.value, 17);
+  assert.strictEqual(byName.get("Heavy")?.value, 9);
+  assert.strictEqual(byName.get("Heavy*")?.value, 9);
+  assert.strictEqual(byName.get("Heavy*")?.data.id, "heavy");
+  assert.strictEqual(byName.get("Zero")?.value, 2);
+  assert.strictEqual(byName.get("Negative")?.value, 2);
+  assert.strictEqual(byName.get("NaN")?.value, 2);
+  assert.strictEqual(byName.get("Missing")?.value, 2);
+
+  for (const d of packed.descendants()) {
+    assert.ok(Number.isFinite(d.r) && d.r > 0, `finite positive radius for ${d.data.name}`);
+  }
+  assert.ok((byName.get("Heavy")?.r ?? 0) > (byName.get("Zero")?.r ?? 0));
 });

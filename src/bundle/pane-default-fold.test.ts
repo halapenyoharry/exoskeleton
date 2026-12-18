@@ -1,17 +1,21 @@
-// A pane that has not folded anything shows the whole graph, and its fold
-// tab agrees: both hooks run here as a pane runs them, through one server
-// render (render-phase state and memos only; no effects).
+// Every bundle viewer pane starts with zero closed containment edges, both in
+// useBundleView (the pane's own render hook) and in createBundleDrawerDriver
+// (what the bundles drawer reads and updates).
 
 import { beforeEach, test } from "node:test";
 import assert from "node:assert";
 import { createElement } from "react";
 import { renderToString } from "react-dom/server";
-import type { DockviewPanelApi } from "dockview-react";
-import { _resetBundleBusForTests, putBundle } from "./bundle-bus.ts";
-import { resetCurrentNodes, setCurrentNode } from "./current-node.ts";
+import type { DockviewApi, DockviewPanelApi } from "dockview-react";
+import {
+  _resetBundleBusForTests,
+  listPaneBindings,
+  putBundle,
+  registerPaneBinding,
+} from "./bundle-bus.ts";
+import { createBundleDrawerDriver } from "./drawer-driver.ts";
 import { defaultClosedEdges } from "./groupings.ts";
 import { useBundleView, type BundleView, type BundleViewParams } from "./useBundleView.ts";
-import { useNodeFold, type NodeFold } from "./useNodeFold.ts";
 import type { LoadedBundle } from "./types.ts";
 
 const membership = (id: string, member: string, group: string) => ({
@@ -43,97 +47,116 @@ function bundle(): LoadedBundle {
   };
 }
 
-function fakeApi(): { api: DockviewPanelApi; writes: Record<string, unknown>[] } {
+function fakePane(): {
+  api: DockviewPanelApi;
+  dockApi: DockviewApi;
+  getParams: () => BundleViewParams;
+  writes: Record<string, unknown>[];
+} {
+  let currentParams: BundleViewParams = {};
   const writes: Record<string, unknown>[] = [];
   const api = {
     id: "pane-1",
     isVisible: true,
-    updateParameters: (patch: Record<string, unknown>) => writes.push(patch),
+    updateParameters: (patch: Record<string, unknown>) => {
+      writes.push(patch);
+      currentParams = { ...currentParams, ...patch };
+    },
   };
-  return { api: api as unknown as DockviewPanelApi, writes };
+  const dockApi = {
+    getPanel: (id: string) =>
+      id === "pane-1"
+        ? {
+            id: "pane-1",
+            api,
+            get params() {
+              return currentParams;
+            },
+          }
+        : undefined,
+  };
+  return {
+    api: api as unknown as DockviewPanelApi,
+    dockApi: dockApi as unknown as DockviewApi,
+    getParams: () => currentParams,
+    writes,
+  };
 }
 
-interface Seen {
-  view?: BundleView;
-  fold?: NodeFold;
-}
-
-/** Runs the pane's hook and its fold tab's hook, and keeps what they return. */
-function Probe(props: { api: DockviewPanelApi; params: BundleViewParams; seen: Seen }) {
+/** Runs the pane's hook through one server render and returns what it sees. */
+function Probe(props: {
+  api: DockviewPanelApi;
+  params: BundleViewParams;
+  seen: { view?: BundleView };
+}) {
   props.seen.view = useBundleView(props.api, props.params, {
     component: "json-tree",
     title: "tree",
   });
-  props.seen.fold = useNodeFold(props.api, props.params);
   return null;
 }
 
-/** What a pane and its fold tab see for `params`, from one render. */
-function render(api: DockviewPanelApi, params: BundleViewParams): Required<Seen> {
-  const seen: Seen = {};
+function render(api: DockviewPanelApi, params: BundleViewParams): BundleView {
+  const seen: { view?: BundleView } = {};
   renderToString(createElement(Probe, { api, params, seen }));
-  const { view, fold } = seen;
-  assert.ok(view && fold);
-  return { view, fold };
+  assert.ok(seen.view);
+  return seen.view;
 }
 
 beforeEach(() => {
   _resetBundleBusForTests();
-  resetCurrentNodes();
   putBundle(bundle());
-  setCurrentNode("b", "g");
 });
 
-test("a pane with no closedEdges of its own folds nothing, and its fold tab agrees", () => {
+test("a pane with no closedEdges of its own folds nothing, and the drawer driver agrees", () => {
   // The bundle has membership edges that the old default would have closed.
   assert.deepStrictEqual(defaultClosedEdges(bundle().hypergraph), ["e:m1", "e:m2"]);
 
-  const { api } = fakeApi();
-  const { view, fold } = render(api, {});
+  const { api, dockApi } = fakePane();
+  const driver = createBundleDrawerDriver(() => dockApi);
+  const view = render(api, {});
   assert.deepStrictEqual(view.closedEdges, []);
   assert.deepStrictEqual(view.dyadic?.nodes.map((n) => n.id).sort(), ["g", "m1", "m2"]);
   assert.strictEqual(view.dyadic?.links.length, 2);
+  assert.deepStrictEqual(driver.getPaneClosedEdges("pane-1"), []);
   assert.deepStrictEqual(
-    fold.rows.map((r) => [r.edgeId, r.folded]),
-    [
-      ["e:m1", false],
-      ["e:m2", false],
-    ],
+    driver.listContainmentGroups("b").map((g) => g.edgeId),
+    ["e:m1", "e:m2"],
   );
 });
 
-test("a fold made from the fold tab closes only that group", () => {
-  const { api, writes } = fakeApi();
-  const { fold } = render(api, {});
-  fold.setFolded("e:m1", true);
-  assert.deepStrictEqual(writes, [{ closedEdges: ["e:m1"] }]);
+test("closing a containment edge from the bundles drawer folds only that group in the pane", () => {
+  const { api, dockApi, getParams, writes } = fakePane();
+  registerPaneBinding({
+    panelId: "pane-1",
+    component: "json-tree",
+    title: "tree",
+    bundleId: "b",
+    closedEdgeCount: 0,
+  });
+  const driver = createBundleDrawerDriver(() => dockApi);
 
-  // The pane, redrawn with that param, folds that group alone, and the tab shows it.
-  const after = render(api, { closedEdges: ["e:m1"] });
-  assert.deepStrictEqual(after.view.closedEdges, ["e:m1"]);
-  const ids = after.view.dyadic?.nodes.map((n) => n.id) ?? [];
+  driver.setPaneClosedEdges("pane-1", ["e:m1"]);
+  assert.deepStrictEqual(writes, [{ closedEdges: ["e:m1"] }]);
+  assert.deepStrictEqual(driver.getPaneClosedEdges("pane-1"), ["e:m1"]);
+  assert.strictEqual(listPaneBindings()[0]?.closedEdgeCount, 1);
+
+  const after = render(api, getParams());
+  assert.deepStrictEqual(after.closedEdges, ["e:m1"]);
+  const ids = after.dyadic?.nodes.map((n) => n.id) ?? [];
   assert.ok(!ids.includes("m1"));
   assert.ok(ids.includes("m2"));
-  assert.deepStrictEqual(
-    after.fold.rows.map((r) => [r.edgeId, r.folded]),
-    [
-      ["e:m1", true],
-      ["e:m2", false],
-    ],
-  );
 
-  // Unfolding it from the tab opens it again and closes nothing else.
-  after.fold.setFolded("e:m1", false);
+  // Unfolding it from the drawer opens it again and closes nothing else.
+  driver.setPaneClosedEdges("pane-1", []);
   assert.deepStrictEqual(writes[1], { closedEdges: [] });
+  assert.deepStrictEqual(driver.getPaneClosedEdges("pane-1"), []);
+  assert.strictEqual(listPaneBindings()[0]?.closedEdgeCount, 0);
 });
 
 test("a pane's own closedEdges, even an empty list, are kept as they are", () => {
-  const { api } = fakeApi();
-  assert.deepStrictEqual(render(api, { closedEdges: [] }).view.closedEdges, []);
+  const { api } = fakePane();
+  assert.deepStrictEqual(render(api, { closedEdges: [] }).closedEdges, []);
   const both = render(api, { closedEdges: ["e:m2", "e:m1"] });
-  assert.deepStrictEqual(both.view.closedEdges, ["e:m2", "e:m1"]);
-  assert.deepStrictEqual(
-    both.fold.rows.map((r) => r.folded),
-    [true, true],
-  );
+  assert.deepStrictEqual(both.closedEdges, ["e:m2", "e:m1"]);
 });

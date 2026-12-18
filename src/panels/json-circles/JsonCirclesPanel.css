@@ -62,6 +62,13 @@
   transition: stroke 0.15s ease;
 }
 
+.json-circle-node.is-osc-active {
+  stroke: #ffffff;
+  stroke-width: 2.5px;
+  stroke-dasharray: none;
+  fill-opacity: 0.92;
+}
+
 .json-circle-labels {
   font-family: system-ui, sans-serif;
   font-size: 11px;

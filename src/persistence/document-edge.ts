@@ -269,6 +269,17 @@ export function migrateEdgeLayout(
       edges.left = { ...edges.left!, collapsed: true };
       changed = true;
     }
+    if (opts.phone && edges.left!.collapsed && stripped.activeGroup === DOCUMENT_EDGE_ID) {
+      const firstGridGroup = leaves(stripped.grid?.root as unknown as GridNode | undefined)[0]?.id;
+      if (firstGridGroup) {
+        stripped = { ...stripped, activeGroup: firstGridGroup };
+      } else {
+        const rest = { ...stripped };
+        delete rest.activeGroup;
+        stripped = rest;
+      }
+      changed = true;
+    }
   }
 
   if (!changed) return layout;
@@ -345,6 +356,7 @@ export function syncDocumentEdgeHeader(api: DockviewApi): void {
 export function ensureEdgeTabs(api: DockviewApi): void {
   const edge = api.getEdgeGroup(DOCUMENT_EDGE);
   if (!edge) return;
+  const wasCollapsed = edge.isCollapsed();
   const prev = api.activePanel;
   for (const id of EDGE_TAB_IDS) {
     const existing = api.getPanel(id);
@@ -365,6 +377,7 @@ export function ensureEdgeTabs(api: DockviewApi): void {
     }
   }
   if (prev && prev.id !== api.activePanel?.id) prev.api.setActive();
+  if (wasCollapsed && !edge.isCollapsed()) edge.collapse();
 }
 
 /** Expand the document edge and focus one of its tabs (settings / menu). */
@@ -408,6 +421,8 @@ export function ensureDocumentEdge(
   const existing = api.getPanel(DOCUMENT_PANEL_ID);
   if (existing) {
     ensureEdgeTabs(api);
+    if (opts.open === true) edge.expand();
+    else if (opts.open === false) edge.collapse();
     return existing;
   }
   const prev = api.activePanel;

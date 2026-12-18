@@ -823,12 +823,15 @@ export function applyWorkspaceState(
   } catch (e) {
     console.warn("[exoskeleton] applyWorkspaceState fromJSON failed, falling back to defaults:", e);
     api.clear();
-    buildDefaultLayout(api);
+    buildDefaultLayout(api, { phone });
   }
   // A layout with no document (e.g. saved before it existed) still gets the
-  // edge, collapsed: the document is always plugged in.
-  ensureDocumentEdge(api, { phone });
+  // edge, collapsed: the document is always plugged in. On a phone the sheet
+  // always collapses after applying a workspace.
+  ensureDocumentEdge(api, phone ? { phone, open: false } : { phone });
   repairLayout(api);
+  syncDocumentEdgeHeader(api);
+  if (phone) ensureDocumentEdge(api, { phone: true, open: false });
 }
 
 /**

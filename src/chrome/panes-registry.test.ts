@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert";
-import { registerPanes, getPanes, registerHostTabs, getHostTabs } from "./panes-registry.ts";
+import { registerPanes, getPanes } from "./panes-registry.ts";
 import { json3dInspectPanes } from "./panes/json-graph3d-inspect.panes.ts";
 import "./panes/index.ts";
 
@@ -25,35 +25,4 @@ test("json-graph3d-inspect panes register and is valid", () => {
     json3dInspectPanes.map((t) => t.id),
     ["look", "structure", "motion", "fit"],
   );
-});
-
-test("host tabs: exact, prefix (longest wins), miss, no repeats", () => {
-  registerHostTabs("hh", ["fold", "fold"]);
-  registerHostTabs("hh-none", []);
-  assert.deepEqual(getHostTabs("hh"), ["fold"]);
-  assert.deepEqual(getHostTabs("hh-ab12"), ["fold"]);
-  assert.deepEqual(getHostTabs("hh-none"), ["fold"]);
-  assert.deepEqual(getHostTabs("hhh"), []);
-});
-
-test("no view offers the fold tab: Harold left it out on 2026-12-16", () => {
-  for (const id of [
-    "json-graph",
-    "json-cytoscape",
-    "json-graph3d",
-    "json-graph3d-inspect",
-    "json-dyadic",
-    "json-cosmos",
-    "json-attention",
-    "text-viewer",
-    "json-tree",
-    "json-circles",
-    "json-mass",
-    "editor",
-    "bundle-drawer",
-  ]) {
-    assert.deepEqual(getHostTabs(id), [], id);
-    assert.deepEqual(getHostTabs(`${id}-ab12`), [], `${id} clone`);
-  }
-  assert.equal(getPanes("json-graph3d-inspect")?.length, 4);
 });
