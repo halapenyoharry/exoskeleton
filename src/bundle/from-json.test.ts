@@ -94,3 +94,52 @@ test("slugFromName", () => {
   assert.equal(slugFromName("x.dyadic.json"), "x");
   assert.equal(slugFromName("!!!.json"), "");
 });
+
+test("an exported .src-bundle.json envelope restores manifest, hypergraph, text and projections", () => {
+  const envelope = {
+    manifest: {
+      slug: "tiny-story",
+      title: "Tiny Story",
+      rights: "harold",
+      version: 2,
+      files: { text: "tiny-story.md", hypergraph: "tiny-story.hypergraph.topothink.json" },
+      projections: {
+        "textual-graph": {
+          file: "projections/textual-graph.projection.json",
+          made_by: "exoskeleton:textual-graph",
+          versioned: true,
+        },
+      },
+    },
+    hypergraph: canonical,
+    text: "Once upon a time.",
+    projections: {
+      "textual-graph": {
+        kind: "exoskeleton.textual-graph.v1",
+        nodes: { a: { x: 120, y: 240, width: 340, height: 160, revealLevel: "paragraph" } },
+      },
+    },
+  };
+
+  const r = bundleFromJsonText(JSON.stringify(envelope), "tiny-story.src-bundle.json", none);
+  assert.ok(r.ok);
+  assert.equal(r.shape, "envelope");
+  assert.equal(r.bundle.id, "tiny-story");
+  assert.equal(r.bundle.slug, "tiny-story");
+  assert.equal(r.bundle.title, "Tiny Story");
+  assert.equal(r.bundle.inlineText, "Once upon a time.");
+  assert.deepEqual(r.bundle.manifest, envelope.manifest);
+  assert.deepEqual(r.bundle.hypergraph, canonical);
+  assert.deepEqual(r.bundle.projectionsData, envelope.projections);
+
+  // When tiny-story is already taken on the bus, id gets deduplicated with uniqueId
+  const rDup = bundleFromJsonText(
+    JSON.stringify(envelope),
+    "tiny-story.src-bundle.json",
+    (id) => id === "tiny-story",
+  );
+  assert.ok(rDup.ok);
+  assert.equal(rDup.bundle.id, "tiny-story-2");
+  assert.equal(rDup.bundle.slug, "tiny-story");
+  assert.deepEqual(rDup.bundle.projectionsData, envelope.projections);
+});

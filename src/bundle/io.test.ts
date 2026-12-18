@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert";
-import { joinPath, loadBundleFromFiles } from "./io.ts";
-import { checkBundle, sha256Hex } from "./stamp.ts";
+import { buildBundleEnvelope, joinPath, loadBundleFromFiles } from "./io.ts";
+import { checkBundle, saveBundleProjection, serializeJson, sha256Hex } from "./stamp.ts";
 import { resolveNodeText } from "./fulltext.ts";
+import { bundleFromJsonText } from "./from-json.ts";
 
 const enc = (s: string) => new TextEncoder().encode(s);
 
@@ -158,4 +159,44 @@ test("a picked bundle folder with content beside it reads through readOutside", 
 test("a folder with no bundle says so", async () => {
   const { entries } = folder({ "notes.txt": "hi" });
   await assert.rejects(loadBundleFromFiles(entries, "Desktop"), /No \.src-bundle or \.topothink/);
+});
+
+test("buildBundleEnvelope includes projections and round-trips through bundleFromJsonText intact", async () => {
+  const { entries } = folder({
+    "manifest.json": JSON.stringify({
+      slug: "tiny",
+      rights: "harold",
+      title: "Tiny",
+    }),
+    "tiny.hypergraph.topothink.json": JSON.stringify(graph),
+    "tiny.md": "First line.\nSecond.",
+  });
+  const loaded = await loadBundleFromFiles(entries, "tiny.src-bundle");
+  const withProj = await saveBundleProjection(
+    loaded,
+    "textual-graph",
+    {
+      kind: "exoskeleton.textual-graph.v1",
+      nodes: { a: { x: 100, y: 150, width: 280, height: 96, revealLevel: "sentence" } },
+    },
+    {
+      file: "projections/textual-graph.projection.json",
+      madeBy: "exoskeleton:textual-graph",
+      versioned: true,
+    },
+  );
+
+  const envelope = buildBundleEnvelope(withProj);
+  assert.deepStrictEqual(envelope.projections, withProj.projectionsData);
+  assert.strictEqual(envelope.text, "First line.\nSecond.");
+
+  const parsed = bundleFromJsonText(serializeJson(envelope), "tiny.src-bundle.json", () => false);
+  assert.ok(parsed.ok);
+  assert.strictEqual(parsed.shape, "envelope");
+  assert.strictEqual(parsed.bundle.id, "tiny");
+  assert.strictEqual(parsed.bundle.inlineText, "First line.\nSecond.");
+  assert.deepStrictEqual(parsed.bundle.manifest, withProj.manifest);
+  assert.deepStrictEqual(parsed.bundle.hypergraph, withProj.hypergraph);
+  assert.deepStrictEqual(parsed.bundle.projectionsData, withProj.projectionsData);
+  assert.deepStrictEqual((await checkBundle(parsed.bundle)).errors, []);
 });
