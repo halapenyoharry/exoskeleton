@@ -1,4 +1,46 @@
-/* The editing area. Sizes, fonts and colors come from editor-tokens.css. */
+/* The editing area. Every size, spacing, font and color comes from editor-tokens.css. */
+
+.editor-root {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  color: var(--ed-color-text);
+  background: var(--ed-bg);
+}
+
+.editor-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ed-color-markup);
+}
+
+.editor-path-dirty {
+  font-style: italic;
+}
+
+.editor-flash {
+  cursor: pointer;
+}
+
+.editor-flash-ok {
+  color: var(--ed-color-ok);
+}
+
+.editor-flash-error {
+  color: var(--ed-color-error);
+}
+
+.editor-status-sep {
+  width: var(--ed-rule-width);
+  height: 0.9em;
+  background: var(--ed-color-rule);
+  flex-shrink: 0;
+}
 
 .editor-body {
   flex: 1;
@@ -22,7 +64,7 @@
 .editor-textarea {
   flex: 1;
   margin: 0;
-  padding: 16px 20px;
+  padding: var(--ed-pad-y) var(--ed-pad-x);
   border: none;
   outline: none;
   resize: none;
@@ -36,10 +78,10 @@
   tab-size: 2;
 }
 
-/* The view picker sits at the end of the status line. */
+/* The font and view pickers sit at the end of the status line. */
 .editor-modes {
   display: inline-flex;
-  gap: 2px;
+  gap: 0.15em;
   margin: 0;
   padding: 0;
   border: 0;
@@ -48,45 +90,45 @@
 
 .editor-mode {
   font: inherit;
-  color: #4a6a78;
+  color: var(--ed-color-markup);
   background: transparent;
   border: 0;
-  border-bottom: 1px solid transparent;
-  padding: 2px 6px;
+  border-bottom: var(--ed-rule-width) solid transparent;
+  padding: 0.15em 0.45em;
   cursor: pointer;
 }
 
 .editor-mode:hover {
-  color: #c5e8ee;
+  color: var(--ed-color-text);
 }
 
 .editor-mode-on {
-  color: var(--panel-accent, #18ffff);
-  border-bottom-color: var(--panel-accent, #18ffff);
+  color: var(--ed-accent);
+  border-bottom-color: var(--ed-accent);
 }
 
 /* Shown when the file changed on disk while there are unsaved edits. */
 .editor-conflict {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 10px;
+  gap: 0.4em 0.7em;
   align-items: center;
-  padding: 6px 10px;
-  font-size: 12px;
+  padding: 0.4em 0.7em;
+  font-size: var(--ed-chrome-size);
   color: var(--ed-color-tag);
   background: var(--ed-color-code-bg);
-  border-bottom: 1px solid var(--ed-color-rule);
+  border-bottom: var(--ed-rule-width) solid var(--ed-color-rule);
 }
 
 .editor-conflict button {
   font: inherit;
   color: var(--ed-color-text);
   background: var(--ed-bg);
-  border: 1px solid var(--ed-color-rule);
-  padding: 3px 8px;
+  border: var(--ed-rule-width) solid var(--ed-color-rule);
+  padding: 0.2em 0.6em;
   cursor: pointer;
 }
 
 .editor-conflict button:hover {
-  color: var(--panel-accent, #18ffff);
+  color: var(--ed-accent);
 }
