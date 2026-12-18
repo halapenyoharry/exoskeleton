@@ -10,8 +10,6 @@
 //   │     └ "Controls" pane (fold by its header)
 //   │        └ nested Dockview, one locked group:
 //   │           one tab per declared pane ("layout", "labels", "physics"…)
-//   │           + the host's own tabs the panel asks for (e.g. "fold",
-//   │             src/chrome/FoldTab.tsx; getHostTabs in panes-registry)
 //   │           + a "Pane" tab (window / move / follow / accent / about);
 //   │           tabs sharing a declared `tabGroup` sit under a Dockview
 //   │           tab-group chip
@@ -64,8 +62,6 @@ import {
 } from "./chrome/runtime-options";
 import { emitPanelMenu } from "./panel-menu";
 import type { PaneCell, PanelPane } from "./panel-manifest";
-import type { HostTabId } from "./chrome/panes-registry";
-import { FOLD_TAB_TITLE, FoldTab } from "./chrome/FoldTab";
 import pkg from "../package.json";
 import "./PanelPanes.css";
 
@@ -73,9 +69,6 @@ const PANE_HEADER = 24;
 const SETTINGS_ID = "__pane";
 const TITLE_ID = "__title";
 const CONTROLS_ID = "__controls";
-/** Nested-Dockview panel id of a host tab. */
-const hostTabPanelId = (t: HostTabId) => `__${t}`;
-const HOST_TAB_TITLES: Record<HostTabId, string> = { fold: FOLD_TAB_TITLE };
 /** Placeholder names; Harold's to set. */
 const CONTROLS_TITLE = "Controls";
 const SETTINGS_TITLE = "Pane";
@@ -437,9 +430,7 @@ interface Ctx {
   titlePane?: string;
   /** The "Pane" settings tab (window / move / follow / accent / about). */
   settingsPane: boolean;
-  /** Tabs the host renders itself, after the declared panes. */
-  hostTabs: HostTabId[];
-  /** True when the panel has at least one declared pane tab, host tab or the "Pane" tab. */
+  /** True when the panel has at least one declared pane tab or the "Pane" tab. */
   hasControls: boolean;
   /** Report whether the Controls pane is folded so the Splitview sash won't block its header. */
   setControlsFolded: (folded: boolean) => void;
@@ -464,10 +455,7 @@ function ControlsTab(props: IDockviewPanelProps<{ paneId: string }>) {
   const { panelId, api, containerApi, panes, params, write, about } = ctx;
   const id = props.params.paneId;
   let inner: ReactNode = null;
-  const hostTab = ctx.hostTabs.find((t) => hostTabPanelId(t) === id);
-  if (hostTab === "fold") {
-    inner = <FoldTab api={api} params={params} />;
-  } else if (id === SETTINGS_ID) {
+  if (id === SETTINGS_ID) {
     inner = (
       <PaneSettings
         api={api}
@@ -526,15 +514,6 @@ function ControlsPane(_props: IPaneviewPanelProps<{ paneId: string }>) {
         params: { paneId: p.id },
       });
     }
-    for (const t of ctx.hostTabs) {
-      const title = HOST_TAB_TITLES[t];
-      e.api.addPanel({
-        id: hostTabPanelId(t),
-        component: "controls",
-        title: ctx.plain ? titleCase(title) : title,
-        params: { paneId: hostTabPanelId(t) },
-      });
-    }
     if (settingsPane) {
       e.api.addPanel({
         id: SETTINGS_ID,
@@ -556,11 +535,8 @@ function ControlsPane(_props: IPaneviewPanelProps<{ paneId: string }>) {
       }
     }
     const remembered = ctx.params.controlsTab as string | undefined;
-    const firstHostTab = ctx.hostTabs[0];
     const first =
-      remembered && e.api.getPanel(remembered)
-        ? remembered
-        : (sets[0]?.id ?? (firstHostTab ? hostTabPanelId(firstHostTab) : SETTINGS_ID));
+      remembered && e.api.getPanel(remembered) ? remembered : (sets[0]?.id ?? SETTINGS_ID);
     e.api.getPanel(first)?.api.setActive();
     e.api.onDidActivePanelChange((ev) => {
       if (ev.panel) panelApi.updateParameters({ controlsTab: ev.panel.id });
@@ -721,15 +697,12 @@ export interface PanelPanesProps {
   titlePane?: string;
   /** Default true. */
   settingsPane?: boolean;
-  /** Tabs the host renders itself (getHostTabs). */
-  hostTabs?: HostTabId[];
   /** The panel's own params (props.params of the panel). */
   panelParams?: Params;
   about?: { description?: string; docs?: string };
   children: ReactNode;
 }
 
-const NO_HOST_TABS: HostTabId[] = [];
 const NO_PARAMS: Params = {};
 
 export function PanelPanes({
@@ -739,7 +712,6 @@ export function PanelPanes({
   panes,
   titlePane,
   settingsPane = true,
-  hostTabs = NO_HOST_TABS,
   panelParams = NO_PARAMS,
   about,
   children,
@@ -752,12 +724,10 @@ export function PanelPanes({
     onChange: () => {},
   }).current;
   // Panels in an edge group never get the "Pane" tab, and only get a
-  // Controls section when they declare panes of their own (e.g. JSON Edit)
-  // or ask for a host tab.
+  // Controls section when they declare panes of their own (e.g. JSON Edit).
   const inEdge = !!titlePane || api.location?.type === "edge";
   const effectiveSettingsPane = settingsPane && !inEdge;
-  const hasControls =
-    panes.some((p) => p.kind === "pane") || hostTabs.length > 0 || effectiveSettingsPane;
+  const hasControls = panes.some((p) => p.kind === "pane") || effectiveSettingsPane;
   const [controlsFolded, setControlsFolded] = useState(() => {
     if (!hasControls) return true;
     const exp = (params.panesExpanded as Record<string, boolean> | undefined)?.[CONTROLS_ID];
@@ -802,7 +772,6 @@ export function PanelPanes({
         panes,
         titlePane,
         settingsPane: effectiveSettingsPane,
-        hostTabs,
         hasControls,
         setControlsFolded,
         params,
