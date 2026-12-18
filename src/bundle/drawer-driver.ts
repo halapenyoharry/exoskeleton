@@ -36,6 +36,7 @@ const BUNDLE_VIEW_COMPONENT_IDS = new Set([
   "json-graph3d-inspect",
   "json-attention",
   "json-cosmos",
+  "textual-graph",
 ]);
 
 export function createBundleDrawerDriver(getApi: () => DockviewApi | null): BundleDrawerDriver {

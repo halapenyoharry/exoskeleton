@@ -98,6 +98,7 @@ const RecursiveSubdivisionPanel = lazy(
 const ManifoldPanel = lazy(() => import("./panels/procedural-visuals-suite/ManifoldPanel"));
 const ProceduralImagePanel = lazy(() => import("./panels/procedural-image/ProceduralImagePanel"));
 const JsonCosmosPanel = lazy(() => import("./panels/json-cosmos/JsonCosmosPanel"));
+const TextualGraphPanel = lazy(() => import("./panels/textual-graph/TextualGraphPanel"));
 
 function lazyPanel(Component: React.ComponentType<any>, accent: string) {
   const Wrapped = exoPanel(Component, accent);
@@ -151,6 +152,7 @@ const components = {
   // Registered raw (no exoPanel wrapper) on purpose: the status bar owns
   // its full-width chrome and doesn't take the accent-stripe convention.
   "status-bar-panel": StatusBarPanel,
+  "textual-graph": lazyPanel(TextualGraphPanel, "var(--accent-textual-graph)"),
 };
 
 // Persistence backend for this runtime: the Tauri store in the desktop app,

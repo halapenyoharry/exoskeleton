@@ -32,7 +32,9 @@ import type { SerializedDockview } from "dockview-react";
 //       3D topological manifolds.
 //  11 — json-graph3d-inspect: text-sprite 3D graph with category colors
 //       and containment hulls.
-export const CURRENT_VERSION = 11;
+//  12 — textual-graph: 2D pan/zoom graph rendering nodes as their source
+//       passages with manual resize and discrete reveal levels.
+export const CURRENT_VERSION = 12;
 
 // biome-ignore lint/suspicious/noEmptyInterface: reserved preferences contract
 export interface Preferences {
