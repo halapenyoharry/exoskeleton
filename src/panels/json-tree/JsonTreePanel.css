@@ -88,3 +88,20 @@
   background: var(--accent-json-tree);
   color: #080c22;
 }
+
+.json-tree-node[data-node-id]:hover circle {
+  stroke: var(--accent-json-tree);
+  stroke-width: 1.8px;
+}
+
+.json-tree-node.is-osc-active circle {
+  r: 5.5px;
+  stroke: #ffffff;
+  stroke-width: 2px;
+}
+
+.json-tree-node.is-osc-active .json-tree-label,
+.json-tree-node.is-osc-active .json-tree-label tspan {
+  fill: #ffffff;
+  font-weight: 600;
+}

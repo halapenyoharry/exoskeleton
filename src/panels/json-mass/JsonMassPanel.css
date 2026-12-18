@@ -48,6 +48,13 @@
   transition: stroke 0.15s ease;
 }
 
+.json-mass-node.is-osc-active {
+  stroke: #ffffff;
+  stroke-width: 2.5px;
+  stroke-dasharray: none;
+  fill-opacity: 0.92;
+}
+
 .json-mass-labels {
   font-family: system-ui, sans-serif;
   font-size: 11px;
