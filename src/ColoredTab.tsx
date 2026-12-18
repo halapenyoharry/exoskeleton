@@ -136,7 +136,7 @@ export default function ColoredTab(props: IDockviewPanelHeaderProps) {
       if (!root.closest(".exo-phone")) return;
       if (!props.api.group.api.isCollapsed()) return;
       const target = e.target as HTMLElement | null;
-      if (target?.closest(".dv-tab")) return;
+      if (!target?.closest(".dv-tabs-and-actions-container") || target.closest(".dv-tab")) return;
       props.api.group.api.expand();
       props.api.group.activePanel?.api.setActive();
     };
