@@ -1,5 +1,5 @@
-// How the editor's CodeMirror surface looks. Every size, font and color is a
-// named value from editor-tokens.css; nothing is spelled out here.
+// How the editor's CodeMirror surface looks. Every size, spacing, font and
+// color is a named value from editor-tokens.css; nothing is spelled out here.
 
 import { EditorView } from "@codemirror/view";
 
@@ -20,7 +20,10 @@ export const editorTheme = EditorView.theme(
       overflow: "auto",
     },
     "&.exo-mode-source .cm-scroller": { fontFamily: "var(--ed-font-mono)" },
-    ".cm-content": { caretColor: "var(--ed-color-caret)", padding: "16px 20px" },
+    ".cm-content": {
+      caretColor: "var(--ed-color-caret)",
+      padding: "var(--ed-pad-y) var(--ed-pad-x)",
+    },
     [live(".cm-content")]: { maxWidth: "var(--ed-line-length)", margin: "0 auto" },
     ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--ed-color-caret)" },
     "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection": {
@@ -46,16 +49,26 @@ export const editorTheme = EditorView.theme(
     ".cm-md-code": {
       fontFamily: "var(--ed-font-mono)",
       backgroundColor: "var(--ed-color-code-bg)",
-      borderRadius: "3px",
+      borderRadius: "var(--ed-code-radius)",
     },
-    ".cm-md-link, .cm-md-image": { color: "var(--ed-color-link)" },
-    ".cm-md-link": { textDecoration: "underline" },
+    ".cm-md-link, .cm-md-image, .cm-md-wikilink": { color: "var(--ed-color-link)" },
+    ".cm-md-link, .cm-md-wikilink": {
+      textDecoration: "underline",
+      textUnderlineOffset: "0.15em",
+    },
+    '.cm-md-wikilink[data-wiki-rendered="true"]': { cursor: "pointer" },
+    ".cm-md-tag": {
+      color: "var(--ed-color-tag)",
+      backgroundColor: "var(--ed-color-code-bg)",
+      borderRadius: "var(--ed-tag-radius)",
+      padding: "var(--ed-tag-pad-y) var(--ed-tag-pad-x)",
+    },
     ".cm-md-html": { color: "var(--ed-color-markup)" },
 
     ".cm-md-quote": { color: "var(--ed-color-quote)" },
     [live(".cm-md-quote")]: {
-      borderLeft: "3px solid var(--ed-color-rule)",
-      paddingLeft: "0.9em",
+      borderLeft: "var(--ed-quote-bar) solid var(--ed-color-rule)",
+      paddingLeft: "var(--ed-quote-indent)",
     },
     ".cm-md-codeblock": {
       fontFamily: "var(--ed-font-mono)",
@@ -68,8 +81,12 @@ export const editorTheme = EditorView.theme(
       color: "var(--ed-color-markup)",
       backgroundColor: "var(--ed-color-code-bg)",
     },
-    ".cm-md-frontmatter-first": { borderRadius: "6px 6px 0 0" },
-    ".cm-md-frontmatter-last": { borderRadius: "0 0 6px 6px" },
+    ".cm-md-frontmatter-first": {
+      borderRadius: "var(--ed-frontmatter-radius) var(--ed-frontmatter-radius) 0 0",
+    },
+    ".cm-md-frontmatter-last": {
+      borderRadius: "0 0 var(--ed-frontmatter-radius) var(--ed-frontmatter-radius)",
+    },
 
     // a line whose whole text is hidden takes no room
     ".cm-md-collapsed": {
@@ -88,7 +105,7 @@ export const editorTheme = EditorView.theme(
       display: "inline-block",
       width: "100%",
       verticalAlign: "middle",
-      borderTop: "1px solid var(--ed-color-rule)",
+      borderTop: "var(--ed-rule-width) solid var(--ed-color-rule)",
     },
     ".cm-md-checkbox": { margin: "0 0.4em 0 0", verticalAlign: "middle" },
   },

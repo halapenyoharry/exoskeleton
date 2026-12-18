@@ -43,6 +43,7 @@ const awkwardCrlf = [
   "| 1 | 2 |",
   "",
   'a [link](http://example.com "title") and ![img](a.png) <b>html</b> **bold** _em_ ~~gone~~ `code`',
+  "wiki [[other note]] and [[other note#Part|aliased]] with #idea and #nested/tag_1",
   "café 日本語 😀",
   "",
   "",

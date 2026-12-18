@@ -6,9 +6,12 @@
 // so a file opened and saved without edits is byte-identical.
 //
 // Three views of one buffer, picked by `mode`:
-//   source  every marker stays visible, quieter than the text.
-//   live    markers hide, except on the line or selection where the cursor is.
-//   reading everything hides, and the buffer is read-only (set in editor-state).
+//   source  every Markdown marker stays visible, quieter than the text;
+//           wiki links and tags stay plain text.
+//   live    markers hide, except on the line or selection where the cursor is;
+//           wiki links and tags read as links and tags.
+//   reading everything hides, wiki links and tags read as links and tags,
+//           and the buffer is read-only (set in editor-state).
 
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { syntaxTree } from "@codemirror/language";
@@ -22,6 +25,7 @@ import {
   WidgetType,
 } from "@codemirror/view";
 import { frontmatterBlock } from "../../utils/text-exact.ts";
+import { scanDocWikiLinksAndTags, type TagMatch, type WikiLinkMatch } from "./wiki-and-tags.ts";
 
 export type ViewMode = "source" | "live" | "reading";
 
@@ -123,6 +127,7 @@ export function buildMarkdownDecorations(
   const doc = state.doc;
   const out: Range<Decoration>[] = [];
   const atomic: Range<Decoration>[] = [];
+  const replacedSpans: Span[] = [];
   const frontmatter = frontmatterBlock(doc);
   const selected = mode === "live" ? selectedLineSpans(state) : [];
   const seen = new Set<string>();
@@ -139,6 +144,8 @@ export function buildMarkdownDecorations(
 
   function replace(from: number, to: number, deco: Decoration) {
     if (from >= to) return;
+    if (replacedSpans.some((r) => from < r.to && to > r.from)) return;
+    replacedSpans.push({ from, to });
     out.push(deco.range(from, to));
     atomic.push(deco.range(from, to));
   }
@@ -174,6 +181,89 @@ export function buildMarkdownDecorations(
   }
 
   const tree = syntaxTree(state);
+
+  // Wiki links (`[[other note]]`) and tags (`#idea`) are styled in Live and
+  // Reading views, and deliberately stay plain text in Source view.
+  let wikiLinks: WikiLinkMatch[] = [];
+  let tags: TagMatch[] = [];
+  if (mode !== "source") {
+    const excluded: Span[] = [];
+    if (frontmatter) excluded.push({ from: 0, to: frontmatter.to });
+    for (const range of ranges) {
+      const firstLine = doc.lineAt(Math.max(0, Math.min(range.from, doc.length)));
+      const lastLine = doc.lineAt(Math.max(firstLine.from, Math.min(range.to, doc.length)));
+      tree.iterate({
+        from: firstLine.from,
+        to: lastLine.to,
+        enter: (node) => {
+          const { name, from, to } = node;
+          if (name === "Document") return;
+          if (frontmatter && from <= frontmatter.to) return false;
+          if (
+            name === "FencedCode" ||
+            name === "CodeBlock" ||
+            name === "InlineCode" ||
+            name === "HTMLBlock" ||
+            name === "HTMLTag" ||
+            name === "Comment" ||
+            name === "Autolink" ||
+            name === "URL"
+          ) {
+            excluded.push({ from, to });
+            return false;
+          }
+          if (name === "Link" || name === "Image") {
+            const insideDoubleBrackets =
+              doc.sliceString(from, from + 2) === "[[" ||
+              (from > 0 &&
+                doc.sliceString(from - 1, from + 1) === "[[" &&
+                doc.sliceString(to - 1, to + 1) === "]]");
+            if (!insideDoubleBrackets) {
+              excluded.push({ from, to });
+            }
+          }
+        },
+      });
+    }
+    const scanned = scanDocWikiLinksAndTags(doc, ranges, excluded);
+    wikiLinks = scanned.wikiLinks;
+    tags = scanned.tags;
+
+    for (const link of wikiLinks) {
+      const visible = staysVisible(link.from);
+      const attributes: Record<string, string> = {
+        "data-wiki-target": link.target,
+      };
+      if (link.heading !== undefined) attributes["data-wiki-heading"] = link.heading;
+      if (!visible) attributes["data-wiki-rendered"] = "true";
+
+      if (visible) out.push(markupMark.range(link.from, link.displayFrom));
+      else replace(link.from, link.displayFrom, hidden);
+
+      out.push(
+        Decoration.mark({ class: "cm-md-wikilink", attributes }).range(
+          link.displayFrom,
+          link.displayTo,
+        ),
+      );
+
+      if (visible) out.push(markupMark.range(link.displayTo, link.to));
+      else replace(link.displayTo, link.to, hidden);
+    }
+
+    for (const tag of tags) {
+      out.push(
+        Decoration.mark({
+          class: "cm-md-tag",
+          attributes: { "data-tag": tag.name },
+        }).range(tag.from, tag.to),
+      );
+    }
+  }
+
+  const overlapsWikiLink = (from: number, to: number) =>
+    wikiLinks.length > 0 && wikiLinks.some((w) => from < w.to && to > w.from);
+
   for (const range of ranges) {
     tree.iterate({
       from: range.from,
@@ -220,17 +310,17 @@ export function buildMarkdownDecorations(
             return;
           }
           case "Emphasis":
-            styled(from, to, "cm-md-em");
+            if (!overlapsWikiLink(from, to)) styled(from, to, "cm-md-em");
             return;
           case "StrongEmphasis":
-            styled(from, to, "cm-md-strong");
+            if (!overlapsWikiLink(from, to)) styled(from, to, "cm-md-strong");
             return;
           case "Strikethrough":
-            styled(from, to, "cm-md-strike");
+            if (!overlapsWikiLink(from, to)) styled(from, to, "cm-md-strike");
             return;
           case "EmphasisMark":
           case "StrikethroughMark":
-            marker(from, to);
+            if (!overlapsWikiLink(from, to)) marker(from, to);
             return;
           case "InlineCode":
             styled(from, to, "cm-md-code");
@@ -240,6 +330,7 @@ export function buildMarkdownDecorations(
             return;
           case "Link":
           case "Image": {
+            if (overlapsWikiLink(from, to)) return false;
             const marks: Span[] = [];
             for (let c = node.node.firstChild; c; c = c.nextSibling) {
               if (c.name === "LinkMark") marks.push({ from: c.from, to: c.to });
@@ -300,7 +391,7 @@ export function buildMarkdownDecorations(
             return;
           }
           case "Escape":
-            marker(from, from + 1);
+            if (!overlapsWikiLink(from, to)) marker(from, from + 1);
             return;
           case "FencedCode": {
             linesOf(from, to, "cm-md-codeblock");
@@ -327,7 +418,7 @@ export function buildMarkdownDecorations(
             linesOf(from, to, "cm-md-table");
             return;
           case "TableDelimiter":
-            styled(from, to, "cm-md-markup");
+            if (!overlapsWikiLink(from, to)) styled(from, to, "cm-md-markup");
             return;
           case "HTMLBlock":
           case "HTMLTag":
