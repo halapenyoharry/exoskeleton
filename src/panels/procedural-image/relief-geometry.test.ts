@@ -5,7 +5,10 @@ import {
   averageSeamNormals,
   buildReliefPositions,
   buildReliefTopology,
+  compressStandingHeight,
   hasFlipJoin,
+  partHeightCap,
+  partPlacements,
   reliefSign,
 } from "./relief-geometry.ts";
 import { findSurface, frameAt, type Surface } from "./surfaces.ts";
@@ -231,4 +234,156 @@ test("averageSeamNormals aligns wrap normals on a single sheet (torus)", () => {
       normals[a] * normals[b] + normals[a + 1] * normals[b + 1] + normals[a + 2] * normals[b + 2];
     assert.ok(dot > 0.999, `v wrap dot at i=${i} was ${dot}`);
   }
+});
+
+test("second-lap frames on Möbius and Klein match (u, 1 - v) with continued normal", () => {
+  const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const vecDist = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+  for (const id of ["mobius", "klein"] as const) {
+    const surface = findSurface(id);
+    for (const u of [0, 0.12, 0.37, 0.68, 1]) {
+      for (const v of [0, 0.15, 0.5, 0.85, 1]) {
+        const lap2 = frameAt(surface, u + 1, v);
+        const mirrored = frameAt(surface, u, 1 - v);
+        assert.ok(vecDist(lap2.at, mirrored.at) < 1e-6, `${id} pos at ${u},${v}`);
+        assert.ok(dot(lap2.normal, mirrored.normal) < -0.9999, `${id} normal at ${u},${v}`);
+        assert.ok(dot(lap2.along, mirrored.along) > 0.9999, `${id} along at ${u},${v}`);
+        assert.ok(dot(lap2.across, mirrored.across) < -0.9999, `${id} across at ${u},${v}`);
+      }
+    }
+    // End of lap 2 returns smoothly to start of lap 1.
+    for (const v of [0, 0.25, 0.5, 0.75, 1]) {
+      const lap2End = frameAt(surface, 2, v);
+      const lap1Start = frameAt(surface, 0, v);
+      assert.ok(vecDist(lap2End.at, lap1Start.at) < 1e-6, `${id} seam pos at v=${v}`);
+      assert.ok(dot(lap2End.normal, lap1Start.normal) > 0.9999, `${id} seam normal at v=${v}`);
+    }
+  }
+});
+
+test("partPlacements matches buildReliefPositions for both, flip, and one-way with inside", () => {
+  const segs = 16;
+  const side = segs + 1;
+  const count = side * side;
+  const placePos = (
+    surface: Surface,
+    u: number,
+    v: number,
+    h: Float32Array,
+    mode: "both" | "flip" | "one-way",
+    inside: boolean,
+  ) => {
+    const rawAt = (hu: number, hv: number) =>
+      h[Math.round(hv * segs) * side + Math.round(hu * segs)];
+    return partPlacements(u, v, surface.joins, mode, inside).map((pl) => {
+      const f = frameAt(surface, pl.frameU, pl.frameV);
+      const n = pl.flip ? [-f.normal[0], -f.normal[1], -f.normal[2]] : f.normal;
+      const raw = rawAt(pl.heightU, pl.heightV);
+      const lift = pl.absSignedHeight ? Math.abs(raw * reliefSign(u, v, surface.joins)) : raw;
+      return [f.at[0] + n[0] * lift, f.at[1] + n[1] * lift, f.at[2] + n[2] * lift] as const;
+    });
+  };
+  const vertexPos = (positions: Float32Array, idx: number) =>
+    [positions[idx * 3], positions[idx * 3 + 1], positions[idx * 3 + 2]] as const;
+  const d3 = (a: readonly number[], b: readonly number[]) =>
+    Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+  for (const id of ["mobius", "klein"] as const) {
+    const surface = findSurface(id);
+    const { basePoint, baseNormal } = sampleSurface(surface, segs);
+    const heights = blendedHeights(surface, segs);
+    const i = 12; // u = 0.75 where reliefSign < 0
+    const j = 4; // v = 0.25 (distinct from 1 - v = 0.75)
+    const u = i / segs;
+    const v = j / segs;
+    const idx = j * side + i;
+    const mIdx = (segs - j) * side + i;
+
+    for (const inside of [false, true]) {
+      const both = buildReliefPositions(
+        basePoint,
+        baseNormal,
+        heights,
+        segs,
+        surface.joins,
+        inside,
+        "both",
+      );
+      const bothParts = placePos(surface, u, v, heights, "both", inside);
+      assert.equal(bothParts.length, 2);
+      assert.ok(d3(bothParts[0], vertexPos(both.positions, idx)) < 1e-5, `${id} both lap1`);
+      assert.ok(
+        d3(bothParts[1], vertexPos(both.positions, count + mIdx)) < 1e-5,
+        `${id} both lap2`,
+      );
+
+      const flip = buildReliefPositions(
+        basePoint,
+        baseNormal,
+        heights,
+        segs,
+        surface.joins,
+        inside,
+        "flip",
+      );
+      const flipParts = placePos(surface, u, v, heights, "flip", inside);
+      assert.equal(flipParts.length, 1);
+      assert.ok(d3(flipParts[0], vertexPos(flip.positions, idx)) < 1e-5, `${id} flip`);
+
+      const oneWay = buildReliefPositions(
+        basePoint,
+        baseNormal,
+        heights,
+        segs,
+        surface.joins,
+        inside,
+        "one-way",
+      );
+      const oneWayParts = placePos(surface, u, v, heights, "one-way", inside);
+      assert.equal(oneWayParts.length, 1);
+      assert.ok(d3(oneWayParts[0], vertexPos(oneWay.positions, idx)) < 1e-5, `${id} one-way`);
+    }
+  }
+
+  // v-flip join mirrors u on lap 2 and flips v + 1.
+  const vFlip = partPlacements(0.2, 0.3, { u: "open", v: "flip" }, "both", false);
+  assert.equal(vFlip.length, 2);
+  assert.equal(vFlip[1].frameU, 0.2);
+  assert.equal(vFlip[1].frameV, 1.3);
+  assert.ok(Math.abs(vFlip[1].heightU - 0.8) < 1e-12);
+  assert.equal(vFlip[1].heightV, 0.3);
+});
+
+test("height compression is inactive on plane and smoothly bounds curved surfaces while keeping stacks flush", () => {
+  const plane = findSurface("plane");
+  const planeFrame = frameAt(plane, 0.5, 0.5);
+  const planeCap = partHeightCap(planeFrame.stretchU, planeFrame.stretchV, plane.joins);
+  assert.equal(planeCap, Number.POSITIVE_INFINITY);
+  assert.equal(compressStandingHeight(0.35, planeCap), 0.35);
+  assert.equal(compressStandingHeight(12.5, planeCap), 12.5);
+
+  const klein = findSurface("klein");
+  let minKleinCap = Number.POSITIVE_INFINITY;
+  for (let j = 0; j <= 16; j++) {
+    for (let i = 0; i <= 16; i++) {
+      const f = frameAt(klein, i / 16, j / 16);
+      const cap = partHeightCap(f.stretchU, f.stretchV, klein.joins);
+      assert.ok(Number.isFinite(cap) && cap > 0);
+      minKleinCap = Math.min(minKleinCap, cap);
+      // Tall parts stay strictly below cap, short parts nearly unchanged.
+      assert.ok(compressStandingHeight(5, cap) < cap);
+      assert.ok(compressStandingHeight(5, cap) > cap * 0.99);
+      assert.ok(compressStandingHeight(0.05, cap) / 0.05 > 0.99);
+    }
+  }
+  assert.ok(minKleinCap < 0.5, `expected tight Klein pinch cap, got ${minKleinCap}`);
+
+  // Monotone compression keeps stacked prims flush: top(A) === bot(B).
+  const cap = 0.6;
+  const aTop = compressStandingHeight(0.4, cap);
+  const bBot = compressStandingHeight(0.4, cap);
+  const bTop = compressStandingHeight(1.2, cap);
+  assert.equal(aTop, bBot);
+  assert.ok(bTop > bBot);
 });

@@ -280,7 +280,7 @@ function SurfacePane() {
       {hasFlipJoin(surface.joins) && (
         <div className="pi-field">
           <label className="pi-label" htmlFor="pi-one-sided-relief">
-            Relief on one-sided surfaces
+            Parts and relief on one-sided surfaces
           </label>
           <select
             id="pi-one-sided-relief"

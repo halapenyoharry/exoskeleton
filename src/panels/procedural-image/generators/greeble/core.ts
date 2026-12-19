@@ -44,6 +44,8 @@ export interface GreebleParams {
   origin: FillOrigin;
   /** Optional graph to lay on the surface (graph method). Generated when absent. */
   graph?: InputGraph;
+  /** Surface width / depth ratio (default 1). Area stays constant at SURFACE^2. */
+  aspect?: number;
 }
 
 export const DEFAULT_PARAMS: GreebleParams = {
@@ -315,11 +317,11 @@ export function familyCount(reuse: number): number {
 const SURFACE = 12;
 const CELL = SURFACE / 21;
 
-function makePanels(seed: number, rest: number): Panel[] {
+function makePanels(seed: number, rest: number, surfW = SURFACE, surfD = SURFACE): Panel[] {
   const rand = stream(seed, "panels");
   const centers = Array.from({ length: 3 + Math.floor(rand() * 3) }, () => ({
-    x: (rand() - 0.5) * SURFACE * 0.85,
-    z: (rand() - 0.5) * SURFACE * 0.85,
+    x: (rand() - 0.5) * surfW * 0.85,
+    z: (rand() - 0.5) * surfD * 0.85,
     r: SURFACE * (0.2 + rand() * 0.2),
   }));
   const panels: Panel[] = [];
@@ -357,7 +359,7 @@ function makePanels(seed: number, rest: number): Panel[] {
       split(x, z + d * ratio, w, d * (1 - ratio), depth + 1);
     }
   };
-  split(-SURFACE / 2, -SURFACE / 2, SURFACE, SURFACE, 0);
+  split(-surfW / 2, -surfD / 2, surfW, surfD, 0);
   return panels;
 }
 
@@ -368,6 +370,8 @@ interface Ctx {
   families: PartFamily[];
   parts: PlacedPart[];
   rand: () => number;
+  surfW: number;
+  surfD: number;
 }
 
 function partHeight(ctx: Ctx, fam: PartFamily, w: number): number {
@@ -549,7 +553,7 @@ function graphFirst(
     .filter(({ panel }) => Math.min(panel.w, panel.d) > CELL * 1.4);
   const free = new Set(sites.map((s) => s.i));
   const siteOf = new Map<string, Panel>();
-  const avg = Math.sqrt((SURFACE * SURFACE) / Math.max(1, sites.length));
+  const avg = Math.sqrt((ctx.surfW * ctx.surfD) / Math.max(1, sites.length));
 
   // Visit order: breadth first from the best-connected node of each component.
   const order: string[] = [];
@@ -584,8 +588,11 @@ function graphFirst(
       let cost: number;
       if (placed.length === 0) {
         // a new cluster starts on a busy panel, away from the rim
-        cost =
-          -panel.activity * 4 + (Math.abs(panel.x) + Math.abs(panel.z)) / SURFACE + rand() * 0.6;
+        const edge =
+          ctx.surfW === ctx.surfD
+            ? (Math.abs(panel.x) + Math.abs(panel.z)) / ctx.surfW
+            : Math.abs(panel.x) / ctx.surfW + Math.abs(panel.z) / ctx.surfD;
+        cost = -panel.activity * 4 + edge + rand() * 0.6;
       } else {
         const want = avg * (1.1 + deg(id) * 0.12);
         cost = 0;
@@ -720,21 +727,26 @@ function topOf(fam: PartFamily): { y: number; size: number } | null {
 
 const MAX_PARTS = 24000;
 
-function fillOrigin(seed: number, origin: FillOrigin): [number, number] {
+function fillOrigin(
+  seed: number,
+  origin: FillOrigin,
+  surfW = SURFACE,
+  surfD = SURFACE,
+): [number, number] {
   const rand = stream(seed, "origin");
   const sx = rand() < 0.5 ? -1 : 1,
     sz = rand() < 0.5 ? -1 : 1;
-  const px = (rand() - 0.5) * SURFACE * 0.7,
-    pz = (rand() - 0.5) * SURFACE * 0.7;
+  const px = (rand() - 0.5) * surfW * 0.7,
+    pz = (rand() - 0.5) * surfD * 0.7;
   if (origin === "centre") return [0, 0];
   if (origin === "point") return [px, pz];
-  return [(sx * SURFACE) / 2, (sz * SURFACE) / 2];
+  return [(sx * surfW) / 2, (sz * surfD) / 2];
 }
 
 function fillPack(ctx: Ctx, panels: Panel[]) {
   const { rand, families, p } = ctx;
   const f = clamp01(p.fill);
-  const [ox, oz] = fillOrigin(p.seed, p.origin);
+  const [ox, oz] = fillOrigin(p.seed, p.origin, ctx.surfW, ctx.surfD);
   const seam = 0.05;
   const lean = 0.35 + clamp01(p.reuse) * 0.5;
 
@@ -862,11 +874,23 @@ export function generate(input: Partial<GreebleParams> = {}): GreebleDescription
   const p: GreebleParams = { ...DEFAULT_PARAMS, ...input };
   p.seed = Math.floor(p.seed) >>> 0;
   p.levels = Math.max(1, Math.min(3, Math.round(p.levels)));
+  const rawAspect = p.aspect ?? 1;
+  const aspect = Number.isFinite(rawAspect) && rawAspect > 0 ? rawAspect : 1;
+  const root = aspect === 1 ? 1 : Math.sqrt(aspect);
+  const surfW = aspect === 1 ? SURFACE : SURFACE * root;
+  const surfD = aspect === 1 ? SURFACE : SURFACE / root;
   const families = Array.from({ length: familyCount(p.reuse) }, (_, i) => makeFamily(p.seed, i));
-  const panels = makePanels(p.seed, p.rest);
+  const panels = makePanels(p.seed, p.rest, surfW, surfD);
   const parts: PlacedPart[] = [];
   const conduits: Conduit[] = [];
-  const ctx: Ctx = { p, families, parts, rand: stream(p.seed, `place:${p.method}`) };
+  const ctx: Ctx = {
+    p,
+    families,
+    parts,
+    rand: stream(p.seed, `place:${p.method}`),
+    surfW,
+    surfD,
+  };
 
   let graph: GreebleDescription["graph"] = null;
   if (p.method === "graph") {
@@ -879,12 +903,14 @@ export function generate(input: Partial<GreebleParams> = {}): GreebleDescription
   }
 
   const used = new Set(parts.map((part) => part.family));
-  const { graph: _input, ...plain } = p;
+  const { graph: _input, aspect: _aspect, ...rest } = p;
   void _input;
+  void _aspect;
+  const plain: Omit<GreebleParams, "graph"> = aspect === 1 ? rest : { ...rest, aspect };
   return {
     version: 1,
     params: plain,
-    surface: { w: SURFACE, d: SURFACE },
+    surface: { w: surfW, d: surfD },
     panels,
     families: [...families, CLAMP, ELBOW].filter((f) => used.has(f.id)),
     parts,

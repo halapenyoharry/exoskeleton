@@ -1,6 +1,7 @@
+import crypto from "node:crypto";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { generate, flatten, makeFamily, familyCount } from "./core.ts";
+import { DEFAULT_PARAMS, generate, flatten, makeFamily, familyCount } from "./core.ts";
 
 test("same params give the same description", () => {
   for (const method of ["scatter", "graph", "fill"] as const) {
@@ -148,4 +149,71 @@ test("fill: the top of the dial piles parts on parts", () => {
     full.parts.some((p) => p.level >= 6),
     "three storeys of parts at full",
   );
+});
+
+// Baseline hashes recorded before adding `aspect` to core.ts.
+const BASELINE_HASHES = {
+  scatter: "07a04bbd5b86ec1ca521c0f7080c856a85b85dbe2f3d2230e9a0db3cd2cb580f",
+  graph: "3ee039d890cf7cc0ba13404231e8e0d68a30d121874a775c541ada0f7eab2b79",
+  "fill/corner": "8a9d62a535db8b86a4fcd3cd158448bd0fd6ecc12175d93180c71c66f9b96c68",
+  "fill/centre": "e2015d2bf58aee12312c1817e0b80843013cb45f6343815694b8750866c9a2ba",
+  "fill/point": "8bdc9c29dcde9e120e13fb82c4b86ab66b9a2e4cca49821a88d29124c7f2d7fb",
+} as const;
+
+const sha256 = (value: unknown) =>
+  crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
+
+test("default and aspect=1 outputs match the baseline byte-for-byte", () => {
+  for (const method of ["scatter", "graph", "fill"] as const) {
+    const key = method === "fill" ? "fill/corner" : method;
+    assert.equal(sha256(generate({ ...DEFAULT_PARAMS, method })), BASELINE_HASHES[key], key);
+    assert.equal(
+      sha256(generate({ ...DEFAULT_PARAMS, method, aspect: 1 })),
+      BASELINE_HASHES[key],
+      `${key} aspect=1`,
+    );
+  }
+  for (const origin of ["corner", "centre", "point"] as const) {
+    const key = `fill/${origin}` as keyof typeof BASELINE_HASHES;
+    assert.equal(
+      sha256(generate({ ...DEFAULT_PARAMS, method: "fill", origin })),
+      BASELINE_HASHES[key],
+      key,
+    );
+    assert.equal(
+      sha256(generate({ ...DEFAULT_PARAMS, method: "fill", origin, aspect: 1 })),
+      BASELINE_HASHES[key],
+      `${key} aspect=1`,
+    );
+  }
+});
+
+test("non-1 aspect preserves area, reports surface dimensions, and fits panels and parts inside w x d", () => {
+  for (const aspect of [0.5, 2.056, 6.741]) {
+    const expectedW = 12 * Math.sqrt(aspect);
+    const expectedD = 12 / Math.sqrt(aspect);
+    for (const method of ["scatter", "graph", "fill"] as const) {
+      const desc = generate({ ...DEFAULT_PARAMS, method, aspect });
+      assert.ok(Math.abs(desc.surface.w - expectedW) < 1e-9, `${method} w at ${aspect}`);
+      assert.ok(Math.abs(desc.surface.d - expectedD) < 1e-9, `${method} d at ${aspect}`);
+      assert.ok(Math.abs(desc.surface.w * desc.surface.d - 144) < 1e-6, `${method} area`);
+      assert.equal(desc.params.aspect, aspect);
+      assert.ok(desc.parts.length > 0, `${method} produced parts`);
+
+      const hw = desc.surface.w / 2;
+      const hd = desc.surface.d / 2;
+      for (const panel of desc.panels) {
+        assert.ok(panel.x - panel.w / 2 >= -hw - 1e-2, `${method} panel min x`);
+        assert.ok(panel.x + panel.w / 2 <= hw + 1e-2, `${method} panel max x`);
+        assert.ok(panel.z - panel.d / 2 >= -hd - 1e-2, `${method} panel min z`);
+        assert.ok(panel.z + panel.d / 2 <= hd + 1e-2, `${method} panel max z`);
+      }
+      for (const part of desc.parts) {
+        // Conduit elbows/clamps can jog slightly beyond a panel edge in graph mode.
+        const pad = method === "graph" ? 0.5 : 0.05;
+        assert.ok(Math.abs(part.x) <= hw + pad, `${method} part x=${part.x} hw=${hw}`);
+        assert.ok(Math.abs(part.z) <= hd + pad, `${method} part z=${part.z} hd=${hd}`);
+      }
+    }
+  }
 });
