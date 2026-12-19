@@ -32,6 +32,83 @@ export function reliefSign(u: number, v: number, joins: Joins): number {
   return s;
 }
 
+export interface PartPlacement {
+  /** Coordinates passed to frameAt(surface, frameU, frameV). */
+  frameU: number;
+  frameV: number;
+  /** Coordinates used to look up the raw relief height under this placement. */
+  heightU: number;
+  heightV: number;
+  /** True when normal and across must be negated (keeps handedness). */
+  flip: boolean;
+  /** True when lift uses |rawHeight * reliefSign(u, v, joins)| ("flip" mode). */
+  absSignedHeight: boolean;
+}
+
+/**
+ * Where a part at (u, v) stands on the surface for the current one-sided mode
+ * and `inside` switch. On flip surfaces:
+ *   both    — lap 1 at (u, v), lap 2 on the second lap of the flip join
+ *   flip    — flipped frame where reliefSign < 0, lift = |height|
+ *   one-way — single frame at (u, v)
+ */
+export function partPlacements(
+  u: number,
+  v: number,
+  joins: Joins,
+  mode: OneSidedRelief,
+  inside: boolean,
+): PartPlacement[] {
+  if (!hasFlipJoin(joins) || mode === "one-way") {
+    return [{ frameU: u, frameV: v, heightU: u, heightV: v, flip: inside, absSignedHeight: false }];
+  }
+  if (mode === "flip") {
+    const sign = reliefSign(u, v, joins);
+    return [
+      {
+        frameU: u,
+        frameV: v,
+        heightU: u,
+        heightV: v,
+        flip: inside !== sign < 0,
+        absSignedHeight: true,
+      },
+    ];
+  }
+  const uFlip = joins.u === "flip";
+  const vFlip = joins.v === "flip";
+  return [
+    { frameU: u, frameV: v, heightU: u, heightV: v, flip: inside, absSignedHeight: false },
+    {
+      frameU: uFlip ? u + 1 : u,
+      frameV: vFlip ? v + 1 : v,
+      heightU: vFlip ? 1 - u : u,
+      heightV: uFlip ? 1 - v : v,
+      flip: inside,
+      absSignedHeight: false,
+    },
+  ];
+}
+
+/**
+ * Local standing-height cap for parts on curved surfaces: half the shorter
+ * local radius (stretch / 2pi for wrap/flip, stretch / 2 for open). Returns
+ * Infinity on an open-open flat surface so flat layouts stay unchanged.
+ */
+export function partHeightCap(stretchU: number, stretchV: number, joins: Joins): number {
+  if (joins.u === "open" && joins.v === "open") return Number.POSITIVE_INFINITY;
+  const ru = joins.u === "open" ? stretchU / 2 : stretchU / (2 * Math.PI);
+  const rv = joins.v === "open" ? stretchV / 2 : stretchV / (2 * Math.PI);
+  return Math.min(ru, rv) * 0.5;
+}
+
+/** Smooth monotone height compression (cap * tanh(h / cap)); identity if cap is Infinity. */
+export function compressStandingHeight(h: number, cap: number): number {
+  if (!Number.isFinite(cap)) return h;
+  if (cap <= 1e-6) return 0;
+  return cap * Math.tanh(h / cap);
+}
+
 export function hasAnyHeight(heights: Float32Array): boolean {
   for (let i = 0; i < heights.length; i++) {
     if (Math.abs(heights[i]) > 1e-6) return true;

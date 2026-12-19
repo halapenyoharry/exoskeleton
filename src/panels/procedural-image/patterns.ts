@@ -183,8 +183,9 @@ const greebles: Pattern[] = greebleKinds.map((kind) => ({
   dials: kind.dials,
   applies: ["parts"],
   version: 1,
-  open(initial) {
+  open(initial, _joins, firstProportion) {
     const values = { ...initial };
+    let aspect = firstProportion;
     let count = 1;
     let made: GreebleDescription | null = null;
     return {
@@ -193,9 +194,16 @@ const greebles: Pattern[] = greebleKinds.map((kind) => ({
         made = null;
         count++;
       },
+      setJoins(_joins, nextProportion) {
+        if (Math.abs(nextProportion - aspect) > 0.01) {
+          aspect = nextProportion;
+          made = null;
+          count++;
+        }
+      },
       version: () => count,
       parts() {
-        made ??= generate(greebleParams(kind.method, values));
+        made ??= generate({ ...greebleParams(kind.method, values), aspect });
         return made;
       },
       note: () => (made ? `${made.parts.length} parts` : ""),

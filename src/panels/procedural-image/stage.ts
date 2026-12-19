@@ -21,9 +21,12 @@ import {
   averageSeamNormals,
   buildReliefPositions,
   buildReliefTopology,
+  compressStandingHeight,
   DEFAULT_ONE_SIDED_RELIEF,
   hasFlipJoin,
   type OneSidedRelief,
+  partHeightCap,
+  partPlacements,
   reliefSign,
 } from "./relief-geometry.ts";
 import { findSurface, frameAt, proportion, type Surface } from "./surfaces.ts";
@@ -303,14 +306,10 @@ export function createStage(canvas: HTMLCanvasElement, width: number, height: nu
     }
   }
 
-  const heightAt = (u: number, v: number) => {
+  const rawHeightAt = (u: number, v: number) => {
     const i = Math.max(0, Math.min(SEGMENTS, Math.round(u * SEGMENTS)));
     const j = Math.max(0, Math.min(SEGMENTS, Math.round(v * SEGMENTS)));
-    const raw = heights[j * SIDE + i];
-    if (surface && hasFlipJoin(surface.joins) && oneSidedRelief === "flip") {
-      return raw * reliefSign(u, v, surface.joins);
-    }
-    return raw;
+    return heights[j * SIDE + i];
   };
 
   function clearParts() {
@@ -327,20 +326,28 @@ export function createStage(canvas: HTMLCanvasElement, width: number, height: nu
     clearParts();
     if (!surface) return;
     const flat = surface.id === "plane";
-    const all: Array<{ prim: ReturnType<typeof flatten>[number]; tall: number }> = [];
+    const all: Array<{
+      prim: ReturnType<typeof flatten>[number];
+      tall: number;
+      surfW: number;
+      surfD: number;
+    }> = [];
     for (const item of layersAs("parts")) {
       const description = item.source.parts?.();
       if (!description) continue;
       const tall = item.layer.amount / 100;
+      const surfW = description.surface.w;
+      const surfD = description.surface.d;
       for (const prim of flatten(description)) {
         // The flat plating slabs only make sense on the flat surface; on a
         // curved one the surface itself is the plating.
         if (prim.level === 0 && !flat) continue;
-        all.push({ prim, tall });
+        all.push({ prim, tall, surfW, surfD });
       }
     }
-    const nBox = all.filter((a) => a.prim.shape === "box").length;
-    const nCyl = all.length - nBox;
+    const laps = hasFlipJoin(surface.joins) && oneSidedRelief === "both" ? 2 : 1;
+    const nBox = all.filter((a) => a.prim.shape === "box").length * laps;
+    const nCyl = all.length * laps - nBox;
     if (all.length === 0) return;
     boxes = new THREE.InstancedMesh(boxGeometry, partMaterial, Math.max(1, nBox));
     cyls = new THREE.InstancedMesh(cylGeometry, partMaterial, Math.max(1, nCyl));
@@ -353,53 +360,64 @@ export function createStage(canvas: HTMLCanvasElement, width: number, height: nu
     const color = new THREE.Color();
     let ib = 0;
     let ic = 0;
-    for (const { prim, tall } of all) {
-      const u = Math.max(0, Math.min(1, prim.x / 12 + 0.5));
-      const v = Math.max(0, Math.min(1, prim.z / 12 + 0.5));
-      const f = frameAt(surface, u, v);
-      if (inside) {
-        // the other side: turn the frame over, keeping its handedness
-        f.normal = [-f.normal[0], -f.normal[1], -f.normal[2]];
-        f.across = [-f.across[0], -f.across[1], -f.across[2]];
-      }
-      const su = f.stretchU / 12;
-      const sv = f.stretchV / 12;
-      const sh = Math.sqrt(su * sv) * tall;
-      const lift = heightAt(u, v) + prim.y * sh;
-      const along = x.set(f.along[0], f.along[1], f.along[2]);
-      const normal = y.set(f.normal[0], f.normal[1], f.normal[2]);
-      const across = z.set(f.across[0], f.across[1], f.across[2]);
-      // Each primitive's own axes are laid along the surface's directions here.
-      if (prim.axis === "x") {
-        m.makeBasis(
-          across.clone().multiplyScalar(prim.sx * sv),
-          along.clone().multiplyScalar(prim.sy * su),
-          normal.clone().multiplyScalar(prim.sz * sh),
-        );
-      } else if (prim.axis === "z") {
-        m.makeBasis(
-          along.clone().multiplyScalar(prim.sx * su),
-          across.clone().multiplyScalar(prim.sy * sv),
-          normal.clone().multiplyScalar(-prim.sz * sh),
-        );
-      } else {
-        m.makeBasis(
-          along.clone().multiplyScalar(prim.sx * su),
-          normal.clone().multiplyScalar(prim.sy * sh),
-          across.clone().multiplyScalar(prim.sz * sv),
-        );
-      }
-      m.setPosition(
-        f.at[0] + f.normal[0] * lift,
-        f.at[1] + f.normal[1] * lift,
-        f.at[2] + f.normal[2] * lift,
-      );
+    for (const { prim, tall, surfW, surfD } of all) {
+      const u = Math.max(0, Math.min(1, prim.x / surfW + 0.5));
+      const v = Math.max(0, Math.min(1, prim.z / surfD + 0.5));
       if (prim.tone >= 2) color.copy(ACCENT);
       else color.copy(LOW).lerp(HIGH, Math.max(0, Math.min(1, prim.tone)));
       const target = prim.shape === "box" ? boxes : cyls;
-      const at = prim.shape === "box" ? ib++ : ic++;
-      target.setMatrixAt(at, m);
-      target.setColorAt(at, color);
+      for (const pl of partPlacements(u, v, surface.joins, oneSidedRelief, inside)) {
+        const f = frameAt(surface, pl.frameU, pl.frameV);
+        if (pl.flip) {
+          // the other side: turn the frame over, keeping its handedness
+          f.normal = [-f.normal[0], -f.normal[1], -f.normal[2]];
+          f.across = [-f.across[0], -f.across[1], -f.across[2]];
+        }
+        const su = f.stretchU / surfW;
+        const sv = f.stretchV / surfD;
+        const sh = Math.sqrt(su * sv) * tall;
+        const cap = partHeightCap(f.stretchU, f.stretchV, surface.joins);
+        const normalHalf = (prim.axis === "y" ? prim.sy : prim.sz) * sh * 0.5;
+        const rawY = prim.y * sh;
+        const compBot = compressStandingHeight(rawY - normalHalf, cap);
+        const compTop = compressStandingHeight(rawY + normalHalf, cap);
+        const compCenter = (compBot + compTop) * 0.5;
+        const compSpan = compTop - compBot;
+        const raw = rawHeightAt(pl.heightU, pl.heightV);
+        const baseLift = pl.absSignedHeight ? Math.abs(raw * reliefSign(u, v, surface.joins)) : raw;
+        const lift = baseLift + compCenter;
+        const along = x.set(f.along[0], f.along[1], f.along[2]);
+        const normal = y.set(f.normal[0], f.normal[1], f.normal[2]);
+        const across = z.set(f.across[0], f.across[1], f.across[2]);
+        // Each primitive's own axes are laid along the surface's directions here.
+        if (prim.axis === "x") {
+          m.makeBasis(
+            across.clone().multiplyScalar(prim.sx * sv),
+            along.clone().multiplyScalar(prim.sy * su),
+            normal.clone().multiplyScalar(compSpan),
+          );
+        } else if (prim.axis === "z") {
+          m.makeBasis(
+            along.clone().multiplyScalar(prim.sx * su),
+            across.clone().multiplyScalar(prim.sy * sv),
+            normal.clone().multiplyScalar(-compSpan),
+          );
+        } else {
+          m.makeBasis(
+            along.clone().multiplyScalar(prim.sx * su),
+            normal.clone().multiplyScalar(compSpan),
+            across.clone().multiplyScalar(prim.sz * sv),
+          );
+        }
+        m.setPosition(
+          f.at[0] + f.normal[0] * lift,
+          f.at[1] + f.normal[1] * lift,
+          f.at[2] + f.normal[2] * lift,
+        );
+        const at = prim.shape === "box" ? ib++ : ic++;
+        target.setMatrixAt(at, m);
+        target.setColorAt(at, color);
+      }
     }
     for (const part of [boxes, cyls]) {
       part.castShadow = true;
