@@ -10,3 +10,26 @@
 .panel-pad:has(.webview-frame) .panel-toolbar input {
   min-width: 0;
 }
+
+.panel-pad:has(.webview-frame) .panel-toolbar .webview-open-beside {
+  white-space: nowrap;
+  border-color: color-mix(in srgb, var(--panel-accent, #6dffaa) 35%, transparent);
+}
+
+.webview-note {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #7fa3b2;
+  background: #0a0e27;
+  border-bottom: 1px solid color-mix(in srgb, var(--panel-accent, transparent) 20%, transparent);
+}
+
+.webview-note--error {
+  color: #ff5252;
+}
+
+.exo-phone .webview-note {
+  font-size: 12px;
+}
