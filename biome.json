@@ -3,6 +3,7 @@
   "files": {
     "includes": [
       "src/**",
+      "scripts/**",
       "!!src/fixtures",
       "vite.config.ts",
       "*.config.ts",
