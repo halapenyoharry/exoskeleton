@@ -1,6 +1,6 @@
 # json-graph
 
-D3 force-directed graph of the JSON document on the `json-bus`. Detects graph-shaped JSON via [`graphDetect`](../_shared/json-utils/graphDetect.ts) and runs a force simulation with drag, zoom, layer toggles, and a freeze/explore toggle.
+D3 force-directed graph of one bundle, read from the bundle bus and projected to a dyadic graph by `useBundleView`. Runs a force simulation with drag, zoom, layer toggles, and a freeze/explore toggle.
 
 ## What you see
 
@@ -14,7 +14,7 @@ Liberal exposure — every force tunable, sizing constant, and camera parameter 
 
 | Group | Param | Default | Notes |
 |---|---|---|---|
-| Data | `documentId` | `"default"` | json-bus channel. |
+| Data | `bundleId` | unset | Which bundle the pane reads. Unset follows the bundle bus default. |
 | State | `freezeLayout` | `false` | Pin all nodes; pause the simulation. |
 | State | `layerVisibility` | `{}` | Per-layer on/off; auto-populated. |
 | Forces | `linkDistance` | `120` | Target edge length. |

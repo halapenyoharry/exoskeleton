@@ -1,8 +1,5 @@
 import type { PanelManifest } from "../../panel-manifest";
-import JsonDyadicPanel, {
-  jsonDyadicDefaults,
-  type JsonDyadicParams,
-} from "./JsonDyadicPanel";
+import JsonDyadicPanel, { jsonDyadicDefaults, type JsonDyadicParams } from "./JsonDyadicPanel";
 
 const manifest: PanelManifest<JsonDyadicParams> = {
   id: "json-dyadic",
@@ -16,9 +13,9 @@ const manifest: PanelManifest<JsonDyadicParams> = {
   glyph: "◬",
 
   // Universal tier: needs nothing from the host (docs/panel-capability-map.md).
-  // json-edit is the json-bus producer this viewer reads from.
+  // Reads one bundle from the bundle bus (src/bundle/); the bundles drawer loads the bundles.
   capabilities: [],
-  companions: ["json-edit"],
+  companions: [],
 
   // Tabs into the json viewer group anchored by json-tree, alongside the
   // other graph viewers — but conceptually distinct: this is the only one

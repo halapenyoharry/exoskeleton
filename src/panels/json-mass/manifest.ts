@@ -1,8 +1,5 @@
 import type { PanelManifest } from "../../panel-manifest";
-import JsonMassPanel, {
-  jsonMassDefaults,
-  type JsonMassParams,
-} from "./JsonMassPanel";
+import JsonMassPanel, { jsonMassDefaults, type JsonMassParams } from "./JsonMassPanel";
 
 const manifest: PanelManifest<JsonMassParams> = {
   id: "json-mass",
@@ -10,15 +7,15 @@ const manifest: PanelManifest<JsonMassParams> = {
   title: "mass",
   component: JsonMassPanel,
   description:
-    "Circle packing weighted by substrate-normalized mass (text lines, image weights) rather than leaf count. Pairs with project-mass-scanner output.",
+    "The dyadic graph of one bundle as nested circles, like circles, with each leaf weighed by its node's mass attribute when the node has one (evenly otherwise) and coloured by its substrate attribute.",
 
   accent: "#ffd166",
   glyph: "M",
 
   // Universal tier: needs nothing from the host (docs/panel-capability-map.md).
-  // json-edit is the json-bus producer this viewer reads from.
+  // Reads one bundle from the bundle bus (src/bundle/); the bundles drawer loads the bundles.
   capabilities: [],
-  companions: ["json-edit"],
+  companions: [],
 
   defaultLayout: { direction: "within", reference: "json-tree" },
   paramsDefault: jsonMassDefaults,

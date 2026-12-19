@@ -1,27 +1,24 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { onPanelMenu } from "../../panel-menu";
 import cytoscape from "cytoscape";
 import type { Core, ElementDefinition, LayoutOptions } from "cytoscape";
 import fcose from "cytoscape-fcose";
 import {
-  getActiveDocumentId,
-  onActiveDocumentIdChange,
-  areGraphsConnected,
-  onGraphsConnectionChange,
-  broadcastNodeSelection,
-  onNodeSelectionBroadcast,
-  broadcastNodeFocus,
-  onNodeFocusBroadcast,
+  broadcastBundleSelection,
+  onBundleSelection,
+  broadcastBundleFocus,
+  onBundleFocus,
 } from "../../osc/channels";
-import { type DetectedGraph } from "../../data/json-utils/graphDetect";
-import { useJsonDoc } from "../../data/useJsonDoc";
-import { getDocStats, getDetectedGraph } from "../../data/json-utils/docStats";
-import { useElementSize } from "../../useElementSize";
 import {
   buildLayerVisibility,
   colorForLayer,
-} from "../../data/json-utils/layers";
+  graphStats,
+  useBundleView,
+  type BundleViewParams,
+  type DetectedGraph,
+} from "../../bundle";
+import { useElementSize } from "../../useElementSize";
 import "./JsonCytoscapePanel.css";
 
 cytoscape.use(fcose);
@@ -35,8 +32,7 @@ export type CytoscapeLayoutName =
   | "grid"
   | "random";
 
-export interface JsonCytoscapeParams {
-  documentId: string;
+export interface JsonCytoscapeParams extends BundleViewParams {
   layout: CytoscapeLayoutName;
   curveEdges: boolean;
   /** Label-primary mode: the text glyph defines the bounding box.
@@ -57,7 +53,6 @@ export interface JsonCytoscapeParams {
 }
 
 export const jsonCytoscapeDefaults: JsonCytoscapeParams = {
-  documentId: "default",
   layout: "fcose",
   curveEdges: true,
   labelPrimary: false,
@@ -93,8 +88,7 @@ function formatAttrs(
     .slice(0, maxAttrs)
     .map(([k, v]) => {
       const val = typeof v === "object" ? JSON.stringify(v) : String(v);
-      const truncated =
-        val.length > maxLen ? val.slice(0, maxLen - 3) + "..." : val;
+      const truncated = val.length > maxLen ? val.slice(0, maxLen - 3) + "..." : val;
       return [k, truncated];
     });
 }
@@ -139,9 +133,7 @@ function buildLayout(name: CytoscapeLayoutName): LayoutOptions {
   }
 }
 
-export default function JsonCytoscapePanel(
-  props: IDockviewPanelProps<JsonCytoscapeParams>,
-) {
+export default function JsonCytoscapePanel(props: IDockviewPanelProps<JsonCytoscapeParams>) {
   const params: JsonCytoscapeParams = {
     ...jsonCytoscapeDefaults,
     ...(props.params ?? {}),
@@ -151,45 +143,23 @@ export default function JsonCytoscapePanel(
     key: K,
     value: JsonCytoscapeParams[K],
   ) => {
-    props.api.updateParameters({ ...params, [key]: value });
+    props.api.updateParameters({ [key]: value });
   };
 
-  const [activeDocId, setActiveDocId] = useState(params.documentId);
-  const [connected, setConnected] = useState(areGraphsConnected());
+  const { bundle, bundleId, dyadic } = useBundleView(props.api, params, {
+    component: "json-cytoscape",
+    title: props.api.title || "cyto",
+  });
 
-  useEffect(() => {
-    return onGraphsConnectionChange(setConnected);
-  }, []);
-
-  useEffect(() => {
-    if (!connected) {
-      setActiveDocId(params.documentId);
-      return;
-    }
-    setActiveDocId(getActiveDocumentId());
-    return onActiveDocumentIdChange((id) => {
-      setActiveDocId(id);
-    });
-  }, [connected, params.documentId]);
-
-  // Visibility-aware doc subscription (hidden tabs buffer, not render).
-  const doc = useJsonDoc(props.api, activeDocId);
-
-  // Perf gate BEFORE the transform (cached stats read); bypass is
-  // session-only so it never persists into the saved layout.
+  // Perf gate BEFORE rendering; bypass stays session-only.
   const [bypassPerf, setBypassPerf] = useState(false);
-  const stats = doc === undefined ? null : getDocStats(doc);
-  const isGraph = stats?.isGraph ?? false;
-  const nodeCount = stats?.graphNodeCount ?? 0;
+  const stats = dyadic ? graphStats(dyadic) : null;
+  const nodeCount = stats?.nodeCount ?? 0;
+  const isGraph = nodeCount > 0;
   const perfBlocked = nodeCount > params.nodeThreshold && !bypassPerf;
+  const graph: DetectedGraph | null = dyadic && isGraph && !perfBlocked ? dyadic : null;
 
-  const graph = useMemo<DetectedGraph | null>(() => {
-    if (doc === undefined || perfBlocked) return null;
-    // Cached per document version — shared with the other graph viewers.
-    return getDetectedGraph(doc);
-  }, [doc, perfBlocked]);
-
-  // Keep params.layerVisibility in sync with the detected graph's layers.
+  // Keep params.layerVisibility in sync with the projected graph's layers.
   useEffect(() => {
     const next = buildLayerVisibility(graph, params.layerVisibility);
     if (JSON.stringify(next) !== JSON.stringify(params.layerVisibility)) {
@@ -217,8 +187,7 @@ export default function JsonCytoscapePanel(
           kind: n.kind ?? "node",
           attrs: n.attrs,
         },
-        classes:
-          n.kind && n.kind !== "node" ? `kind-${n.kind}` : undefined,
+        classes: n.kind && n.kind !== "node" ? `kind-${n.kind}` : undefined,
       })),
       ...graph.links.map((l, i) => ({
         data: {
@@ -233,10 +202,7 @@ export default function JsonCytoscapePanel(
           attrs: l.attrs,
         },
         classes:
-          [
-            l.directed === false ? "undirected" : null,
-            l.layer ? "has-layer" : null,
-          ]
+          [l.directed === false ? "undirected" : null, l.layer ? "has-layer" : null]
             .filter(Boolean)
             .join(" ") || undefined,
       })),
@@ -250,9 +216,6 @@ export default function JsonCytoscapePanel(
           selector: "node",
           style: (params.labelPrimary
             ? {
-                // Label-primary: the text glyph IS the node.
-                // width/height: 'label' makes Cytoscape size the node
-                // to exactly the rendered text bounding box.
                 width: "label" as unknown as number,
                 height: "label" as unknown as number,
                 "background-opacity": 0,
@@ -382,12 +345,8 @@ export default function JsonCytoscapePanel(
       const renderedPos = isEdge ? ele.midpoint() : ele.renderedPosition();
       const pan = cy.pan();
       const zoom = cy.zoom();
-      const screenX = isEdge
-        ? renderedPos.x * zoom + pan.x
-        : renderedPos.x;
-      const screenY = isEdge
-        ? renderedPos.y * zoom + pan.y
-        : renderedPos.y;
+      const screenX = isEdge ? renderedPos.x * zoom + pan.x : renderedPos.x;
+      const screenY = isEdge ? renderedPos.y * zoom + pan.y : renderedPos.y;
       setTooltip({
         x: screenX + 12,
         y: screenY + 12,
@@ -395,56 +354,56 @@ export default function JsonCytoscapePanel(
         attrs,
       });
 
-      if (ele.isNode() && areGraphsConnected()) {
-        broadcastNodeSelection(activeDocId, ele.id(), props.api.id, ele.data("label") || ele.id());
+      if (ele.isNode() && bundleId) {
+        broadcastBundleSelection(bundleId, ele.id(), props.api.id, ele.data("label") || ele.id());
       }
     });
 
     cy.on("mouseout", "node, edge", (evt) => {
       const ele = evt.target;
-      if (ele.isNode() && areGraphsConnected()) {
-        broadcastNodeSelection(activeDocId, null, props.api.id);
+      if (ele.isNode() && bundleId) {
+        broadcastBundleSelection(bundleId, null, props.api.id);
       }
       setTooltip(null);
     });
-    
+
     cy.on("pan zoom drag", () => setTooltip(null));
 
     cy.on("tap", "node", (evt) => {
       const ele = evt.target;
-      if (areGraphsConnected()) {
-        broadcastNodeFocus(activeDocId, ele.id(), props.api.id);
+      if (bundleId) {
+        broadcastBundleFocus(bundleId, ele.id(), props.api.id);
       }
     });
 
-    const unsubSelection = onNodeSelectionBroadcast((event) => {
-      if (!areGraphsConnected() || event.sourcePanelId === props.api.id || event.documentId !== activeDocId) {
-        return;
-      }
-      cy.batch(() => {
-        cy.nodes().unselect();
-        if (event.nodeId) {
+    const unsubSelection = bundleId
+      ? onBundleSelection((event) => {
+          if (event.sourcePanelId === props.api.id) return;
+          cy.batch(() => {
+            cy.nodes().unselect();
+            if (event.nodeId) {
+              const node = cy.getElementById(event.nodeId);
+              if (node.length > 0) {
+                node.select();
+              }
+            }
+          });
+        }, bundleId)
+      : () => {};
+
+    const unsubFocus = bundleId
+      ? onBundleFocus((event) => {
+          if (event.sourcePanelId === props.api.id) return;
           const node = cy.getElementById(event.nodeId);
           if (node.length > 0) {
-            node.select();
+            cy.animate({
+              center: { eles: node },
+              zoom: Math.min(cy.zoom(), 1.2),
+              duration: 500,
+            });
           }
-        }
-      });
-    });
-
-    const unsubFocus = onNodeFocusBroadcast((event) => {
-      if (!areGraphsConnected() || event.sourcePanelId === props.api.id || event.documentId !== activeDocId) {
-        return;
-      }
-      const node = cy.getElementById(event.nodeId);
-      if (node.length > 0) {
-        cy.animate({
-          center: { eles: node },
-          zoom: Math.min(cy.zoom(), 1.2),
-          duration: 500,
-        });
-      }
-    });
+        }, bundleId)
+      : () => {};
 
     return () => {
       unsubSelection();
@@ -454,6 +413,8 @@ export default function JsonCytoscapePanel(
     };
   }, [
     graph,
+    bundleId,
+    props.api.id,
     size.width,
     size.height,
     params.layout,
@@ -501,9 +462,7 @@ export default function JsonCytoscapePanel(
         <div className="json-cytoscape-controls">
           <select
             value={params.layout}
-            onChange={(e) =>
-              updateParam("layout", e.target.value as CytoscapeLayoutName)
-            }
+            onChange={(e) => updateParam("layout", e.target.value as CytoscapeLayoutName)}
             title="Layout algorithm"
           >
             <option value="fcose">fcose</option>
@@ -531,6 +490,7 @@ export default function JsonCytoscapePanel(
             label
           </label>
           <button
+            type="button"
             onClick={resetView}
             title="Fit graph to view"
             className="json-cytoscape-reset-btn"
@@ -542,43 +502,31 @@ export default function JsonCytoscapePanel(
       <div className="panel-body json-cytoscape-body">
         {!isGraph && (
           <div className="json-cytoscape-empty">
-            {doc === undefined
-              ? "Waiting for JSON…"
-              : "No graph structure detected in this JSON."}
+            {bundle === undefined ? "Waiting for bundle…" : "No graph nodes in this bundle view."}
           </div>
         )}
         {isGraph && perfBlocked && (
           <div className="json-cytoscape-perf-warning">
             <p>
-              <strong>{nodeCount.toLocaleString()}</strong> nodes detected
-              (threshold {params.nodeThreshold.toLocaleString()}).
+              <strong>{nodeCount.toLocaleString()}</strong> nodes detected (threshold{" "}
+              {params.nodeThreshold.toLocaleString()}).
             </p>
-            <button onClick={() => setBypassPerf(true)}>
+            <button type="button" onClick={() => setBypassPerf(true)}>
               Render anyway
             </button>
           </div>
         )}
-        {isGraph && !perfBlocked && (
-          <div
-            className="json-cytoscape-canvas"
-            ref={containerRef}
-          />
-        )}
+        {isGraph && !perfBlocked && <div className="json-cytoscape-canvas" ref={containerRef} />}
         {tooltip && !perfBlocked && (
-          <div
-            className="json-cytoscape-tooltip"
-            style={{ left: tooltip.x, top: tooltip.y }}
-          >
+          <div className="json-cytoscape-tooltip" style={{ left: tooltip.x, top: tooltip.y }}>
             <strong>{tooltip.header}</strong>
-            {formatAttrs(
-              tooltip.attrs,
-              params.tooltipMaxAttrs,
-              params.tooltipValueMaxLen,
-            ).map(([k, v]) => (
-              <div key={k} className="json-cytoscape-tooltip-row">
-                <span className="json-cytoscape-tooltip-key">{k}</span>: {v}
-              </div>
-            ))}
+            {formatAttrs(tooltip.attrs, params.tooltipMaxAttrs, params.tooltipValueMaxLen).map(
+              ([k, v]) => (
+                <div key={k} className="json-cytoscape-tooltip-row">
+                  <span className="json-cytoscape-tooltip-key">{k}</span>: {v}
+                </div>
+              ),
+            )}
           </div>
         )}
       </div>

@@ -1,0 +1,24 @@
+{
+  "slug": "state-chain",
+  "title": "State chain",
+  "author": null,
+  "kind": "document",
+  "rights": "harold",
+  "version": 1,
+  "files": {
+    "text": null,
+    "hypergraph": "state-chain.hypergraph.topothink.json",
+    "dyadic": null
+  },
+  "source": {
+    "origin": "src/fixtures/graphs/state-chain.json in Exoskeleton (a chain of state changes across states, inside containment enclosures), turned back into its hypergraph by dyadicToCanonical"
+  },
+  "counts": {
+    "nodes": 12,
+    "edges": 11,
+    "incidences": 28
+  },
+  "sha256": {
+    "state-chain.hypergraph.topothink.json": "fa592b9454ac5d61ae95b08e243d410604e92b5bd0d6d2e25b54844b07a24329"
+  }
+}

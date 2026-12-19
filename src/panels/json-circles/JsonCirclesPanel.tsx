@@ -1,28 +1,28 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import * as d3 from "d3";
-import {
-  getActiveDocumentId,
-  onActiveDocumentIdChange,
-  areGraphsConnected,
-  onGraphsConnectionChange,
-} from "../../osc/channels";
-import { useJsonDoc } from "../../data/useJsonDoc";
-import { getDocStats } from "../../data/json-utils/docStats";
 import { onPanelMenu } from "../../panel-menu";
 import { useElementSize } from "../../useElementSize";
 import {
-  jsonToHierarchy,
-  type HierarchyNode,
-} from "../../data/json-utils/jsonToHierarchy";
+  countTreeNodes,
+  dyadicToTree,
+  graphTreeText,
+  useBundleView,
+  type BundleViewParams,
+  type GraphTreeNode,
+} from "../../bundle";
+import {
+  broadcastBundleFocus,
+  broadcastBundleSelection,
+  getSelectedNodeForBundle,
+  onBundleFocus,
+  onBundleSelection,
+} from "../../osc/channels";
 import "./JsonCirclesPanel.css";
 
-type PackNode = d3.HierarchyCircularNode<HierarchyNode>;
+type PackNode = d3.HierarchyCircularNode<GraphTreeNode>;
 
-export interface JsonCirclesParams {
-  documentId: string;
-  showArrayIndices: boolean;
-  explodePrimitives: boolean;
+export interface JsonCirclesParams extends BundleViewParams {
   padding: number;
   leafFontSize: number;
   internalGradientStart: string;
@@ -30,13 +30,11 @@ export interface JsonCirclesParams {
   leafFill: string;
   panZoomMin: number;
   panZoomMax: number;
+  /** Tree entries (one per link, one per root, and the top) above which the perf warning fires. */
   nodeThreshold: number;
 }
 
 export const jsonCirclesDefaults: JsonCirclesParams = {
-  documentId: "default",
-  showArrayIndices: true,
-  explodePrimitives: false,
   padding: 3,
   leafFontSize: 16,
   internalGradientStart: "#0f1447",
@@ -47,7 +45,8 @@ export const jsonCirclesDefaults: JsonCirclesParams = {
   nodeThreshold: 5000,
 };
 
-const EMPTY_TREE: HierarchyNode = { name: "Waiting for JSON…" };
+const EMPTY_TREE: GraphTreeNode = { name: "Waiting for bundle…" };
+const REPEAT_TIP = "shown in full elsewhere in this tree";
 
 function splitIntoLines(words: string[], n: number): string[] {
   if (n <= 1) return [words.join(" ")];
@@ -58,11 +57,7 @@ function splitIntoLines(words: string[], n: number): string[] {
   let currentLine = 0;
   let currentChars = 0;
   for (const w of words) {
-    if (
-      currentChars > 0 &&
-      currentChars + w.length / 2 >= target &&
-      currentLine < n - 1
-    ) {
+    if (currentChars > 0 && currentChars + w.length / 2 >= target && currentLine < n - 1) {
       currentLine++;
       currentChars = 0;
     }
@@ -122,71 +117,70 @@ function circlePathTopClockwise(r: number): string {
   return `M 0 ${-r} A ${r} ${r} 0 0 1 0 ${r} A ${r} ${r} 0 0 1 0 ${-r}`;
 }
 
-export default function JsonCirclesPanel(
-  props: IDockviewPanelProps<JsonCirclesParams>,
-) {
+function applyOscCircleHighlight(svg: SVGSVGElement | null, nodeId: string | null): void {
+  if (!svg) return;
+  for (const el of svg.querySelectorAll<SVGCircleElement>("circle[data-node-id]")) {
+    const match = nodeId !== null && el.getAttribute("data-node-id") === nodeId;
+    el.classList.toggle("is-osc-active", match);
+  }
+}
+
+export default function JsonCirclesPanel(props: IDockviewPanelProps<JsonCirclesParams>) {
   const params: JsonCirclesParams = {
     ...jsonCirclesDefaults,
     ...(props.params ?? {}),
   };
 
-  const updateParam = <K extends keyof JsonCirclesParams>(
-    key: K,
-    value: JsonCirclesParams[K],
-  ) => {
-    props.api.updateParameters({ ...params, [key]: value });
-  };
-
-  const [activeDocId, setActiveDocId] = useState(params.documentId);
-  const [connected, setConnected] = useState(areGraphsConnected());
-
-  useEffect(() => {
-    return onGraphsConnectionChange(setConnected);
-  }, []);
-
-  useEffect(() => {
-    if (!connected) {
-      setActiveDocId(params.documentId);
-      return;
-    }
-    setActiveDocId(getActiveDocumentId());
-    return onActiveDocumentIdChange((id) => {
-      setActiveDocId(id);
-    });
-  }, [connected, params.documentId]);
-
-  // Visibility-aware: while this tab is hidden the doc updates buffer
-  // without re-rendering (see useJsonDoc).
-  const doc = useJsonDoc(props.api, activeDocId);
+  const { bundle, bundleId, dyadic } = useBundleView(props.api, params, {
+    component: "json-circles",
+    title: props.api.title || "circles",
+  });
+  const bundleIdRef = useRef<string | undefined>(bundleId);
+  bundleIdRef.current = bundleId;
+  const activeNodeIdRef = useRef<string | null>(null);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const size = useElementSize(containerRef);
 
-  // Perf gate BEFORE the transform: the node count comes from the shared
-  // per-document stats cache (cheap read), so a blocked viewer never pays
-  // the O(N) jsonToHierarchy. `bypassPerf` is deliberately session-only
-  // state — persisting it once froze the app on every launch by baking
-  // "render 30k nodes" into the saved layout.
+  // The dyadic graph itself, as a tree (src/bundle/graph-tree.ts).
+  const tree = useMemo<GraphTreeNode | null>(
+    () => (bundle && dyadic ? dyadicToTree(dyadic, bundle.title || "root") : null),
+    [bundle, dyadic],
+  );
   const [bypassPerf, setBypassPerf] = useState(false);
-  const nodeCount = doc === undefined ? 0 : getDocStats(doc).hierarchyNodeCount;
+  const nodeCount = useMemo(() => (tree ? countTreeNodes(tree) : 0), [tree]);
   const perfBlocked = nodeCount > params.nodeThreshold && !bypassPerf;
-
-  const rootData = useMemo<HierarchyNode>(() => {
-    if (doc === undefined || perfBlocked) return EMPTY_TREE;
-    try {
-      return jsonToHierarchy(
-        doc,
-        params.explodePrimitives,
-        "root",
-        params.showArrayIndices,
-      );
-    } catch {
-      return { name: "Invalid JSON" };
-    }
-  }, [doc, perfBlocked, params.explodePrimitives, params.showArrayIndices]);
+  const rootData = tree && !perfBlocked ? tree : EMPTY_TREE;
 
   const svgRef = useRef<SVGSVGElement | null>(null);
   const resetRef = useRef<() => void>(() => {});
+
+  // Subscribe to per-bundle OSC selection & focus without re-running d3.pack.
+  useEffect(() => {
+    if (!bundleId) {
+      activeNodeIdRef.current = null;
+      applyOscCircleHighlight(svgRef.current, null);
+      return;
+    }
+    const initial = getSelectedNodeForBundle(bundleId).nodeId;
+    activeNodeIdRef.current = initial;
+    applyOscCircleHighlight(svgRef.current, initial);
+
+    const unsubSelect = onBundleSelection((e) => {
+      if (e.sourcePanelId === props.api.id) return;
+      activeNodeIdRef.current = e.nodeId;
+      applyOscCircleHighlight(svgRef.current, e.nodeId);
+    }, bundleId);
+    const unsubFocus = onBundleFocus((e) => {
+      if (e.sourcePanelId === props.api.id) return;
+      activeNodeIdRef.current = e.nodeId;
+      applyOscCircleHighlight(svgRef.current, e.nodeId);
+    }, bundleId);
+    return () => {
+      unsubSelect();
+      unsubFocus();
+    };
+  }, [bundleId, props.api.id]);
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -202,15 +196,12 @@ export default function JsonCirclesPanel(
     const diameter = Math.min(width, height);
     const container = containerRef.current;
 
+    // Every leaf weighs the same; siblings stay in the order their links appear.
     const hierarchy = d3
-      .hierarchy<HierarchyNode>(rootData, (d) => d.children)
-      .sum((d) => (d.children && d.children.length > 0 ? 0 : 1))
-      .sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
+      .hierarchy<GraphTreeNode>(rootData, (d) => d.children)
+      .sum((d) => (d.children && d.children.length > 0 ? 0 : 1));
 
-    const pack = d3
-      .pack<HierarchyNode>()
-      .size([diameter, diameter])
-      .padding(params.padding);
+    const pack = d3.pack<GraphTreeNode>().size([diameter, diameter]).padding(params.padding);
 
     const root = pack(hierarchy);
 
@@ -224,10 +215,7 @@ export default function JsonCirclesPanel(
     const svg = d3
       .select(container)
       .append("svg")
-      .attr(
-        "viewBox",
-        `-${diameter / 2} -${diameter / 2} ${diameter} ${diameter}`,
-      )
+      .attr("viewBox", `-${diameter / 2} -${diameter / 2} ${diameter} ${diameter}`)
       .attr("width", width)
       .attr("height", height)
       .attr("preserveAspectRatio", "xMidYMid meet")
@@ -238,9 +226,7 @@ export default function JsonCirclesPanel(
     let focus: PackNode = root;
     let view: [number, number, number] = [root.x, root.y, root.r * 2];
 
-    const panZoomGroup = svg
-      .append("g")
-      .attr("class", "json-circles-pan-zoom");
+    const panZoomGroup = svg.append("g").attr("class", "json-circles-pan-zoom");
 
     const node = panZoomGroup
       .append("g")
@@ -248,34 +234,58 @@ export default function JsonCirclesPanel(
       .data(root.descendants().slice(1))
       .join("circle")
       .attr("class", "json-circle-node")
+      .attr("data-node-id", (d) => d.data.id ?? null)
+      .style("cursor", (d) => (d.data.id || d.children ? "pointer" : null))
       .attr("fill", (d) => (d.children ? color(d.depth) : params.leafFill))
-      .attr("stroke", (d) =>
-        d.children ? "rgba(0, 229, 255, 0.18)" : "rgba(0, 229, 255, 0.35)",
-      )
+      .attr("fill-opacity", (d) => (d.data.repeat ? 0.45 : null))
+      .attr("stroke", (d) => (d.children ? "rgba(0, 229, 255, 0.18)" : "rgba(0, 229, 255, 0.35)"))
+      .attr("stroke-dasharray", (d) => (d.data.repeat ? "3 2" : null))
       .attr("stroke-width", 0.6)
-      .attr("pointer-events", (d) => (!d.children ? "none" : null))
-      .on("mouseover", function () {
+      .on("mouseover", function (_event, d) {
         d3.select(this).attr("stroke", "#00e5ff").attr("stroke-width", 2);
+        const bId = bundleIdRef.current;
+        if (d.data.id && bId) {
+          broadcastBundleSelection(bId, d.data.id, props.api.id, d.data.name);
+        }
       })
-      .on("mouseout", function () {
-        const d = d3
-          .select<SVGCircleElement, PackNode>(this)
-          .datum();
+      .on("mouseout", function (_event, d) {
         d3.select(this)
-          .attr(
-            "stroke",
-            d.children
-              ? "rgba(0, 229, 255, 0.18)"
-              : "rgba(0, 229, 255, 0.35)",
-          )
+          .attr("stroke", d.children ? "rgba(0, 229, 255, 0.18)" : "rgba(0, 229, 255, 0.35)")
           .attr("stroke-width", 0.6);
+        const bId = bundleIdRef.current;
+        if (d.data.id && bId) {
+          broadcastBundleSelection(bId, null, props.api.id);
+        }
       })
       .on("click", (event: MouseEvent, d) => {
-        if (focus !== d) {
-          zoom(d);
+        if (d.data.id) {
+          activeNodeIdRef.current = d.data.id;
+          applyOscCircleHighlight(svgRef.current, d.data.id);
+          const bId = bundleIdRef.current;
+          if (bId) {
+            broadcastBundleSelection(bId, d.data.id, props.api.id, d.data.name);
+            broadcastBundleFocus(bId, d.data.id, props.api.id);
+          }
+        }
+        if (d.children) {
+          if (focus !== d) {
+            zoom(d);
+            event.stopPropagation();
+          }
+        } else {
           event.stopPropagation();
+          if (d.parent && focus !== d.parent) {
+            zoom(d.parent);
+          }
         }
       });
+
+    // A repeat (a node drawn in full elsewhere) is a faint circle with a dashed edge.
+    node
+      .append("title")
+      .text((d) =>
+        d.data.repeat ? `${graphTreeText(d.data)}\n${REPEAT_TIP}` : graphTreeText(d.data),
+      );
 
     const label = panZoomGroup
       .append("g")
@@ -298,8 +308,10 @@ export default function JsonCirclesPanel(
           .attr("class", "leaf-text")
           .attr("text-anchor", "middle")
           .attr("dominant-baseline", "middle")
-          .style("font-size", `${params.leafFontSize}px`);
-        fitWrappedLeafText(textEl, d.data.name, d.r);
+          .style("font-size", `${params.leafFontSize}px`)
+          .style("font-style", d.data.repeat ? "italic" : "normal")
+          .style("opacity", d.data.repeat ? 0.7 : 1);
+        fitWrappedLeafText(textEl, graphTreeText(d.data), d.r);
       } else {
         const pathId = `cp-${i}`;
         const pathR = d.r * 0.92;
@@ -316,7 +328,7 @@ export default function JsonCirclesPanel(
           .attr("href", `#${pathId}`)
           .attr("startOffset", "0")
           .style("text-anchor", "start")
-          .text(d.data.name);
+          .text(graphTreeText(d.data));
       }
     });
 
@@ -348,19 +360,16 @@ export default function JsonCirclesPanel(
     };
 
     zoomTo(view);
+    applyOscCircleHighlight(svgRef.current, activeNodeIdRef.current);
 
     function zoomTo(v: [number, number, number]) {
       const k = diameter / v[2];
       view = v;
       label.attr(
         "transform",
-        (d) =>
-          `translate(${(d.x - v[0]) * k},${(d.y - v[1]) * k}) scale(${k})`,
+        (d) => `translate(${(d.x - v[0]) * k},${(d.y - v[1]) * k}) scale(${k})`,
       );
-      node.attr(
-        "transform",
-        (d) => `translate(${(d.x - v[0]) * k},${(d.y - v[1]) * k})`,
-      );
+      node.attr("transform", (d) => `translate(${(d.x - v[0]) * k},${(d.y - v[1]) * k})`);
       node.attr("r", (d) => d.r * k);
     }
 
@@ -370,20 +379,13 @@ export default function JsonCirclesPanel(
         .transition()
         .duration(750)
         .tween("zoom", () => {
-          const i = d3.interpolateZoom(view, [
-            focus.x,
-            focus.y,
-            focus.r * 2,
-          ]);
+          const i = d3.interpolateZoom(view, [focus.x, focus.y, focus.r * 2]);
           return (t) => zoomTo(i(t) as [number, number, number]);
         });
 
       label
         .filter(function (d) {
-          return (
-            d.parent === focus ||
-            (this as SVGGElement).style.display !== "none"
-          );
+          return d.parent === focus || (this as SVGGElement).style.display !== "none";
         })
         // d3's `.transition(other)` signature has invariant generics that
         // we can't satisfy from this call site without a deep rebuild of
@@ -392,12 +394,10 @@ export default function JsonCirclesPanel(
         .transition(transition as any)
         .style("opacity", (d) => (d.parent === focus ? 1 : 0))
         .on("start", function (d) {
-          if (d.parent === focus)
-            (this as SVGGElement).style.display = "";
+          if (d.parent === focus) (this as SVGGElement).style.display = "";
         })
         .on("end", function (d) {
-          if (d.parent !== focus)
-            (this as SVGGElement).style.display = "none";
+          if (d.parent !== focus) (this as SVGGElement).style.display = "none";
         });
     }
 
@@ -421,6 +421,7 @@ export default function JsonCirclesPanel(
     params.leafFill,
     params.panZoomMin,
     params.panZoomMax,
+    props.api.id,
   ]);
 
   useEffect(
@@ -435,17 +436,8 @@ export default function JsonCirclesPanel(
     <>
       <div className="panel-header json-circles-header">
         <div className="json-circles-controls">
-          <label title="Toggle [N] prefix on array items">
-            <input
-              type="checkbox"
-              checked={params.showArrayIndices}
-              onChange={(e) =>
-                updateParam("showArrayIndices", e.target.checked)
-              }
-            />
-            [N]
-          </label>
           <button
+            type="button"
             onClick={() => resetRef.current()}
             title="Reset view"
             className="json-circles-reset-btn"
@@ -458,10 +450,10 @@ export default function JsonCirclesPanel(
         {perfBlocked && (
           <div className="json-circles-perf-warning">
             <p>
-              <strong>{nodeCount.toLocaleString()}</strong> tree nodes detected
-              (threshold {params.nodeThreshold.toLocaleString()}).
+              <strong>{nodeCount.toLocaleString()}</strong> tree nodes detected (threshold{" "}
+              {params.nodeThreshold.toLocaleString()}).
             </p>
-            <button onClick={() => setBypassPerf(true)}>
+            <button type="button" onClick={() => setBypassPerf(true)}>
               Render anyway
             </button>
           </div>

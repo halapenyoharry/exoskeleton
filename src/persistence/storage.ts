@@ -32,8 +32,11 @@ import type { SerializedDockview } from "dockview-react";
 //       3D topological manifolds.
 //  11 — json-graph3d-inspect: text-sprite 3D graph with category colors
 //       and containment hulls.
-export const CURRENT_VERSION = 11;
+//  12 — textual-graph: 2D pan/zoom graph rendering nodes as their source
+//       passages with manual resize and discrete reveal levels.
+export const CURRENT_VERSION = 12;
 
+// biome-ignore lint/suspicious/noEmptyInterface: reserved preferences contract
 export interface Preferences {
   // Empty for now; reserved for theme, tab-position, etc. when those land.
 }
@@ -218,11 +221,7 @@ export function deleteWorkspace(state: AppStateV8, id: string): AppStateV8 {
   };
 }
 
-export function renameWorkspace(
-  state: AppStateV8,
-  id: string,
-  newName: string,
-): AppStateV8 {
+export function renameWorkspace(state: AppStateV8, id: string, newName: string): AppStateV8 {
   const target = state.workspaces[id];
   if (!target) return state;
 

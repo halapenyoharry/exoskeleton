@@ -11,7 +11,7 @@ const manifest: PanelManifest<TopologyExtractParams> = {
   description:
     "Ingestion furnace for the info2topo pipeline. Takes source text, " +
     "runs it through an AI provider (OpenRouter default), and pushes " +
-    "normalized-dyadic topology JSON to the json-bus.",
+    "normalized-dyadic topology JSON, which it puts on the bundle bus as a new bundle.",
 
   accent: "#e040fb",
   glyph: "⚗",

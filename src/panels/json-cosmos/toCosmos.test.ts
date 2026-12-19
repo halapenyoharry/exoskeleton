@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert";
-import type { DetectedGraph } from "../../data/json-utils/graphDetect.ts";
-import { colorForLayer } from "../../data/json-utils/layers.ts";
+import type { DetectedGraph } from "../../bundle/types.ts";
+import { colorForLayer } from "../../bundle/layers.ts";
 import { toCosmos } from "./toCosmos.ts";
 
 function parseExpectedHex(hex: string): [number, number, number] {
@@ -23,9 +23,9 @@ function parseExpectedHex(hex: string): [number, number, number] {
 test("toCosmos: index mapping and link pairs", () => {
   const graph: DetectedGraph = {
     nodes: [
-      { id: "alpha", label: "Alpha" },
-      { id: "beta", label: "Beta" },
-      { id: "gamma", label: "Gamma" },
+      { id: "alpha", label: "Alpha", kind: "node" },
+      { id: "beta", label: "Beta", kind: "node" },
+      { id: "gamma", label: "Gamma", kind: "node" },
     ],
     links: [
       { source: "alpha", target: "gamma", layer: "causal" },
@@ -59,8 +59,8 @@ test("toCosmos: index mapping and link pairs", () => {
 test("toCosmos: drops dangling links and counts how many were dropped", () => {
   const graph: DetectedGraph = {
     nodes: [
-      { id: "n0", label: "N0" },
-      { id: "n1", label: "N1" },
+      { id: "n0", label: "N0", kind: "node" },
+      { id: "n1", label: "N1", kind: "node" },
     ],
     links: [
       { source: "n0", target: "n1" },
@@ -81,11 +81,11 @@ test("toCosmos: drops dangling links and counts how many were dropped", () => {
 test("toCosmos: hex color parsing (#rgb, #rrggbb) and fallback to colorForLayer", () => {
   const graph: DetectedGraph = {
     nodes: [
-      { id: "short", label: "Short", color: "#f0a" },
-      { id: "long", label: "Long", color: "#12Abef" },
-      { id: "typed", label: "Typed", type: "concept", color: "not-a-hex" },
+      { id: "short", label: "Short", kind: "node", color: "#f0a" },
+      { id: "long", label: "Long", kind: "node", color: "#12Abef" },
+      { id: "typed", label: "Typed", kind: "node", type: "concept", color: "not-a-hex" },
       { id: "kindOnly", label: "KindOnly", kind: "hyperedge", color: "#12345" },
-      { id: "plain", label: "Plain" },
+      { id: "plain", label: "Plain", kind: "node" },
     ],
     links: [],
   };
@@ -111,7 +111,7 @@ test("toCosmos: hex color parsing (#rgb, #rrggbb) and fallback to colorForLayer"
 test("toCosmos: default sizes by kind and positive node.size override", () => {
   const graph: DetectedGraph = {
     nodes: [
-      { id: "defaultNode", label: "Default" },
+      { id: "defaultNode", label: "Default", kind: undefined as unknown as "node" },
       { id: "explicitNode", label: "Node", kind: "node" },
       { id: "hyper", label: "Hyper", kind: "hyperedge" },
       { id: "edgeNode", label: "EdgeNode", kind: "edge-as-node" },
@@ -131,6 +131,7 @@ test("toCosmos: seeded positions are deterministic and spread grows with sqrt(no
     nodes: Array.from({ length: count }, (_, i) => ({
       id: `n${i}`,
       label: `Node ${i}`,
+      kind: "node" as const,
     })),
     links: [],
   });
@@ -187,10 +188,7 @@ test("toCosmos: converts a 50,000-node / 100,000-link graph in under 2 seconds",
   assert.equal(out.links.length, linkCount * 2);
   assert.equal(out.linkColors.length, linkCount * 4);
   assert.equal(out.droppedLinks, 0);
-  assert.ok(
-    elapsedMs < 2000,
-    `Expected conversion under 2000ms, took ${elapsedMs.toFixed(1)}ms`,
-  );
+  assert.ok(elapsedMs < 2000, `Expected conversion under 2000ms, took ${elapsedMs.toFixed(1)}ms`);
 });
 
 test("toCosmos: reads color, size and category from attrs and the raw node, as graphDetect produces them", () => {
@@ -199,8 +197,19 @@ test("toCosmos: reads color, size and category from attrs and the raw node, as g
     nodes: [
       { id: "a", label: "A", kind: "node", attrs: { "i2t:kind": "person" }, data: { id: "a" } },
       { id: "b", label: "B", kind: "node", data: { id: "b", type: "group-3" } },
-      { id: "c", label: "C", kind: "node", data: { id: "c", group: "cluster-x", color: "#00ff00", size: 9 } },
-      { id: "d", label: "D", kind: "node", attrs: { "i2t:kind": "place", color: "#123456" }, data: { id: "d" } },
+      {
+        id: "c",
+        label: "C",
+        kind: "node",
+        data: { id: "c", group: "cluster-x", color: "#00ff00", size: 9 },
+      },
+      {
+        id: "d",
+        label: "D",
+        kind: "node",
+        attrs: { "i2t:kind": "place", color: "#123456" },
+        data: { id: "d" },
+      },
     ],
     links: [],
   };

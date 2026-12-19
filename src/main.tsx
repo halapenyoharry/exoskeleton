@@ -1,14 +1,14 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
-import { startJsonBusPersistence } from "./data/json-bus-persist";
+import { ensureInitialBundle } from "./bundle/index.ts";
 import "dockview-react/dist/styles/dockview.css";
 import "@xterm/xterm/css/xterm.css";
 import "./theme.css";
 
-// Load the stored JSON document library onto the bus (best-effort; panels
-// that mount first still see documents arrive through onJsonChange).
-void startJsonBusPersistence();
+// Seed the initial bundle (VITE_SEED_BUNDLE_URL, VITE_SEED_DOCUMENT_URL, or
+// berry-thief.src-bundle) onto the canonical bundle bus.
+void ensureInitialBundle();
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>

@@ -12,7 +12,7 @@
 //
 // What is NOT here matters as much as what is:
 //
-//   /json/*\/focus            focus is a verb; nothing asks what is focused
+//   /bundle/*/focus           focus is a verb; nothing asks what is focused
 //   /exoskeleton/clock/tick   24 PPQ of pure churn
 //   /exoskeleton/piano/*      notes are events; a retained note-on is a bug
 //
@@ -21,8 +21,4 @@
 import { retain } from "./retainer.ts";
 import { ADDR } from "./channels/codecs.ts";
 
-retain(ADDR.selectAny); // StatusBarPanel reads current selection on mount
-retain(ADDR.activeDoc); // panels mounting later need the current document
-retain(ADDR.graphsConnected); // the status bar renders this toggle on mount
-
-export {};
+retain(ADDR.bundleSelectAny); // per bundle: a pane mounting later shows its bundle's selection

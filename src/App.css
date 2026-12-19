@@ -6,7 +6,7 @@
   --accent-settings: #8896a0;
   --accent-piano: #f4c075;
   --accent-scope: #00ff7f;
-  --accent-json-edit: #59b8ff;
+  --accent-bundle-drawer: #59b8ff;
   --accent-json-tree: #00e5ff;
   --accent-json-circles: #ff4d8d;
   --accent-json-mass: #ffd166;
@@ -22,8 +22,9 @@
   --accent-procedural-recursive: #f26d85;
   --accent-procedural-manifold: #61c0ff;
   --accent-json-attention: #e879f9;
-  --accent-tldraw: #c6ff00;
   --accent-json-cosmos: #9fb3ff;
+  --accent-procedural-image: #f0b35a;
+  --accent-textual-graph: #7ee2a8;
 }
 
 .app-frame {
@@ -31,8 +32,8 @@
   inset: 0;
   background: #0d1326;
   /* PWA standalone / notched devices: keep content out of system bars. */
-  padding: env(safe-area-inset-top) env(safe-area-inset-right)
-    env(safe-area-inset-bottom) env(safe-area-inset-left);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
   box-sizing: border-box;
 }
 
@@ -116,10 +117,20 @@
   outline: none;
 }
 
-.panel-toolbar input { flex: 1; min-width: 100px; }
-.panel-toolbar button { cursor: pointer; }
-.panel-toolbar button:hover { color: var(--panel-accent, #18ffff); }
-.panel-toolbar button:disabled { color: #2a3a45; cursor: default; }
+.panel-toolbar input {
+  flex: 1;
+  min-width: 100px;
+}
+.panel-toolbar button {
+  cursor: pointer;
+}
+.panel-toolbar button:hover {
+  color: var(--panel-accent, #18ffff);
+}
+.panel-toolbar button:disabled {
+  color: #2a3a45;
+  cursor: default;
+}
 
 .panel-body {
   flex: 1;
@@ -373,6 +384,7 @@
 .dv-tabs-overflow-container,
 .dv-popover-anchor .dv-tabs-overflow-dropdown-default {
   max-height: calc(100vh - 56px);
+  /* biome-ignore lint/suspicious/noDuplicateProperties: 100vh fallback before 100dvh with safe-area-inset-bottom */
   max-height: calc(100dvh - 56px - env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -396,12 +408,15 @@
 /* Panels that declare panes: their controls live in the Paneview above the
    content, so the inline toolbar row is hidden. */
 .panel-pad[data-has-panes="true"] .panel-header,
-.panel-pad[data-has-panes="true"] .panel-toolbar { display: none; }
+.panel-pad[data-has-panes="true"] .panel-toolbar {
+  display: none;
+}
 
 /* Editor status line (path · dirty · flash): content-level, below the pill. */
 .editor-status {
   display: flex;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 4px 10px;
   align-items: center;
   padding: 4px 10px 2px 10px;
   font-size: 11px;

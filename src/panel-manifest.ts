@@ -159,7 +159,16 @@ export interface PanelMenuItem {
  * Each cell binds to a panel param of the same name.
  */
 export interface PaneCell {
-  type: "segmented" | "toggle" | "swatch" | "stepper" | "dial" | "select" | "action" | "text" | "menu";
+  type:
+    | "segmented"
+    | "toggle"
+    | "swatch"
+    | "stepper"
+    | "dial"
+    | "select"
+    | "action"
+    | "text"
+    | "menu";
   /** Panel param this cell reads and writes (value cells). */
   param?: string;
   /** action / text: the id sent to emitPanelMenu(panelId, action) on click. */
@@ -261,11 +270,11 @@ export interface PanelManifest<P extends Record<string, any> = Record<string, an
 
   /** Capabilities this panel USES when the host provides them but
    *  degrades gracefully without — e.g. piano still plays in-app with
-   *  no `osc.udp`; json-edit still edits with no `fs`. */
+   *  no `osc.udp`; bundle-drawer still lists loaded bundles with no `fs`. */
   optionalCapabilities?: CapabilityId[];
 
   /** Panel ids that should exist alongside this one for it to be useful
-   *  (e.g. every json viewer names `json-edit`, its json-bus producer).
+   *  (e.g. topology-extract names `json-dyadic`, a viewer for the bundle it puts on the bundle bus).
    *  Hosts add missing companions on install/add. Mirrors
    *  `RegistryEntry.companions` in persistence/default-layout.ts. */
   companions?: string[];

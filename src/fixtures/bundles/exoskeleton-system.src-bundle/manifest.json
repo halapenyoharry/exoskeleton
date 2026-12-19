@@ -1,0 +1,24 @@
+{
+  "slug": "exoskeleton-system",
+  "title": "Exoskeleton system map",
+  "author": null,
+  "kind": "document",
+  "rights": "harold",
+  "version": 1,
+  "files": {
+    "text": null,
+    "hypergraph": "exoskeleton-system.hypergraph.topothink.json",
+    "dyadic": null
+  },
+  "source": {
+    "origin": "src/fixtures/graphs/exoskeleton-system.json in Exoskeleton (hand-verified map of the Exoskeleton app: containment, state change, interactivity, reference), turned back into its hypergraph by dyadicToCanonical"
+  },
+  "counts": {
+    "nodes": 63,
+    "edges": 40,
+    "incidences": 168
+  },
+  "sha256": {
+    "exoskeleton-system.hypergraph.topothink.json": "d88e902c5947feccfefc609232047f575848dd01ac2b114c39e1da622bf8ab1a"
+  }
+}

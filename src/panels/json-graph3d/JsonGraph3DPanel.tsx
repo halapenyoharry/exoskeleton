@@ -6,29 +6,25 @@ import type { ForceGraphMethods } from "react-force-graph-3d";
 import SpriteText from "three-spritetext";
 import type { Object3D } from "three";
 import {
-  getActiveDocumentId,
-  onActiveDocumentIdChange,
-  areGraphsConnected,
-  onGraphsConnectionChange,
-  broadcastNodeSelection,
-  onNodeSelectionBroadcast,
-  broadcastNodeFocus,
-  onNodeFocusBroadcast,
+  broadcastBundleSelection,
+  onBundleSelection,
+  broadcastBundleFocus,
+  onBundleFocus,
 } from "../../osc/channels";
-import { type DetectedGraph } from "../../data/json-utils/graphDetect";
-import { useJsonDoc } from "../../data/useJsonDoc";
-import { getDocStats, getDetectedGraph } from "../../data/json-utils/docStats";
-import { useElementSize } from "../../useElementSize";
 import {
   buildLayerVisibility,
   colorForLayer,
-} from "../../data/json-utils/layers";
+  graphStats,
+  useBundleView,
+  type BundleViewParams,
+  type DetectedGraph,
+} from "../../bundle";
+import { useElementSize } from "../../useElementSize";
 import "./JsonGraph3DPanel.css";
 
 export type Graph3DLabelMode = "always" | "hover" | "never";
 
-export interface JsonGraph3DParams {
-  documentId: string;
+export interface JsonGraph3DParams extends BundleViewParams {
   dimensions: 2 | 3;
   particles: boolean;
   labelMode: Graph3DLabelMode;
@@ -60,7 +56,6 @@ export interface JsonGraph3DParams {
 }
 
 export const jsonGraph3DDefaults: JsonGraph3DParams = {
-  documentId: "default",
   dimensions: 3,
   particles: true,
   labelMode: "hover",
@@ -92,15 +87,9 @@ export const jsonGraph3DDefaults: JsonGraph3DParams = {
   fitDelayMs: 800,
   cooldownTicks: 150,
   showNavInfo: false,
-  // WebGL is the one renderer here built for big graphs; the gate is the
-  // fallback (malformed/absurd inputs), not the norm. Above BIG_GRAPH
-  // nodes the panel auto-degrades detail instead of blocking.
   nodeThreshold: 50000,
 };
 
-/** Node count above which scale-aware settings kick in: shorter cooldown,
- *  1px GL lines instead of cylinder links, no curvature/arrows/particles,
- *  lower sphere resolution. Cosmetic detail traded for interactivity. */
 const BIG_GRAPH = 5000;
 
 interface FGLink {
@@ -142,8 +131,7 @@ function attrsToHtml(
     .slice(0, maxAttrs)
     .map(([k, v]) => {
       const val = typeof v === "object" ? JSON.stringify(v) : String(v);
-      const truncated =
-        val.length > maxLen ? val.slice(0, maxLen - 3) + "..." : val;
+      const truncated = val.length > maxLen ? val.slice(0, maxLen - 3) + "..." : val;
       return `<div><span style="opacity:0.6">${escapeHtml(k)}</span>: ${escapeHtml(truncated)}</div>`;
     })
     .join("");
@@ -193,77 +181,41 @@ function annotateLinks(
   return out;
 }
 
-export default function JsonGraph3DPanel(
-  props: IDockviewPanelProps<JsonGraph3DParams>,
-) {
+export default function JsonGraph3DPanel(props: IDockviewPanelProps<JsonGraph3DParams>) {
   const params: JsonGraph3DParams = {
     ...jsonGraph3DDefaults,
     ...(props.params ?? {}),
   };
 
-  const updateParam = <K extends keyof JsonGraph3DParams>(
-    key: K,
-    value: JsonGraph3DParams[K],
-  ) => {
-    props.api.updateParameters({ ...params, [key]: value });
+  const updateParam = <K extends keyof JsonGraph3DParams>(key: K, value: JsonGraph3DParams[K]) => {
+    props.api.updateParameters({ [key]: value });
   };
 
-  const [activeDocId, setActiveDocId] = useState(params.documentId);
-  const [connected, setConnected] = useState(areGraphsConnected());
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const { bundle, bundleId, dyadic } = useBundleView(props.api, params, {
+    component: "json-graph3d",
+    title: props.api.title || "3d",
+  });
 
-  useEffect(() => {
-    return onGraphsConnectionChange(setConnected);
-  }, []);
-
-  useEffect(() => {
-    if (!connected) {
-      setActiveDocId(params.documentId);
-      return;
-    }
-    setActiveDocId(getActiveDocumentId());
-    return onActiveDocumentIdChange((id) => {
-      setActiveDocId(id);
-    });
-  }, [connected, params.documentId]);
-
-  // Visibility-aware doc subscription (hidden tabs buffer, not render).
-  const doc = useJsonDoc(props.api, activeDocId);
-
-  // Perf gate BEFORE the transform (cached stats read); bypass is
-  // session-only so it never persists into the saved layout.
+  // Perf gate BEFORE rendering; bypass stays session-only.
   const [bypassPerf, setBypassPerf] = useState(false);
-  const stats = doc === undefined ? null : getDocStats(doc);
-  const isGraph = stats?.isGraph ?? false;
-  const nodeCount = stats?.graphNodeCount ?? 0;
+  const stats = dyadic ? graphStats(dyadic) : null;
+  const nodeCount = stats?.nodeCount ?? 0;
+  const isGraph = nodeCount > 0;
   const perfBlocked = nodeCount > params.nodeThreshold && !bypassPerf;
   const bigGraph = nodeCount > BIG_GRAPH;
 
-  // Scale-aware effective settings. User params win below BIG_GRAPH;
-  // above it, the expensive cosmetics are clamped: linkWidth 0 renders
-  // 1px GL lines instead of per-link cylinder geometry, curvature 0
-  // avoids segmented curves, arrows/particles are per-link Objects that
-  // don't survive 30k links, and a shorter cooldown stops the force sim
-  // burning frames long after the shape has emerged.
   const fx = {
-    cooldownTicks: bigGraph
-      ? Math.min(params.cooldownTicks, 60)
-      : params.cooldownTicks,
+    cooldownTicks: bigGraph ? Math.min(params.cooldownTicks, 60) : params.cooldownTicks,
     curvature: bigGraph ? 0 : params.curvature,
     linkWidth: bigGraph ? 0 : params.linkWidth,
-    linkOpacity: bigGraph
-      ? Math.min(params.linkOpacity, 0.3)
-      : params.linkOpacity,
+    linkOpacity: bigGraph ? Math.min(params.linkOpacity, 0.3) : params.linkOpacity,
     particles: bigGraph ? false : params.particles,
     arrowLength: bigGraph ? 0 : params.arrowLength,
     nodeResolution: bigGraph ? 4 : 8,
   };
 
-  const graph = useMemo<DetectedGraph | null>(() => {
-    if (doc === undefined || perfBlocked) return null;
-    // Cached per document version — shared with the other graph viewers.
-    return getDetectedGraph(doc);
-  }, [doc, perfBlocked]);
+  const graph: DetectedGraph | null = dyadic && isGraph && !perfBlocked ? dyadic : null;
 
   useEffect(() => {
     const next = buildLayerVisibility(graph, params.layerVisibility);
@@ -277,9 +229,7 @@ export default function JsonGraph3DPanel(
   const size = useElementSize(containerRef);
 
   const prevFreezeRef = useRef(false);
-  const fgRef = useRef<ForceGraphMethods<FGNode, FGLink> | undefined>(
-    undefined,
-  );
+  const fgRef = useRef<ForceGraphMethods<FGNode, FGLink> | undefined>(undefined);
 
   const data = useMemo(() => {
     if (!graph) return { nodes: [] as FGNode[], links: [] as FGLink[] };
@@ -291,7 +241,6 @@ export default function JsonGraph3DPanel(
     }));
     const links = annotateLinks(graph.links, fx.curvature);
     return { nodes, links };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [graph, fx.curvature]);
 
   useEffect(() => {
@@ -328,9 +277,6 @@ export default function JsonGraph3DPanel(
         n.fy = undefined;
         n.fz = undefined;
       }
-      // Reheat only when freeze is released. Reheating on every data swap
-      // flips the library's engineRunning on before its (deferred) update has
-      // built `layout`, so layoutTick reads `undefined.tick`.
       if (prevFreezeRef.current) fgRef.current?.d3ReheatSimulation();
     }
     prevFreezeRef.current = params.freezeLayout;
@@ -347,39 +293,38 @@ export default function JsonGraph3DPanel(
   };
   useEffect(() => onPanelMenu(props.api.id, (id) => menuRef.current(id)), [props.api.id]);
 
-  // Listen for external Selection & Focus broadcasts
+  // Listen for external Selection & Focus broadcasts on this pane's bundle
   useEffect(() => {
-    const unsubSelection = onNodeSelectionBroadcast((event) => {
-      if (!areGraphsConnected() || event.sourcePanelId === props.api.id || event.documentId !== activeDocId) {
-        return;
-      }
+    if (!bundleId) return;
+    const unsubSelection = onBundleSelection((event) => {
+      if (event.sourcePanelId === props.api.id) return;
       setSelectedNodeId(event.nodeId);
-    });
+    }, bundleId);
 
-    const unsubFocus = onNodeFocusBroadcast((event) => {
-      if (!areGraphsConnected() || event.sourcePanelId === props.api.id || event.documentId !== activeDocId) {
-        return;
-      }
-      const target = data.nodes.find((n) => n.id === event.nodeId) as (FGNode & { x?: number; y?: number; z?: number }) | undefined;
+    const unsubFocus = onBundleFocus((event) => {
+      if (event.sourcePanelId === props.api.id) return;
+      const target = data.nodes.find((n) => n.id === event.nodeId) as
+        | (FGNode & { x?: number; y?: number; z?: number })
+        | undefined;
       if (target && target.x !== undefined && target.y !== undefined && fgRef.current) {
         const x = target.x;
         const y = target.y;
         const z = target.z ?? 0;
         const distance = 80;
-        const distRatio = 1 + distance / Math.hypot(x, y, z);
+        const distRatio = 1 + distance / Math.max(Math.hypot(x, y, z), 1e-6);
         fgRef.current.cameraPosition(
           { x: x * distRatio, y: y * distRatio, z: z * distRatio },
           target as { x: number; y: number; z: number },
-          1000
+          1000,
         );
       }
-    });
+    }, bundleId);
 
     return () => {
       unsubSelection();
       unsubFocus();
     };
-  }, [activeDocId, data, props.api.id]);
+  }, [bundleId, data, props.api.id]);
 
   const showInlineLabels = params.labelMode === "always";
   const tooltipsEnabled = params.labelMode !== "never";
@@ -390,12 +335,7 @@ export default function JsonGraph3DPanel(
         <div className="json-graph3d-controls">
           <select
             value={params.dimensions}
-            onChange={(e) =>
-              updateParam(
-                "dimensions",
-                Number(e.target.value) as 2 | 3,
-              )
-            }
+            onChange={(e) => updateParam("dimensions", Number(e.target.value) as 2 | 3)}
             title="2D or 3D layout"
           >
             <option value={2}>2D</option>
@@ -403,9 +343,7 @@ export default function JsonGraph3DPanel(
           </select>
           <select
             value={params.labelMode}
-            onChange={(e) =>
-              updateParam("labelMode", e.target.value as Graph3DLabelMode)
-            }
+            onChange={(e) => updateParam("labelMode", e.target.value as Graph3DLabelMode)}
             title="Label visibility mode"
           >
             <option value="always">always</option>
@@ -429,6 +367,7 @@ export default function JsonGraph3DPanel(
             freeze
           </label>
           <button
+            type="button"
             onClick={resetView}
             title="Fit graph to view"
             className="json-graph3d-reset-btn"
@@ -440,25 +379,23 @@ export default function JsonGraph3DPanel(
       <div className="panel-body json-graph3d-body" ref={containerRef}>
         {!isGraph && (
           <div className="json-graph3d-empty">
-            {doc === undefined
-              ? "Waiting for JSON…"
-              : "No graph structure detected in this JSON."}
+            {bundle === undefined ? "Waiting for bundle…" : "No graph nodes in this bundle view."}
           </div>
         )}
         {isGraph && perfBlocked && (
           <div className="json-graph3d-perf-warning">
             <p>
-              <strong>{nodeCount.toLocaleString()}</strong> nodes detected
-              (threshold {params.nodeThreshold.toLocaleString()}).
+              <strong>{nodeCount.toLocaleString()}</strong> nodes detected (threshold{" "}
+              {params.nodeThreshold.toLocaleString()}).
             </p>
-            <button onClick={() => setBypassPerf(true)}>
+            <button type="button" onClick={() => setBypassPerf(true)}>
               Render anyway
             </button>
           </div>
         )}
         {isGraph && !perfBlocked && size.width > 0 && size.height > 0 && (
           <ForceGraph3D<FGNode, FGLink>
-            key={activeDocId}
+            key={bundleId ?? "none"}
             ref={fgRef}
             graphData={data}
             width={size.width}
@@ -474,41 +411,35 @@ export default function JsonGraph3DPanel(
                 : (params.nodeKindColors[n.kind ?? "node"] ?? "#00e5ff")
             }
             onNodeHover={(node) => {
-              if (areGraphsConnected()) {
-                broadcastNodeSelection(activeDocId, node ? node.id : null, props.api.id, node ? node.name : undefined);
+              if (bundleId) {
+                broadcastBundleSelection(
+                  bundleId,
+                  node ? node.id : null,
+                  props.api.id,
+                  node ? node.name : undefined,
+                );
               }
               setSelectedNodeId(node ? node.id : null);
             }}
             onNodeClick={(node) => {
-              if (node && areGraphsConnected()) {
-                broadcastNodeFocus(activeDocId, node.id, props.api.id);
+              if (node && bundleId) {
+                broadcastBundleFocus(bundleId, node.id, props.api.id);
               }
             }}
             nodeOpacity={params.nodeOpacity}
             nodeLabel={
               tooltipsEnabled
                 ? (n) =>
-                    attrsToHtml(
-                      n.attrs,
-                      n.name,
-                      params.tooltipMaxAttrs,
-                      params.tooltipValueMaxLen,
-                    )
+                    attrsToHtml(n.attrs, n.name, params.tooltipMaxAttrs, params.tooltipValueMaxLen)
                 : () => ""
             }
-            linkColor={(l) =>
-              l.layer ? colorForLayer(l.layer) : "rgba(0, 229, 255, 0.45)"
-            }
+            linkColor={(l) => (l.layer ? colorForLayer(l.layer) : "rgba(0, 229, 255, 0.45)")}
             linkOpacity={fx.linkOpacity}
             linkWidth={fx.linkWidth}
-            linkVisibility={(l) =>
-              !l.layer || params.layerVisibility[l.layer] !== false
-            }
+            linkVisibility={(l) => !l.layer || params.layerVisibility[l.layer] !== false}
             linkCurvature={(l) => l.curvature}
             linkCurveRotation={(l) => l.rotation}
-            linkDirectionalArrowLength={(l) =>
-              l.directed ? fx.arrowLength : 0
-            }
+            linkDirectionalArrowLength={(l) => (l.directed ? fx.arrowLength : 0)}
             linkDirectionalArrowRelPos={params.arrowRelPos}
             linkDirectionalArrowColor={(l) =>
               l.layer ? colorForLayer(l.layer) : "rgba(0, 229, 255, 0.8)"
@@ -522,9 +453,7 @@ export default function JsonGraph3DPanel(
             }
             linkDirectionalParticleWidth={params.particleWidth}
             linkDirectionalParticleSpeed={params.particleSpeed}
-            linkDirectionalParticleColor={(l) =>
-              l.layer ? colorForLayer(l.layer) : "#00e5ff"
-            }
+            linkDirectionalParticleColor={(l) => (l.layer ? colorForLayer(l.layer) : "#00e5ff")}
             linkLabel={
               tooltipsEnabled
                 ? (l) =>
@@ -539,10 +468,7 @@ export default function JsonGraph3DPanel(
             linkThreeObjectExtend={showInlineLabels}
             linkThreeObject={
               showInlineLabels
-                ? ((l: FGLink) => {
-                    // Spokes of a reified relation carry a role, not a
-                    // label; without this fallback "always" drew empty
-                    // sprites on every TopoThink dyadic document.
+                ? (l: FGLink) => {
                     const sprite = new SpriteText(l.label || l.role || "");
                     sprite.color = "#7ddff5";
                     sprite.textHeight = params.inlineLabelTextHeight;
@@ -550,7 +476,7 @@ export default function JsonGraph3DPanel(
                     sprite.padding = params.inlineLabelPadding;
                     sprite.borderRadius = 2;
                     return sprite as unknown as Object3D;
-                  })
+                  }
                 : undefined
             }
             linkPositionUpdate={
@@ -561,10 +487,7 @@ export default function JsonGraph3DPanel(
                       y: start.y + (end.y - start.y) / 2,
                       z: start.z + (end.z - start.z) / 2,
                     };
-                    Object.assign(
-                      (sprite as unknown as { position: typeof mid }).position,
-                      mid,
-                    );
+                    Object.assign((sprite as unknown as { position: typeof mid }).position, mid);
                   }
                 : undefined
             }

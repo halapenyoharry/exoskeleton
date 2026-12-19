@@ -9,18 +9,15 @@ import {
 import { listen } from "@tauri-apps/api/event";
 import ColoredTab from "./ColoredTab";
 import Watermark from "./Watermark";
-import {
-  LeftHeaderActions,
-  RightHeaderActions,
-  closeBackClosers,
-} from "./HeaderActions";
+import { LeftHeaderActions, RightHeaderActions, closeBackClosers } from "./HeaderActions";
 import EditorPanel from "./panels/EditorPanel";
 import TerminalPanel from "./panels/TerminalPanel";
 import LanWebview from "./panels/LanWebview";
 import TempoClockPanel from "./panels/tempo-clock/TempoClockPanel";
 import SettingsPanel from "./panels/settings/SettingsPanel";
 import PianoPanel from "./panels/piano/PianoPanel";
-import JsonEditPanel from "./panels/json-edit/JsonEditPanel";
+import BundleDrawerPanel, { BundleDrawerContext } from "./panels/bundle-drawer/BundleDrawerPanel";
+import { createBundleDrawerDriver } from "./bundle/drawer-driver";
 import JsonTreePanel from "./panels/json-tree/JsonTreePanel";
 import JsonCirclesPanel from "./panels/json-circles/JsonCirclesPanel";
 import JsonGraphPanel from "./panels/json-graph/JsonGraphPanel";
@@ -34,14 +31,14 @@ import { loadDeckOptIn, saveDeckOptIn } from "./chrome-settings";
 import { DECK_QUERY, buildDeckLayout, reconcileLayouts } from "./persistence/deck";
 import { exoPanel } from "./PanelRoot";
 import {
-  addOrFocusPanel,
   applyWorkspaceState,
   buildDefaultLayout,
-  buildPreset,
   ensureStatusBar,
   migrateLayout,
   migrateSavedLayout,
   repairLayout,
+  resetLayout,
+  spawnPanelInstance,
 } from "./persistence/default-layout";
 import {
   createWorkspace,
@@ -72,31 +69,36 @@ import {
   toggleDocument,
 } from "./persistence/document-edge";
 import { appStorage } from "./persistence/app-storage";
+import { captureLiveLayout } from "./persistence/live-state";
 import { createDebounce } from "./utils/debounce";
 import { errorText, inTauri, saveTextFile } from "./utils/file-io";
-import { defaultPresetId, isWebRuntime, presets } from "./persistence/presets";
-import {
-  parseWorkspaceDocument,
-  serializeWorkspaceDocument,
-} from "./persistence/workspace-file";
+import { DEFAULT_PRESET_ID, isWebRuntime, presets } from "./persistence/presets";
+import { parseWorkspaceDocument, serializeWorkspaceDocument } from "./persistence/workspace-file";
 import "./App.css";
 
 // Lazy-loaded heavy visualization panels for optimal initial startup performance
 const JsonCytoscapePanel = lazy(() => import("./panels/json-cytoscape/JsonCytoscapePanel"));
 const JsonGraph3DPanel = lazy(() => import("./panels/json-graph3d/JsonGraph3DPanel"));
-const JsonGraph3DInspectPanel = lazy(() => import("./panels/json-graph3d-inspect/JsonGraph3DInspectPanel"));
+const JsonGraph3DInspectPanel = lazy(
+  () => import("./panels/json-graph3d-inspect/JsonGraph3DInspectPanel"),
+);
 const JsonDyadicPanel = lazy(() => import("./panels/json-dyadic/JsonDyadicPanel"));
 const JsonMassPanel = lazy(() => import("./panels/json-mass/JsonMassPanel"));
 const JsonAttentionPanel = lazy(() => import("./panels/json-attention/JsonAttentionPanel"));
 const ScopePanel = lazy(() => import("./panels/scope/ScopePanel"));
 const TopologyExtractPanel = lazy(() => import("./panels/topology-extract/TopologyExtractPanel"));
 const ProceduralControlPanel = lazy(() => import("./panels/procedural-visuals-suite/ControlPanel"));
-const BouncingBallsPanel = lazy(() => import("./panels/procedural-visuals-suite/BouncingBallsPanel"));
+const BouncingBallsPanel = lazy(
+  () => import("./panels/procedural-visuals-suite/BouncingBallsPanel"),
+);
 const FountainPanel = lazy(() => import("./panels/procedural-visuals-suite/FountainPanel"));
-const RecursiveSubdivisionPanel = lazy(() => import("./panels/procedural-visuals-suite/RecursiveSubdivisionPanel"));
+const RecursiveSubdivisionPanel = lazy(
+  () => import("./panels/procedural-visuals-suite/RecursiveSubdivisionPanel"),
+);
 const ManifoldPanel = lazy(() => import("./panels/procedural-visuals-suite/ManifoldPanel"));
-const TldrawPanel = lazy(() => import("./panels/tldraw/TldrawPanel"));
+const ProceduralImagePanel = lazy(() => import("./panels/procedural-image/ProceduralImagePanel"));
 const JsonCosmosPanel = lazy(() => import("./panels/json-cosmos/JsonCosmosPanel"));
+const TextualGraphPanel = lazy(() => import("./panels/textual-graph/TextualGraphPanel"));
 
 function lazyPanel(Component: React.ComponentType<any>, accent: string) {
   const Wrapped = exoPanel(Component, accent);
@@ -113,44 +115,50 @@ function lazyPanel(Component: React.ComponentType<any>, accent: string) {
 // Each entry is wrapped with `exoPanel(Component, accent)` or `lazyPanel` so the host
 // (not the panel) owns positioning and the accent stripe.
 const components = {
-  blank:           exoPanel(BlankPanel,         "var(--accent-settings)"),
-  menu:            exoPanel(MenuPanel,          "var(--accent-settings)"),
-  editor:          exoPanel(EditorPanel,        "var(--accent-editor)"),
-  terminal:        exoPanel(TerminalPanel,      "var(--accent-terminal)"),
-  webview:         exoPanel(LanWebview,         "var(--accent-webview)"),
-  "tempo-clock":   exoPanel(TempoClockPanel,    "var(--accent-tempo-clock)"),
-  settings:        exoPanel(SettingsPanel,      "var(--accent-settings)"),
-  piano:           exoPanel(PianoPanel,         "var(--accent-piano)"),
-  scope:           lazyPanel(ScopePanel,        "var(--accent-scope)"),
-  "json-edit":     exoPanel(JsonEditPanel,      "var(--accent-json-edit)"),
-  "json-tree":     exoPanel(JsonTreePanel,      "var(--accent-json-tree)"),
-  "json-circles":  exoPanel(JsonCirclesPanel,   "var(--accent-json-circles)"),
-  "json-mass":     lazyPanel(JsonMassPanel,     "var(--accent-json-mass)"),
-  "json-cytoscape":lazyPanel(JsonCytoscapePanel, "var(--accent-json-cytoscape)"),
-  "json-graph":    exoPanel(JsonGraphPanel,     "var(--accent-json-graph)"),
-  "json-graph3d":  lazyPanel(JsonGraph3DPanel,  "var(--accent-json-graph3d)"),
+  blank: exoPanel(BlankPanel, "var(--accent-settings)"),
+  menu: exoPanel(MenuPanel, "var(--accent-settings)"),
+  editor: exoPanel(EditorPanel, "var(--accent-editor)"),
+  terminal: exoPanel(TerminalPanel, "var(--accent-terminal)"),
+  webview: exoPanel(LanWebview, "var(--accent-webview)"),
+  "tempo-clock": exoPanel(TempoClockPanel, "var(--accent-tempo-clock)"),
+  settings: exoPanel(SettingsPanel, "var(--accent-settings)"),
+  piano: exoPanel(PianoPanel, "var(--accent-piano)"),
+  scope: lazyPanel(ScopePanel, "var(--accent-scope)"),
+  "bundle-drawer": exoPanel(BundleDrawerPanel, "var(--accent-bundle-drawer)"),
+  "json-tree": exoPanel(JsonTreePanel, "var(--accent-json-tree)"),
+  "json-circles": exoPanel(JsonCirclesPanel, "var(--accent-json-circles)"),
+  "json-mass": lazyPanel(JsonMassPanel, "var(--accent-json-mass)"),
+  "json-cytoscape": lazyPanel(JsonCytoscapePanel, "var(--accent-json-cytoscape)"),
+  "json-graph": exoPanel(JsonGraphPanel, "var(--accent-json-graph)"),
+  "json-graph3d": lazyPanel(JsonGraph3DPanel, "var(--accent-json-graph3d)"),
   "json-graph3d-inspect": lazyPanel(JsonGraph3DInspectPanel, "var(--accent-json-graph3d-inspect)"),
-  "json-dyadic":   lazyPanel(JsonDyadicPanel,   "var(--accent-json-dyadic)"),
-  "text-viewer":   exoPanel(TextViewerPanel,    "var(--accent-editor)"),
+  "json-dyadic": lazyPanel(JsonDyadicPanel, "var(--accent-json-dyadic)"),
+  "text-viewer": exoPanel(TextViewerPanel, "var(--accent-editor)"),
   "topology-extract": lazyPanel(TopologyExtractPanel, "var(--accent-topology-extract)"),
-  "procedural-visuals-control":     lazyPanel(ProceduralControlPanel,    "var(--accent-procedural-control)"),
-  "procedural-visuals-balls":       lazyPanel(BouncingBallsPanel,        "var(--accent-procedural-balls)"),
-  "procedural-visuals-fountain":    lazyPanel(FountainPanel,             "var(--accent-procedural-fountain)"),
-  "procedural-visuals-recursive":   lazyPanel(RecursiveSubdivisionPanel, "var(--accent-procedural-recursive)"),
-  "procedural-visuals-manifold": lazyPanel(ManifoldPanel,  "var(--accent-procedural-manifold)"),
-  "json-attention":lazyPanel(JsonAttentionPanel,"var(--accent-json-attention)"),
-  tldraw:          lazyPanel(TldrawPanel,       "var(--accent-tldraw)"),
-  "json-cosmos":   lazyPanel(JsonCosmosPanel,   "var(--accent-json-cosmos)"),
+  "procedural-visuals-control": lazyPanel(
+    ProceduralControlPanel,
+    "var(--accent-procedural-control)",
+  ),
+  "procedural-visuals-balls": lazyPanel(BouncingBallsPanel, "var(--accent-procedural-balls)"),
+  "procedural-visuals-fountain": lazyPanel(FountainPanel, "var(--accent-procedural-fountain)"),
+  "procedural-visuals-recursive": lazyPanel(
+    RecursiveSubdivisionPanel,
+    "var(--accent-procedural-recursive)",
+  ),
+  "procedural-visuals-manifold": lazyPanel(ManifoldPanel, "var(--accent-procedural-manifold)"),
+  "json-attention": lazyPanel(JsonAttentionPanel, "var(--accent-json-attention)"),
+  "json-cosmos": lazyPanel(JsonCosmosPanel, "var(--accent-json-cosmos)"),
+  "procedural-image": lazyPanel(ProceduralImagePanel, "var(--accent-procedural-image)"),
   // Registered raw (no exoPanel wrapper) on purpose: the status bar owns
   // its full-width chrome and doesn't take the accent-stripe convention.
   "status-bar-panel": StatusBarPanel,
+  "textual-graph": lazyPanel(TextualGraphPanel, "var(--accent-textual-graph)"),
 };
 
 // Persistence backend for this runtime: the Tauri store in the desktop app,
 // localStorage in a browser tab (where the Tauri store doesn't exist and
 // every reload used to fall back to the default layout).
 const storage = appStorage;
-
 
 /** Deck is opt-in: a phone shows the grid unless "One pane at a time" is on. */
 function wantsDeck(): boolean {
@@ -161,7 +169,9 @@ function wantsDeck(): boolean {
  *  reconciled with the grid (panels added/removed on desktop follow), or a
  *  fresh deck built from the grid. */
 function deckLayoutFor(ws: Workspace) {
-  return ws.mobileLayout ? reconcileLayouts(ws.mobileLayout, ws.layout) : buildDeckLayout(ws.layout);
+  return ws.mobileLayout
+    ? reconcileLayouts(ws.mobileLayout, ws.layout)
+    : buildDeckLayout(ws.layout);
 }
 
 export default function App() {
@@ -177,6 +187,7 @@ export default function App() {
   }, [appState]);
 
   const mainApiRef = useRef<DockviewApi | null>(null);
+  const bundleDrawerDriver = useRef(createBundleDrawerDriver(() => mainApiRef.current)).current;
   const [isStatusBarVisible, setIsStatusBarVisible] = useState(false);
   // Deck (phone) mode: single group of pills. Ref for handlers, state for render.
   const deckModeRef = useRef(false);
@@ -190,28 +201,37 @@ export default function App() {
   const collapsingRef = useRef(false);
   const mruRef = useRef<string[]>([]);
   // The ⊞ menu (add panel / workspaces) and settings are tabs in the
-  // document edge (left), beside json-edit; see ensureEdgeTabs.
+  // document edge (left), beside the bundles drawer; see ensureEdgeTabs.
 
   // Preferences state. Currently empty (see Preferences interface in
   // storage.ts); included in the save so future fields persist automatically.
   const prefsRef = useRef<AppStateV8["preferences"]>({});
 
-  // Single debounced save. Reads the live api ref + current AppStateV8 each tick.
-  const save = useRef(
-    createDebounce(() => {
-      const raw = mainApiRef.current?.toJSON();
-      const main = raw && stripTransientPanels(raw);
-      const current = appStateRef.current;
-      if (!main || !current) return;
-      const next = updateActiveWorkspaceLayout(
-        current,
-        main,
-        deckModeRef.current ? "mobileLayout" : "layout",
-      );
-      appStateRef.current = next;
-      storage.save(next);
-    }, 400),
-  ).current;
+  // Writes the screen's layout into the open workspace and saves it. Reads
+  // the live api ref + current AppStateV8 each time; refs only, so the first
+  // render's copy is always right.
+  function commitLive(): AppStateV8 | null {
+    const next = captureLiveLayout(
+      appStateRef.current,
+      mainApiRef.current?.toJSON(),
+      deckModeRef.current,
+    );
+    if (!next) return null;
+    appStateRef.current = next;
+    storage.save(next);
+    return next;
+  }
+
+  // Single debounced save.
+  const save = useRef(createDebounce(commitLive, 400)).current;
+
+  /** The saved state with the open workspace as it is on screen right now.
+   *  Handlers that leave, copy or export the workspace build from this, not
+   *  from `appState`, which is only the state as it was when last opened. */
+  function liveState(): AppStateV8 | null {
+    save.cancel();
+    return commitLive() ?? appStateRef.current ?? appState ?? null;
+  }
 
   // Flush pending save immediately on window unload or Tauri window close.
   useEffect(() => {
@@ -268,6 +288,8 @@ export default function App() {
       const detail = (e as CustomEvent).detail;
       if (detail && isCompatible(detail)) {
         const v8 = migrateToV8(detail);
+        save.cancel(); // a pending save is of the state being replaced
+        appStateRef.current = v8;
         setAppState(v8);
         const activeWs = getActiveWorkspace(v8);
         if (mainApiRef.current && activeWs) {
@@ -465,7 +487,8 @@ export default function App() {
       };
     }
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "j") return;
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "j")
+        return;
       e.preventDefault();
       toggleDocumentNow();
     };
@@ -500,10 +523,7 @@ export default function App() {
         // cleared state — a real UX trap for library-panel installs.
         migrateLayout(event.api, appState.version);
       } catch (e) {
-        console.warn(
-          "[exoskeleton] main fromJSON failed, falling back to defaults:",
-          e,
-        );
+        console.warn("[exoskeleton] main fromJSON failed, falling back to defaults:", e);
         // fromJSON can partially apply before throwing; clear the wreckage
         // so buildDefaultLayout starts from a clean grid.
         event.api.clear();
@@ -629,8 +649,11 @@ export default function App() {
 
   function handleSwitchWorkspace(id: string) {
     if (!appState || id === appState.activeWorkspaceId) return;
-    save.flush();
-    const next = switchWorkspace(appState, id);
+    const live = liveState();
+    if (!live) return;
+    const next = switchWorkspace(live, id);
+    appStateRef.current = next;
+    storage.save(next);
     setAppState(next);
     const targetWs = next.workspaces[id];
     if (targetWs && mainApiRef.current) {
@@ -643,8 +666,11 @@ export default function App() {
     if (!appState) return;
     const name = window.prompt("New Workspace Name:", "New Workspace");
     if (!name || !name.trim()) return;
-    save.flush();
-    const { state: next, workspace: newWs } = createWorkspace(appState, name);
+    const live = liveState();
+    if (!live) return;
+    const { state: next, workspace: newWs } = createWorkspace(live, name);
+    appStateRef.current = next;
+    storage.save(next);
     setAppState(next);
     if (mainApiRef.current) {
       applyWs(mainApiRef.current, newWs, next.version);
@@ -654,24 +680,31 @@ export default function App() {
 
   function handleRenameWorkspace() {
     if (!appState) return;
-    const activeWs = getActiveWorkspace(appState);
+    const live = liveState();
+    if (!live) return;
+    const activeWs = getActiveWorkspace(live);
     const name = window.prompt("Rename Workspace:", activeWs.name);
     if (!name || !name.trim() || name.trim() === activeWs.name) return;
-    const next = renameWorkspace(appState, activeWs.id, name);
+    const next = renameWorkspace(live, activeWs.id, name);
+    appStateRef.current = next;
+    storage.save(next); // a rename changes no layout, so nothing else would save it
     setAppState(next);
   }
 
   function handleDeleteWorkspace() {
     if (!appState) return;
-    const activeWs = getActiveWorkspace(appState);
-    const all = listWorkspaces(appState);
+    const live = liveState();
+    if (!live) return;
+    const activeWs = getActiveWorkspace(live);
+    const all = listWorkspaces(live);
     if (all.length <= 1) {
       alert("Cannot delete the only remaining workspace.");
       return;
     }
     if (window.confirm(`Delete workspace "${activeWs.name}"?`)) {
-      save.flush();
-      const next = deleteWorkspace(appState, activeWs.id);
+      const next = deleteWorkspace(liveState() ?? live, activeWs.id);
+      appStateRef.current = next;
+      storage.save(next);
       setAppState(next);
       const nextActiveWs = getActiveWorkspace(next);
       if (nextActiveWs && mainApiRef.current) {
@@ -682,9 +715,9 @@ export default function App() {
 
   async function handleExportWorkspace() {
     if (!appState) return;
-    save.flush();
+    const live = liveState();
     closeMenu();
-    const activeWs = getActiveWorkspace(appState);
+    const activeWs = getActiveWorkspace(live ?? appState);
     const jsonStr = serializeWorkspaceDocument(activeWs);
     const safeName = activeWs.name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
     try {
@@ -709,15 +742,18 @@ export default function App() {
           const raw = event.target?.result as string;
           const importedWs = parseWorkspaceDocument(raw);
           if (!appState) return;
-          save.flush();
+          const live = liveState();
+          if (!live) return;
           const newId = `ws_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
           const workspaceToInsert = { ...importedWs, id: newId, updatedAt: Date.now() };
           const { state: next, workspace: created } = createWorkspace(
-            appState,
+            live,
             workspaceToInsert.name,
             workspaceToInsert.layout,
             workspaceToInsert.mobileLayout,
           );
+          appStateRef.current = next;
+          storage.save(next);
           setAppState(next);
           if (mainApiRef.current) {
             applyWs(mainApiRef.current, created, next.version);
@@ -734,7 +770,7 @@ export default function App() {
 
   function handleOpenWorkspaceInNewWindow(workspaceId: string, e: React.MouseEvent) {
     e.stopPropagation();
-    save.flush();
+    liveState();
     invoke("open_workspace_window", { workspaceId }).catch((err) => {
       console.error("[exoskeleton] failed to open workspace window:", err);
     });
@@ -750,14 +786,15 @@ export default function App() {
     activeWorkspaceId: appState?.activeWorkspaceId ?? "",
     isPanelOpen: (id) => !!mainApiRef.current?.getPanel(id),
     addPanel: (id) => {
-      if (mainApiRef.current) addOrFocusPanel(mainApiRef.current, id);
+      if (mainApiRef.current) spawnPanelInstance(mainApiRef.current, id);
       closeMenu();
     },
     switchWorkspace: handleSwitchWorkspace,
     createWorkspace: handleCreateWorkspace,
     renameWorkspace: handleRenameWorkspace,
     deleteWorkspace: handleDeleteWorkspace,
-    openWorkspaceInNewWindow: (id) => handleOpenWorkspaceInNewWindow(id, { stopPropagation() {} } as React.MouseEvent),
+    openWorkspaceInNewWindow: (id) =>
+      handleOpenWorkspaceInNewWindow(id, { stopPropagation() {} } as React.MouseEvent),
     exportWorkspace: handleExportWorkspace,
     importWorkspace: handleImportWorkspace,
     resetLayout: () => {
@@ -765,11 +802,10 @@ export default function App() {
       if (!api) return;
       if (
         window.confirm(
-          `Reset layout to default (${presets.find((p) => p.id === defaultPresetId())?.name ?? "Blank Canvas"})? Any unsaved panel position changes will be cleared.`,
+          `Reset layout to default (${presets.find((p) => p.id === DEFAULT_PRESET_ID)?.name ?? "Blank Canvas"})? Any unsaved panel position changes will be cleared.`,
         )
       ) {
-        api.clear();
-        buildPreset(api, defaultPresetId());
+        resetLayout(api);
         if (deckModeRef.current && appStateRef.current) {
           // The preset is a grid: it becomes the desktop layout, and the
           // deck is rebuilt from it.
@@ -825,28 +861,31 @@ export default function App() {
 
   return (
     <MenuContext.Provider value={menuActions}>
-    <div className={`app-frame${deckMode ? " exo-deck" : ""}${phone ? " exo-phone" : ""}`}>
-      <DockviewReact
-        components={components}
-        theme={themeGithubDark}
-        // — chrome slots: see ColoredTab.tsx, Watermark.tsx, HeaderActions.tsx —
-        defaultTabComponent={ColoredTab}
-        leftHeaderActionsComponent={LeftHeaderActions}
-        watermarkComponent={Watermark}
-        rightHeaderActionsComponent={RightHeaderActions}
-        floatingGroupBounds="boundedWithinViewport"
-        onReady={onMainReady}
-      />
-      {!isStatusBarVisible && !deckMode && mainApiRef.current && (
-        <button
-          className="status-bar-summoner-btn"
-          onClick={() => mountStatusBar(mainApiRef.current!)}
-          title="Summon Astromech Status Bar"
-        >
-          ⌬
-        </button>
-      )}
-    </div>
+      <BundleDrawerContext.Provider value={bundleDrawerDriver}>
+        <div className={`app-frame${deckMode ? " exo-deck" : ""}${phone ? " exo-phone" : ""}`}>
+          <DockviewReact
+            components={components}
+            theme={themeGithubDark}
+            // — chrome slots: see ColoredTab.tsx, Watermark.tsx, HeaderActions.tsx —
+            defaultTabComponent={ColoredTab}
+            leftHeaderActionsComponent={LeftHeaderActions}
+            watermarkComponent={Watermark}
+            rightHeaderActionsComponent={RightHeaderActions}
+            floatingGroupBounds="boundedWithinViewport"
+            onReady={onMainReady}
+          />
+          {!isStatusBarVisible && !deckMode && mainApiRef.current && (
+            <button
+              type="button"
+              className="status-bar-summoner-btn"
+              onClick={() => mountStatusBar(mainApiRef.current!)}
+              title="Summon Astromech Status Bar"
+            >
+              ⌬
+            </button>
+          )}
+        </div>
+      </BundleDrawerContext.Provider>
     </MenuContext.Provider>
   );
 }

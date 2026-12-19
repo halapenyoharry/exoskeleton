@@ -1,18 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import * as d3 from "d3";
 import {
-  areGraphsConnected,
-  broadcastNodeFocus,
-  broadcastNodeSelection,
-  getActiveDocumentId,
-  onActiveDocumentIdChange,
-  onGraphsConnectionChange,
-  onNodeFocusBroadcast,
-  onNodeSelectionBroadcast,
+  broadcastBundleFocus,
+  broadcastBundleSelection,
+  onBundleFocus,
+  onBundleSelection,
 } from "../../osc/channels";
-import { useJsonDoc } from "../../data/useJsonDoc";
-import { getDetectedGraph, getDocStats } from "../../data/json-utils/docStats";
+import { graphStats, useBundleView, type BundleViewParams } from "../../bundle";
 import { useElementSize } from "../../useElementSize";
 import {
   buildField,
@@ -40,13 +35,12 @@ import "./JsonAttentionPanel.css";
  * grows without the token going anywhere. The geometry you see at any
  * moment is the history of where attention has been.
  *
- * Synced by identity over the json-bus like the other graph panels:
+ * Synced by identity over its bundle's OSC channel like the other graph panels:
  * hover broadcasts a selection, click broadcasts a focus, and an
  * incoming focus from another panel sends attention there.
  */
 
-export interface JsonAttentionParams {
-  documentId: string;
+export interface JsonAttentionParams extends BundleViewParams {
   mode: WalkMode;
   /** Milliseconds between hops in walk mode / ticks in dwell mode. */
   hopMs: number;
@@ -62,7 +56,6 @@ export interface JsonAttentionParams {
 }
 
 export const jsonAttentionDefaults: JsonAttentionParams = {
-  documentId: "default",
   mode: "walk",
   hopMs: 700,
   gravityBias: defaultRules.gravityBias,
@@ -93,9 +86,7 @@ interface Token {
   trail: { x: number; y: number }[];
 }
 
-export default function JsonAttentionPanel(
-  props: IDockviewPanelProps<JsonAttentionParams>,
-) {
+export default function JsonAttentionPanel(props: IDockviewPanelProps<JsonAttentionParams>) {
   const params: JsonAttentionParams = {
     ...jsonAttentionDefaults,
     ...(props.params ?? {}),
@@ -105,33 +96,20 @@ export default function JsonAttentionPanel(
     key: K,
     value: JsonAttentionParams[K],
   ) => {
-    props.api.updateParameters({ ...params, [key]: value });
+    props.api.updateParameters({ [key]: value });
   };
 
-  // ─── document following (same contract as the other graph viewers) ───
-  const [activeDocId, setActiveDocId] = useState(params.documentId);
-  const [connected, setConnected] = useState(areGraphsConnected());
-  useEffect(() => onGraphsConnectionChange(setConnected), []);
-  useEffect(() => {
-    if (!connected) {
-      setActiveDocId(params.documentId);
-      return;
-    }
-    setActiveDocId(getActiveDocumentId());
-    return onActiveDocumentIdChange(setActiveDocId);
-  }, [connected, params.documentId]);
-
-  const doc = useJsonDoc(props.api, activeDocId);
+  // ─── bundle binding ───
+  const { bundle, bundleId, dyadic } = useBundleView(props.api, params, {
+    component: "json-attention",
+    title: props.api.title || "attention",
+  });
   const [bypassPerf, setBypassPerf] = useState(false);
-  const stats = doc === undefined ? null : getDocStats(doc);
-  const isGraph = stats?.isGraph ?? false;
-  const nodeCount = stats?.graphNodeCount ?? 0;
+  const stats = dyadic ? graphStats(dyadic) : null;
+  const nodeCount = stats?.nodeCount ?? 0;
+  const isGraph = nodeCount > 0;
   const perfBlocked = nodeCount > params.nodeThreshold && !bypassPerf;
-
-  const graph = useMemo(() => {
-    if (doc === undefined || perfBlocked) return null;
-    return getDetectedGraph(doc);
-  }, [doc, perfBlocked]);
+  const graph = dyadic && isGraph && !perfBlocked ? dyadic : null;
 
   // ─── physics engine (loaded once per page) ───
   const [rapier, setRapier] = useState<Awaited<ReturnType<typeof initPhysics>> | null>(null);
@@ -158,7 +136,11 @@ export default function JsonAttentionPanel(
   const transformRef = useRef(d3.zoomIdentity);
   const viewRef = useRef<BodyView[]>([]);
   const [generation, setGeneration] = useState(0);
-  const [status, setStatus] = useState<{ at: string | null; mass: number; heaviest: string | null }>({
+  const [status, setStatus] = useState<{
+    at: string | null;
+    mass: number;
+    heaviest: string | null;
+  }>({
     at: null,
     mass: 0,
     heaviest: null,
@@ -220,17 +202,20 @@ export default function JsonAttentionPanel(
 
   // ─── the walker clock ───
   useEffect(() => {
-    const id = window.setInterval(() => {
-      const field = fieldRef.current;
-      if (!field || !props.api.isVisible) return;
-      const w = walkerRef.current;
-      if (w.mode === "paused") return;
-      stepWalker(field, w, rulesRef.current, rngRef.current);
-      tokenRef.current.targetId = w.at;
-      const node = w.at ? field.byId.get(w.at) : undefined;
-      const top = heaviest(field);
-      setStatus({ at: node?.label ?? null, mass: node?.mass ?? 0, heaviest: top?.label ?? null });
-    }, Math.max(60, params.hopMs));
+    const id = window.setInterval(
+      () => {
+        const field = fieldRef.current;
+        if (!field || !props.api.isVisible) return;
+        const w = walkerRef.current;
+        if (w.mode === "paused") return;
+        stepWalker(field, w, rulesRef.current, rngRef.current);
+        tokenRef.current.targetId = w.at;
+        const node = w.at ? field.byId.get(w.at) : undefined;
+        const top = heaviest(field);
+        setStatus({ at: node?.label ?? null, mass: node?.mass ?? 0, heaviest: top?.label ?? null });
+      },
+      Math.max(60, params.hopMs),
+    );
     return () => window.clearInterval(id);
   }, [params.hopMs, props.api]);
 
@@ -277,7 +262,7 @@ export default function JsonAttentionPanel(
             token.x = t.x;
             token.y = t.y;
           }
-          const k = 1 - Math.pow(0.001, dt);
+          const k = 1 - 0.001 ** dt;
           token.x += (t.x - token.x) * k;
           token.y += (t.y - token.y) * k;
           const last = token.trail[token.trail.length - 1];
@@ -413,18 +398,15 @@ export default function JsonAttentionPanel(
     [size.width, size.height],
   );
 
-  const parkAttentionOn = useCallback(
-    (id: string) => {
-      const field = fieldRef.current;
-      if (!field || !field.byId.has(id)) return;
-      const w = walkerRef.current;
-      traverse(field, w, id, rulesRef.current);
-      tokenRef.current.targetId = id;
-      const node = field.byId.get(id)!;
-      setStatus({ at: node.label, mass: node.mass, heaviest: heaviest(field)?.label ?? null });
-    },
-    [],
-  );
+  const parkAttentionOn = useCallback((id: string) => {
+    const field = fieldRef.current;
+    if (!field || !field.byId.has(id)) return;
+    const w = walkerRef.current;
+    traverse(field, w, id, rulesRef.current);
+    tokenRef.current.targetId = id;
+    const node = field.byId.get(id)!;
+    setStatus({ at: node.label, mass: node.mass, heaviest: heaviest(field)?.label ?? null });
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -478,9 +460,9 @@ export default function JsonAttentionPanel(
         if (!dragId) return;
         worldRef.current?.endDrag(dragId);
         if (!dragMoved) {
-          // A click: park attention here and tell the other panels.
+          // A click: park attention here and tell the other panels on this bundle.
           parkAttentionOn(dragId);
-          if (areGraphsConnected()) broadcastNodeFocus(activeDocId, dragId, props.api.id);
+          if (bundleId) broadcastBundleFocus(bundleId, dragId, props.api.id);
         }
         dragId = null;
       });
@@ -496,19 +478,25 @@ export default function JsonAttentionPanel(
       const hn = id ? fieldRef.current?.byId.get(id) : undefined;
       setHoverInfo(
         hn
-          ? { label: hn.label, mass: hn.mass, density: hn.density, visits: hn.visits, dwelled: hn.dwelled }
+          ? {
+              label: hn.label,
+              mass: hn.mass,
+              density: hn.density,
+              visits: hn.visits,
+              dwelled: hn.dwelled,
+            }
           : null,
       );
-      if (areGraphsConnected()) {
+      if (bundleId) {
         const label = id ? fieldRef.current?.byId.get(id)?.label : undefined;
-        broadcastNodeSelection(activeDocId, id, props.api.id, label);
+        broadcastBundleSelection(bundleId, id, props.api.id, label);
       }
     };
     const onLeave = () => {
       if (hoverRef.current === null) return;
       hoverRef.current = null;
       setHoverInfo(null);
-      if (areGraphsConnected()) broadcastNodeSelection(activeDocId, null, props.api.id);
+      if (bundleId) broadcastBundleSelection(bundleId, null, props.api.id);
     };
     canvas.addEventListener("mousemove", onMove);
     canvas.addEventListener("mouseleave", onLeave);
@@ -518,16 +506,17 @@ export default function JsonAttentionPanel(
       canvas.removeEventListener("mousemove", onMove);
       canvas.removeEventListener("mouseleave", onLeave);
     };
-  }, [screenToWorld, activeDocId, props.api.id, parkAttentionOn, generation]);
+  }, [screenToWorld, bundleId, props.api.id, parkAttentionOn, generation]);
 
-  // ─── incoming sync from other panels ───
+  // ─── incoming sync from other panels on the same bundle ───
   useEffect(() => {
-    const unsubSel = onNodeSelectionBroadcast((event) => {
-      if (!areGraphsConnected() || event.sourcePanelId === props.api.id || event.documentId !== activeDocId) return;
+    if (!bundleId) return;
+    const unsubSel = onBundleSelection((event) => {
+      if (event.sourcePanelId === props.api.id) return;
       selectedRef.current = event.nodeId;
-    });
-    const unsubFocus = onNodeFocusBroadcast((event) => {
-      if (!areGraphsConnected() || event.sourcePanelId === props.api.id || event.documentId !== activeDocId) return;
+    }, bundleId);
+    const unsubFocus = onBundleFocus((event) => {
+      if (event.sourcePanelId === props.api.id) return;
       parkAttentionOn(event.nodeId);
       // Ease the camera there in this panel's own coordinates.
       const pos = worldRef.current?.positionOf(event.nodeId);
@@ -548,12 +537,12 @@ export default function JsonAttentionPanel(
             };
           });
       }
-    });
+    }, bundleId);
     return () => {
       unsubSel();
       unsubFocus();
     };
-  }, [activeDocId, props.api.id, parkAttentionOn]);
+  }, [bundleId, props.api.id, parkAttentionOn]);
 
   const fit = () => {
     const world = worldRef.current;
@@ -566,7 +555,8 @@ export default function JsonAttentionPanel(
     const cy = (b.minY + b.maxY) / 2;
     transformRef.current = d3.zoomIdentity.translate(-cx * k, -cy * k).scale(k);
     const canvas = canvasRef.current;
-    if (canvas) d3.select(canvas).call(d3.zoom<HTMLCanvasElement, unknown>().transform, transformRef.current);
+    if (canvas)
+      d3.select(canvas).call(d3.zoom<HTMLCanvasElement, unknown>().transform, transformRef.current);
   };
 
   // Fit once the first frames have settled, like the other graph viewers.
@@ -693,20 +683,22 @@ export default function JsonAttentionPanel(
           <div className="json-attention-empty">physics engine failed to load: {physicsError}</div>
         )}
         {!physicsError && !rapier && <div className="json-attention-empty">loading physics…</div>}
-        {rapier && doc === undefined && (
-          <div className="json-attention-empty">waiting for a document on “{activeDocId}”</div>
+        {rapier && bundle === undefined && (
+          <div className="json-attention-empty">waiting for a bundle…</div>
         )}
-        {rapier && doc !== undefined && !isGraph && (
-          <div className="json-attention-empty">
-            this document isn’t graph-shaped — needs nodes and links
-          </div>
+        {rapier && bundle !== undefined && !isGraph && (
+          <div className="json-attention-empty">no graph nodes in this bundle view</div>
         )}
         {rapier && perfBlocked && (
           <div className="json-attention-empty">
             <div>
               {nodeCount} nodes — above the {params.nodeThreshold}-node gate (gravity is n²).
             </div>
-            <button type="button" className="json-attention-btn" onClick={() => setBypassPerf(true)}>
+            <button
+              type="button"
+              className="json-attention-btn"
+              onClick={() => setBypassPerf(true)}
+            >
               run it anyway
             </button>
           </div>

@@ -22,7 +22,7 @@
   font-size: 11px;
   background: transparent;
   border: 1px solid #1a237e60;
-  color: #DCE5E7;
+  color: #dce5e7;
   border-radius: 3px;
   padding: 2px 4px;
 }
@@ -70,7 +70,7 @@
   justify-content: center;
   padding: 24px;
   text-align: center;
-  color: #DCE5E7;
+  color: #dce5e7;
   background: rgba(8, 12, 34, 0.9);
 }
 
@@ -87,4 +87,21 @@
 .json-tree-perf-warning button:hover {
   background: var(--accent-json-tree);
   color: #080c22;
+}
+
+.json-tree-node[data-node-id]:hover circle {
+  stroke: var(--accent-json-tree);
+  stroke-width: 1.8px;
+}
+
+.json-tree-node.is-osc-active circle {
+  r: 5.5px;
+  stroke: #ffffff;
+  stroke-width: 2px;
+}
+
+.json-tree-node.is-osc-active .json-tree-label,
+.json-tree-node.is-osc-active .json-tree-label tspan {
+  fill: #ffffff;
+  font-weight: 600;
 }

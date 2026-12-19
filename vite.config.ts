@@ -52,13 +52,16 @@ function ollamaRelay(): Plugin {
         if (!isLocalNetworkTarget(target)) {
           res.statusCode = 400;
           res.setHeader("content-type", "application/json");
-          res.end(JSON.stringify({ error: `Ollama relay: "${target}" is not a local-network address` }));
+          res.end(
+            JSON.stringify({ error: `Ollama relay: "${target}" is not a local-network address` }),
+          );
           return;
         }
         const controller = new AbortController();
         res.on("close", () => controller.abort()); // browser cancelled
         try {
-          const body = req.method === "GET" || req.method === "HEAD" ? undefined : await readBody(req);
+          const body =
+            req.method === "GET" || req.method === "HEAD" ? undefined : await readBody(req);
           const upstream = await fetch(`${target}${req.url ?? "/"}`, {
             method: req.method,
             headers: { "content-type": "application/json" },
@@ -98,11 +101,6 @@ function ollamaRelay(): Plugin {
 // https://vite.dev/config/
 export default defineConfig(async () => ({
   plugins: [react(), ollamaRelay()],
-
-  // @tldraw/assets imports its fonts, icons and translations with `?url`.
-  // Dev-mode dependency pre-bundling inlines the translation JSON instead of
-  // emitting URLs, which crashes the tldraw panel. The build is unaffected.
-  optimizeDeps: { exclude: ["@tldraw/assets"] },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //

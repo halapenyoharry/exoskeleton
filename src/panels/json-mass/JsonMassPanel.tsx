@@ -1,36 +1,37 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import * as d3 from "d3";
-import {
-  getActiveDocumentId,
-  onActiveDocumentIdChange,
-  areGraphsConnected,
-  onGraphsConnectionChange,
-} from "../../osc/channels";
-import { useJsonDoc } from "../../data/useJsonDoc";
-import { getDocStats } from "../../data/json-utils/docStats";
 import { onPanelMenu } from "../../panel-menu";
 import { useElementSize } from "../../useElementSize";
-import { jsonToHierarchy } from "../../data/json-utils/jsonToHierarchy";
+import {
+  countTreeNodes,
+  dyadicToTree,
+  graphTreeText,
+  useBundleView,
+  type BundleViewParams,
+  type GraphTreeNode,
+} from "../../bundle";
+import {
+  broadcastBundleFocus,
+  broadcastBundleSelection,
+  getSelectedNodeForBundle,
+  onBundleFocus,
+  onBundleSelection,
+} from "../../osc/channels";
+import { buildMassHierarchy, extractMassAttrs } from "./mass";
 import "./JsonMassPanel.css";
 
 /**
- * json-mass: circle-packing weighted by *mass* (line count, image weight,
- * etc.) instead of leaf count. Designed for project-mass-scanner output
- * but degrades gracefully to count-weighting on arbitrary JSON.
+ * json-mass: circle packing of the bundle's dyadic graph as a tree
+ * (src/bundle/graph-tree.ts), each leaf weighed by its node's `mass`
+ * attribute when the node carries a positive number there, and by
+ * `defaultLeafMass` otherwise. A node's `substrate` attribute ("text",
+ * "image") colours its circle.
  */
 
-export interface MassNode {
-  name: string;
-  mass?: number;
-  substrate?: "text" | "image" | string;
-  children?: MassNode[];
-}
+type PackNode = d3.HierarchyCircularNode<GraphTreeNode>;
 
-type PackNode = d3.HierarchyCircularNode<MassNode>;
-
-export interface JsonMassParams {
-  documentId: string;
+export interface JsonMassParams extends BundleViewParams {
   padding: number;
   leafFontSize: number;
   textSubstrateColor: string;
@@ -40,11 +41,11 @@ export interface JsonMassParams {
   defaultLeafMass: number;
   panZoomMin: number;
   panZoomMax: number;
+  /** Tree entries (one per link, one per root, and the top) above which the perf warning fires. */
   nodeThreshold: number;
 }
 
 export const jsonMassDefaults: JsonMassParams = {
-  documentId: "default",
   padding: 3,
   leafFontSize: 16,
   textSubstrateColor: "#0f1447",
@@ -57,27 +58,8 @@ export const jsonMassDefaults: JsonMassParams = {
   nodeThreshold: 5000,
 };
 
-const EMPTY: MassNode = { name: "Waiting for JSON…", children: [] };
-
-function extractTree(parsed: unknown): MassNode {
-  if (
-    typeof parsed === "object" &&
-    parsed !== null &&
-    "tree" in parsed &&
-    typeof (parsed as Record<string, unknown>).tree === "object"
-  ) {
-    return (parsed as { tree: MassNode }).tree;
-  }
-  if (
-    typeof parsed === "object" &&
-    parsed !== null &&
-    "name" in parsed
-  ) {
-    return parsed as MassNode;
-  }
-  return jsonToHierarchy(parsed, false, "root", true) as MassNode;
-}
-
+const EMPTY: GraphTreeNode = { name: "Waiting for bundle…", children: [] };
+const REPEAT_TIP = "shown in full elsewhere in this tree";
 
 function splitIntoLines(words: string[], n: number): string[] {
   if (n <= 1) return [words.join(" ")];
@@ -88,11 +70,7 @@ function splitIntoLines(words: string[], n: number): string[] {
   let currentLine = 0;
   let currentChars = 0;
   for (const w of words) {
-    if (
-      currentChars > 0 &&
-      currentChars + w.length / 2 >= target &&
-      currentLine < n - 1
-    ) {
+    if (currentChars > 0 && currentChars + w.length / 2 >= target && currentLine < n - 1) {
       currentLine++;
       currentChars = 0;
     }
@@ -152,51 +130,73 @@ function circlePathTopClockwise(r: number): string {
   return `M 0 ${-r} A ${r} ${r} 0 0 1 0 ${r} A ${r} ${r} 0 0 1 0 ${-r}`;
 }
 
-export default function JsonMassPanel(
-  props: IDockviewPanelProps<JsonMassParams>,
-) {
+function applyOscMassHighlight(svg: SVGSVGElement | null, nodeId: string | null): void {
+  if (!svg) return;
+  for (const el of svg.querySelectorAll<SVGCircleElement>("circle[data-node-id]")) {
+    const match = nodeId !== null && el.getAttribute("data-node-id") === nodeId;
+    el.classList.toggle("is-osc-active", match);
+  }
+}
+
+export default function JsonMassPanel(props: IDockviewPanelProps<JsonMassParams>) {
   const params: JsonMassParams = {
     ...jsonMassDefaults,
     ...(props.params ?? {}),
   };
 
-
-  // Visibility-aware doc subscription; debounced resize (see the hooks).
-  const [activeDocId, setActiveDocId] = useState(params.documentId);
-  const [connected, setConnected] = useState(areGraphsConnected());
-  useEffect(() => onGraphsConnectionChange(setConnected), []);
-  useEffect(() => {
-    if (!connected) {
-      setActiveDocId(params.documentId);
-      return;
-    }
-    setActiveDocId(getActiveDocumentId());
-    return onActiveDocumentIdChange((id) => {
-      setActiveDocId(id);
-    });
-  }, [connected, params.documentId]);
-  const doc = useJsonDoc(props.api, activeDocId);
+  const { bundle, bundleId, dyadic } = useBundleView(props.api, params, {
+    component: "json-mass",
+    title: props.api.title || "mass",
+  });
+  const bundleIdRef = useRef<string | undefined>(bundleId);
+  bundleIdRef.current = bundleId;
+  const activeNodeIdRef = useRef<string | null>(null);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const size = useElementSize(containerRef);
 
-  // Perf gate BEFORE the transform (cached stats read); bypass is
-  // session-only so it never persists into the saved layout.
+  // The dyadic graph itself, as a tree (src/bundle/graph-tree.ts).
+  const tree = useMemo<GraphTreeNode | null>(
+    () => (bundle && dyadic ? dyadicToTree(dyadic, bundle.title || "root") : null),
+    [bundle, dyadic],
+  );
   const [bypassPerf, setBypassPerf] = useState(false);
-  const nodeCount = doc === undefined ? 0 : getDocStats(doc).hierarchyNodeCount;
+  const nodeCount = useMemo(() => (tree ? countTreeNodes(tree) : 0), [tree]);
   const perfBlocked = nodeCount > params.nodeThreshold && !bypassPerf;
+  const rootData = tree && !perfBlocked ? tree : EMPTY;
 
-  const rootData = useMemo<MassNode>(() => {
-    if (doc === undefined || perfBlocked) return EMPTY;
-    try {
-      return extractTree(doc);
-    } catch {
-      return { name: "Invalid JSON", children: [] };
-    }
-  }, [doc, perfBlocked]);
+  // Each projected node's own mass and substrate, by id.
+  const massAttrs = useMemo(() => extractMassAttrs(dyadic?.nodes ?? []), [dyadic]);
 
   const svgRef = useRef<SVGSVGElement | null>(null);
   const resetRef = useRef<() => void>(() => {});
+
+  // Subscribe to per-bundle OSC selection & focus without re-running d3.pack.
+  useEffect(() => {
+    if (!bundleId) {
+      activeNodeIdRef.current = null;
+      applyOscMassHighlight(svgRef.current, null);
+      return;
+    }
+    const initial = getSelectedNodeForBundle(bundleId).nodeId;
+    activeNodeIdRef.current = initial;
+    applyOscMassHighlight(svgRef.current, initial);
+
+    const unsubSelect = onBundleSelection((e) => {
+      if (e.sourcePanelId === props.api.id) return;
+      activeNodeIdRef.current = e.nodeId;
+      applyOscMassHighlight(svgRef.current, e.nodeId);
+    }, bundleId);
+    const unsubFocus = onBundleFocus((e) => {
+      if (e.sourcePanelId === props.api.id) return;
+      activeNodeIdRef.current = e.nodeId;
+      applyOscMassHighlight(svgRef.current, e.nodeId);
+    }, bundleId);
+    return () => {
+      unsubSelect();
+      unsubFocus();
+    };
+  }, [bundleId, props.api.id]);
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -212,43 +212,28 @@ export default function JsonMassPanel(
     const diameter = Math.min(width, height);
     const container = containerRef.current;
 
-    const hierarchy = d3
-      .hierarchy<MassNode>(rootData, (d) => d.children)
-      .sum((d) => {
-        if (d.children && d.children.length > 0) return 0;
-        return d.mass && d.mass > 0 ? d.mass : params.defaultLeafMass;
-      })
-      .sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
+    const own = (d: GraphTreeNode) => (d.id === undefined ? undefined : massAttrs.get(d.id));
+    // A leaf (a repeat too) weighs its node's mass, else defaultLeafMass;
+    // siblings stay in the order their links appear.
+    const hierarchy = buildMassHierarchy(rootData, massAttrs, params.defaultLeafMass);
 
-    const pack = d3
-      .pack<MassNode>()
-      .size([diameter, diameter])
-      .padding(params.padding);
+    const pack = d3.pack<GraphTreeNode>().size([diameter, diameter]).padding(params.padding);
 
     const root = pack(hierarchy);
     const maxDepth = d3.max(root.descendants(), (d) => d.depth) ?? 1;
 
-    function substrateFill(
-      substrate: string | undefined,
-      depth: number,
-    ): string {
+    function substrateFill(substrate: string | undefined, depth: number): string {
       if (substrate === "text") return params.textSubstrateColor;
       if (substrate === "image") return params.imageSubstrateColor;
       const t = Math.min(depth / Math.max(maxDepth, 1), 1);
-      const interp = d3.interpolateHcl(
-        params.internalGradientStart,
-        params.internalGradientEnd,
-      );
+      const interp = d3.interpolateHcl(params.internalGradientStart, params.internalGradientEnd);
       return interp(t);
     }
 
     const svg = d3
       .select(container)
       .append("svg")
-      .attr(
-        "viewBox",
-        `-${diameter / 2} -${diameter / 2} ${diameter} ${diameter}`,
-      )
+      .attr("viewBox", `-${diameter / 2} -${diameter / 2} ${diameter} ${diameter}`)
       .attr("width", width)
       .attr("height", height)
       .attr("preserveAspectRatio", "xMidYMid meet")
@@ -267,38 +252,58 @@ export default function JsonMassPanel(
       .data(root.descendants().slice(1))
       .join("circle")
       .attr("class", "json-mass-node")
-      .attr("fill", (d) => substrateFill(d.data.substrate, d.depth))
-      .attr("stroke", (d) =>
-        d.children ? "rgba(0, 229, 255, 0.18)" : "rgba(0, 229, 255, 0.35)",
-      )
+      .attr("data-node-id", (d) => d.data.id ?? null)
+      .style("cursor", (d) => (d.data.id || d.children ? "pointer" : null))
+      .attr("fill", (d) => substrateFill(own(d.data)?.substrate, d.depth))
+      .attr("fill-opacity", (d) => (d.data.repeat ? 0.45 : null))
+      .attr("stroke", (d) => (d.children ? "rgba(0, 229, 255, 0.18)" : "rgba(0, 229, 255, 0.35)"))
+      .attr("stroke-dasharray", (d) => (d.data.repeat ? "3 2" : null))
       .attr("stroke-width", 0.6)
-      .attr("pointer-events", (d) => (!d.children ? "none" : null))
-      .on("mouseover", function () {
+      .on("mouseover", function (_event, d) {
         d3.select(this).attr("stroke", "#00e5ff").attr("stroke-width", 2);
+        const bId = bundleIdRef.current;
+        if (d.data.id && bId) {
+          broadcastBundleSelection(bId, d.data.id, props.api.id, d.data.name);
+        }
       })
-      .on("mouseout", function () {
-        const d = d3.select<SVGCircleElement, PackNode>(this).datum();
+      .on("mouseout", function (_event, d) {
         d3.select(this)
-          .attr(
-            "stroke",
-            d.children
-              ? "rgba(0, 229, 255, 0.18)"
-              : "rgba(0, 229, 255, 0.35)",
-          )
+          .attr("stroke", d.children ? "rgba(0, 229, 255, 0.18)" : "rgba(0, 229, 255, 0.35)")
           .attr("stroke-width", 0.6);
+        const bId = bundleIdRef.current;
+        if (d.data.id && bId) {
+          broadcastBundleSelection(bId, null, props.api.id);
+        }
       })
       .on("click", (event: MouseEvent, d) => {
-        if (focus !== d) {
-          zoom(d);
+        if (d.data.id) {
+          activeNodeIdRef.current = d.data.id;
+          applyOscMassHighlight(svgRef.current, d.data.id);
+          const bId = bundleIdRef.current;
+          if (bId) {
+            broadcastBundleSelection(bId, d.data.id, props.api.id, d.data.name);
+            broadcastBundleFocus(bId, d.data.id, props.api.id);
+          }
+        }
+        if (d.children) {
+          if (focus !== d) {
+            zoom(d);
+            event.stopPropagation();
+          }
+        } else {
           event.stopPropagation();
+          if (d.parent && focus !== d.parent) {
+            zoom(d.parent);
+          }
         }
       });
 
+    // A repeat (a node drawn in full elsewhere) is a faint circle with a dashed edge.
     node.append("title").text((d) => {
       const mass = d.value ?? 0;
-      const substrate =
-        d.data.substrate ?? (d.children ? "container" : "unknown");
-      return `${d.data.name}\nmass: ${mass.toLocaleString()}\nsubstrate: ${substrate}`;
+      const substrate = own(d.data)?.substrate ?? (d.children ? "container" : "unknown");
+      const repeat = d.data.repeat ? `\n${REPEAT_TIP}` : "";
+      return `${graphTreeText(d.data)}\nmass: ${mass.toLocaleString()}\nsubstrate: ${substrate}${repeat}`;
     });
 
     const label = panZoomGroup
@@ -322,8 +327,10 @@ export default function JsonMassPanel(
           .attr("class", "leaf-text")
           .attr("text-anchor", "middle")
           .attr("dominant-baseline", "middle")
-          .style("font-size", `${params.leafFontSize}px`);
-        fitWrappedLeafText(textEl, d.data.name, d.r);
+          .style("font-size", `${params.leafFontSize}px`)
+          .style("font-style", d.data.repeat ? "italic" : "normal")
+          .style("opacity", d.data.repeat ? 0.7 : 1);
+        fitWrappedLeafText(textEl, graphTreeText(d.data), d.r);
       } else {
         const pathId = `mcp-${i}`;
         const pathR = d.r * 0.92;
@@ -340,7 +347,7 @@ export default function JsonMassPanel(
           .attr("href", `#${pathId}`)
           .attr("startOffset", "0")
           .style("text-anchor", "start")
-          .text(d.data.name);
+          .text(graphTreeText(d.data));
       }
     });
 
@@ -372,19 +379,16 @@ export default function JsonMassPanel(
     };
 
     zoomTo(view);
+    applyOscMassHighlight(svgRef.current, activeNodeIdRef.current);
 
     function zoomTo(v: [number, number, number]) {
       const k = diameter / v[2];
       view = v;
       label.attr(
         "transform",
-        (d) =>
-          `translate(${(d.x - v[0]) * k},${(d.y - v[1]) * k}) scale(${k})`,
+        (d) => `translate(${(d.x - v[0]) * k},${(d.y - v[1]) * k}) scale(${k})`,
       );
-      node.attr(
-        "transform",
-        (d) => `translate(${(d.x - v[0]) * k},${(d.y - v[1]) * k})`,
-      );
+      node.attr("transform", (d) => `translate(${(d.x - v[0]) * k},${(d.y - v[1]) * k})`);
       node.attr("r", (d) => d.r * k);
     }
 
@@ -400,22 +404,17 @@ export default function JsonMassPanel(
 
       label
         .filter(function (d) {
-          return (
-            d.parent === focus ||
-            (this as SVGGElement).style.display !== "none"
-          );
+          return d.parent === focus || (this as SVGGElement).style.display !== "none";
         })
         // See json-circles for the rationale on this cast.
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         .transition(transition as any)
         .style("opacity", (d) => (d.parent === focus ? 1 : 0))
         .on("start", function (d) {
-          if (d.parent === focus)
-            (this as SVGGElement).style.display = "";
+          if (d.parent === focus) (this as SVGGElement).style.display = "";
         })
         .on("end", function (d) {
-          if (d.parent !== focus)
-            (this as SVGGElement).style.display = "none";
+          if (d.parent !== focus) (this as SVGGElement).style.display = "none";
         });
     }
 
@@ -438,8 +437,10 @@ export default function JsonMassPanel(
     params.internalGradientStart,
     params.internalGradientEnd,
     params.defaultLeafMass,
+    massAttrs,
     params.panZoomMin,
     params.panZoomMax,
+    props.api.id,
   ]);
 
   useEffect(
@@ -454,6 +455,7 @@ export default function JsonMassPanel(
     <>
       <div className="panel-header json-mass-header">
         <button
+          type="button"
           onClick={() => resetRef.current()}
           title="Reset view"
           className="json-mass-reset-btn"
@@ -465,10 +467,10 @@ export default function JsonMassPanel(
         {perfBlocked && (
           <div className="json-mass-perf-warning">
             <p>
-              <strong>{nodeCount.toLocaleString()}</strong> tree nodes detected
-              (threshold {params.nodeThreshold.toLocaleString()}).
+              <strong>{nodeCount.toLocaleString()}</strong> tree nodes detected (threshold{" "}
+              {params.nodeThreshold.toLocaleString()}).
             </p>
-            <button onClick={() => setBypassPerf(true)}>
+            <button type="button" onClick={() => setBypassPerf(true)}>
               Render anyway
             </button>
           </div>

@@ -21,7 +21,8 @@
     <script>
       if ('serviceWorker' in navigator && !window.__TAURI_INTERNALS__) {
         window.addEventListener('load', function () {
-          navigator.serviceWorker.register('/sw.js').catch(function () {});
+          // Relative, so the app works at a site's root and under a path alike.
+          navigator.serviceWorker.register('sw.js').catch(function () {});
         });
       }
     </script>

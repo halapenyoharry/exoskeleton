@@ -1,118 +1,59 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
-import { appStorage } from "../../persistence/app-storage";
+import { Segmented, Toolbar } from "../../components/toolbar/Toolbar";
+import SettingsJsonView from "./SettingsJsonView";
+import SettingsReadableView from "./SettingsReadableView";
 import "./SettingsPanel.css";
 
+export type SettingsView = "readable" | "json";
+
+/** The view to show by default: the saved state in words. */
+export const DEFAULT_SETTINGS_VIEW: SettingsView = "readable";
+
+// The last choice, kept for this page load only: the panel is rebuilt when a
+// workspace opens or JSON is applied, and should come back where it was. A
+// reload starts again on the default; nothing is saved.
+let lastView: SettingsView = DEFAULT_SETTINGS_VIEW;
+
+const VIEW_OPTIONS = [
+  { value: "readable", label: "Readable", title: "Workspaces and preferences in words" },
+  {
+    value: "json",
+    label: "JSON",
+    title: "The whole saved state as JSON text, to edit and apply",
+  },
+] as const;
+
 /**
- * A raw JSON editor showing the full app state on disk
- * (~/Library/Application Support/dev.harold.exoskeleton/exoskeleton.json).
- *
- * Allows viewing, editing, and live-applying changes to layout and preferences.
+ * The Settings panel (left edge group, Cmd+B): a switch between two views of
+ * the saved app state. The readable view is the default; the JSON view is the
+ * raw editor this panel has always been. Both views stay mounted, so unsaved
+ * JSON edits survive a flip.
  */
 export default function SettingsPanel(props: Partial<IDockviewPanelProps> = {}) {
-  const [text, setText] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [dirty, setDirty] = useState(false);
-  const dirtyRef = useRef(false);
-
-  const loadFromDisk = useCallback(async () => {
-    dirtyRef.current = false;
-    const state = await appStorage.load();
-    setText(JSON.stringify(state ?? {}, null, 2));
-    setError(null);
-    setDirty(false);
-  }, []);
-
-  const loadIfClean = useCallback(async () => {
-    if (dirtyRef.current) return;
-    const state = await appStorage.load();
-    if (dirtyRef.current) return;
-    setText(JSON.stringify(state ?? {}, null, 2));
-    setError(null);
-    setDirty(false);
-  }, []);
-
-  // Re-read whenever the panel mounts, becomes visible, or becomes active
-  // (plus after App's 400ms debounced save settles), unless unsaved edits exist.
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const sync = () => {
-      void loadIfClean();
-      clearTimeout(timer);
-      timer = setTimeout(() => void loadIfClean(), 450);
-    };
-    sync();
-    const d1 = props.api?.onDidVisibilityChange((ev) => {
-      if (ev.isVisible) sync();
-    });
-    const d2 = props.api?.onDidActiveChange((ev) => {
-      if (ev.isActive) sync();
-    });
-    return () => {
-      clearTimeout(timer);
-      d1?.dispose();
-      d2?.dispose();
-    };
-  }, [props.api, loadIfClean]);
-
-  function onChange(next: string) {
-    dirtyRef.current = true;
-    setText(next);
-    setDirty(true);
-    try {
-      JSON.parse(next);
-      setError(null);
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }
-
-  async function apply() {
-    try {
-      const parsed = JSON.parse(text);
-      await appStorage.save(parsed);
-      dirtyRef.current = false;
-      setDirty(false);
-      setError(null);
-      window.dispatchEvent(
-        new CustomEvent("exoskeleton:state-applied", { detail: parsed }),
-      );
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }
+  const [view, setViewState] = useState<SettingsView>(lastView);
+  const setView = (v: SettingsView) => {
+    lastView = v;
+    setViewState(v);
+  };
 
   return (
-    <div className="settings-panel">
-      <div className="settings-panel__toolbar">
-        <button onClick={loadFromDisk} title="reread state from disk">
-          refresh
-        </button>
-        <button
-          onClick={apply}
-          disabled={!dirty || error !== null}
-          title="parse + write state back to disk and apply live"
-        >
-          apply
-        </button>
-        <span className="settings-panel__status">
-          {error ? (
-            <span className="settings-panel__error">{error}</span>
-          ) : dirty ? (
-            <span className="settings-panel__dirty">unsaved</span>
-          ) : (
-            <span className="settings-panel__clean">in sync</span>
-          )}
-        </span>
+    <div className="settings-host">
+      <div className="settings-host__switch">
+        <Toolbar label="Settings view">
+          <Segmented<SettingsView>
+            label="Settings view"
+            options={VIEW_OPTIONS}
+            value={view}
+            onChange={setView}
+          />
+        </Toolbar>
       </div>
-      <textarea
-        className="settings-panel__textarea"
-        value={text}
-        onChange={(e) => onChange(e.target.value)}
-        spellCheck={false}
-      />
-      <div className="settings-panel__hint">
-        Edits to workspace layout and preferences take effect live on apply.
+      <div className="settings-host__view" hidden={view !== "readable"}>
+        <SettingsReadableView {...props} shown={view === "readable"} />
+      </div>
+      <div className="settings-host__view" hidden={view !== "json"}>
+        <SettingsJsonView {...props} shown={view === "json"} />
       </div>
     </div>
   );

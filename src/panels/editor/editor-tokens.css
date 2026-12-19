@@ -1,0 +1,108 @@
+/* The editor's look comes from this one set of named values, and from nothing
+   else. The editor's code and styles read these and carry no sizes or colors
+   of their own, so changing one value here changes it everywhere in the
+   editor. The panel overrides --ed-font-body through data-ed-font, and the
+   app's theme variables (--exo-*, --panel-accent, --accent-editor) feed in
+   where they exist while the editor's own values sit beside them. */
+
+@font-face {
+  font-family: "OpenDyslexic";
+  src: url("/fonts/OpenDyslexic-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "OpenDyslexic";
+  src: url("/fonts/OpenDyslexic-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "OpenDyslexic";
+  src: url("/fonts/OpenDyslexic-Italic.otf") format("opentype");
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "OpenDyslexic";
+  src: url("/fonts/OpenDyslexic-BoldItalic.otf") format("opentype");
+  font-weight: 700;
+  font-style: italic;
+  font-display: swap;
+}
+
+.exo-editor {
+  /* type */
+  --ed-font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --ed-font-serif:
+    "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Times New Roman", serif;
+  --ed-font-dyslexic: "OpenDyslexic", "OpenDyslexic Nerd Font", var(--ed-font-sans);
+  --ed-font-mono: var(
+    --exo-font-mono,
+    ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    "Cascadia Mono",
+    monospace
+  );
+  --ed-font-body: var(--ed-font-sans);
+  --ed-font-size: 15px;
+  --ed-chrome-size: 0.85em;
+  --ed-line-height: 1.65;
+  --ed-line-length: 46rem;
+
+  /* headings, as a share of the body size */
+  --ed-h1-size: 1.9em;
+  --ed-h2-size: 1.55em;
+  --ed-h3-size: 1.3em;
+  --ed-h4-size: 1.15em;
+  --ed-h5-size: 1.05em;
+  --ed-h6-size: 1em;
+
+  /* space between blocks, padding, and geometry */
+  --ed-block-gap: 0.7em;
+  --ed-pad-y: 1rem;
+  --ed-pad-x: 1.25rem;
+  --ed-quote-bar: 3px;
+  --ed-quote-indent: 0.9em;
+  --ed-rule-width: 1px;
+  --ed-code-radius: 3px;
+  --ed-frontmatter-radius: 6px;
+  --ed-tag-radius: 999px;
+  --ed-tag-pad-y: 0.05em;
+  --ed-tag-pad-x: 0.45em;
+
+  /* color */
+  --ed-bg: var(--exo-bg, #0d1326);
+  --ed-color-text: var(--exo-text, #c5e8ee);
+  --ed-color-heading: #e4f8fb;
+  --ed-color-markup: var(--exo-text-muted, #4a6a78);
+  --ed-color-link: #59b8ff;
+  --ed-color-tag: #e8c479;
+  --ed-color-quote: #8fb0bb;
+  --ed-color-code-bg: #131b36;
+  --ed-color-rule: #2c4452;
+  --ed-accent: var(--panel-accent, var(--accent-editor, #18ffff));
+  --ed-color-caret: var(--ed-accent);
+  --ed-color-selection: #1a237e60;
+  --ed-color-ok: #7ee2a8;
+  --ed-color-error: #ff6b6b;
+}
+
+.exo-editor[data-ed-font="sans"] {
+  --ed-font-body: var(--ed-font-sans);
+}
+
+.exo-editor[data-ed-font="serif"] {
+  --ed-font-body: var(--ed-font-serif);
+}
+
+.exo-editor[data-ed-font="dyslexic"] {
+  --ed-font-body: var(--ed-font-dyslexic);
+}

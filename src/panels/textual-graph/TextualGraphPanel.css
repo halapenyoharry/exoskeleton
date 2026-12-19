@@ -1,0 +1,299 @@
+.textual-graph-root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: #0a1020;
+  color: #d6edf2;
+  overflow: hidden;
+}
+
+.textual-graph-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  color: rgba(197, 232, 238, 0.55);
+  font-size: 13px;
+  letter-spacing: 0.03em;
+  user-select: none;
+}
+
+.textual-graph-viewport {
+  position: relative;
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+  background-color: #0a1020;
+  background-image: radial-gradient(rgba(126, 226, 168, 0.09) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+.textual-graph-viewport--panning {
+  cursor: grabbing;
+}
+
+.textual-graph-stage {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+.textual-graph-edges-svg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.textual-graph-edge-line {
+  stroke-width: 1.4;
+  stroke-opacity: 0.58;
+  transition: stroke-opacity 120ms ease;
+}
+
+.textual-graph-edge-line--reference {
+  stroke-dasharray: 4 3;
+  stroke-opacity: 0.42;
+}
+
+.textual-graph-edge-line--interactivity {
+  stroke-dasharray: 2 2.5;
+  stroke-opacity: 0.62;
+}
+
+.textual-graph-edge-line--highlighted {
+  stroke-width: 2.1;
+  stroke-opacity: 0.95;
+}
+
+.textual-graph-edge-label {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  fill: rgba(206, 232, 238, 0.78);
+  paint-order: stroke;
+  stroke: #0a1020;
+  stroke-width: 3.5px;
+  stroke-linejoin: round;
+  pointer-events: none;
+  user-select: none;
+}
+
+.textual-graph-box {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  background: rgba(14, 22, 42, 0.95);
+  border: 1px solid rgba(126, 226, 168, 0.28);
+  border-radius: 4px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.38);
+  color: #dceff3;
+  cursor: move;
+  overflow: visible;
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.textual-graph-box:hover {
+  border-color: rgba(126, 226, 168, 0.52);
+}
+
+.textual-graph-box--selected {
+  border-color: var(--accent-textual-graph, #7ee2a8);
+  box-shadow:
+    0 0 0 1px rgba(126, 226, 168, 0.55),
+    0 8px 24px rgba(0, 0, 0, 0.52);
+  z-index: 4;
+}
+
+.textual-graph-box--dragging,
+.textual-graph-box--resizing {
+  z-index: 6;
+  transition: none;
+}
+
+.textual-graph-box-inner {
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 3px;
+}
+
+.textual-graph-box-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  height: 18px;
+  min-height: 18px;
+  margin-bottom: 2px;
+  font-size: 10.5px;
+  line-height: 16px;
+  font-weight: 600;
+  color: rgba(126, 226, 168, 0.88);
+  letter-spacing: 0.02em;
+  overflow: hidden;
+}
+
+.textual-graph-box-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1 1 auto;
+}
+
+.textual-graph-box-level {
+  flex: 0 0 auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 9px;
+  line-height: 13px;
+  padding: 0 4px;
+  border-radius: 2px;
+  color: rgba(197, 232, 238, 0.72);
+  background: rgba(126, 226, 168, 0.12);
+  text-transform: lowercase;
+}
+
+.textual-graph-box-body {
+  flex: 1 1 auto;
+  font-size: 12.5px;
+  line-height: 18px;
+  color: #e2f2f5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow: hidden;
+}
+
+.textual-graph-box-body--scrollable {
+  overflow-y: auto;
+  touch-action: pan-y;
+  cursor: auto;
+  padding-right: 4px;
+}
+
+.textual-graph-doc-scroll {
+  flex: 1 1 auto;
+  font-size: 12.5px;
+  line-height: 18px;
+  color: rgba(218, 238, 242, 0.85);
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-y: auto;
+  touch-action: pan-y;
+  user-select: text;
+  cursor: auto;
+  padding-right: 6px;
+}
+
+.textual-graph-doc-mark {
+  background: rgba(126, 226, 168, 0.26);
+  color: #ffffff;
+  border-radius: 2px;
+  padding: 1px 2px;
+  box-shadow: 0 0 0 1px rgba(126, 226, 168, 0.45);
+}
+
+/* 8 border & corner resize handles */
+.textual-graph-handle {
+  position: absolute;
+  z-index: 2;
+  touch-action: none;
+}
+
+.textual-graph-handle--n {
+  top: -4px;
+  left: 6px;
+  right: 6px;
+  height: 8px;
+  cursor: ns-resize;
+}
+
+.textual-graph-handle--s {
+  bottom: -4px;
+  left: 6px;
+  right: 6px;
+  height: 8px;
+  cursor: ns-resize;
+}
+
+.textual-graph-handle--e {
+  top: 6px;
+  bottom: 6px;
+  right: -4px;
+  width: 8px;
+  cursor: ew-resize;
+}
+
+.textual-graph-handle--w {
+  top: 6px;
+  bottom: 6px;
+  left: -4px;
+  width: 8px;
+  cursor: ew-resize;
+}
+
+.textual-graph-handle--nw {
+  top: -5px;
+  left: -5px;
+  width: 11px;
+  height: 11px;
+  z-index: 3;
+  cursor: nwse-resize;
+}
+
+.textual-graph-handle--se {
+  bottom: -5px;
+  right: -5px;
+  width: 11px;
+  height: 11px;
+  z-index: 3;
+  cursor: nwse-resize;
+}
+
+.textual-graph-handle--ne {
+  top: -5px;
+  right: -5px;
+  width: 11px;
+  height: 11px;
+  z-index: 3;
+  cursor: nesw-resize;
+}
+
+.textual-graph-handle--sw {
+  bottom: -5px;
+  left: -5px;
+  width: 11px;
+  height: 11px;
+  z-index: 3;
+  cursor: nesw-resize;
+}
+
+.textual-graph-box:hover .textual-graph-handle--se::after {
+  content: "";
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 5px;
+  height: 5px;
+  border-right: 1.5px solid rgba(126, 226, 168, 0.7);
+  border-bottom: 1.5px solid rgba(126, 226, 168, 0.7);
+}

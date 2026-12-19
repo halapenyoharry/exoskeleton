@@ -91,7 +91,8 @@ function checkEdgeGroups(layout: unknown, label: string): void {
   const bad = (why: string) => new Error(`Invalid workspace structure: ${label}.edgeGroups ${why}`);
   if (!eg || typeof eg !== "object" || Array.isArray(eg)) throw bad("is malformed");
   for (const [pos, entry] of Object.entries(eg as Record<string, unknown>)) {
-    if (!["top", "bottom", "left", "right"].includes(pos)) throw bad(`has unknown position "${pos}"`);
+    if (!["top", "bottom", "left", "right"].includes(pos))
+      throw bad(`has unknown position "${pos}"`);
     const e = entry as {
       size?: unknown;
       visible?: unknown;
@@ -131,13 +132,13 @@ function checkEdgeGroups(layout: unknown, label: string): void {
  *
  * A workspace document is untrusted input — it's explicitly designed to be
  * shared between machines (export/import, starter workspaces for forks).
- * `EditorPanel` and `JsonEditPanel` both read `params.filePath` from disk
- * unconditionally on mount, with no confirmation. Without this, a crafted
- * .exo.json could point a panel at any file the app has fs access to (the
- * whole home directory) and have it silently read and displayed the moment
- * the workspace activates. Dropping the path is enough: the panel falls back
- * to its normal empty-buffer state, same as a file that's been deleted, and
- * the user re-opens the file themselves if they want it.
+ * `EditorPanel` reads `params.filePath` from disk unconditionally on mount,
+ * with no confirmation. Without this, a crafted .exo.json could point a panel
+ * at any file the app has fs access to (the whole home directory) and have it
+ * silently read and displayed the moment the workspace activates. Dropping the
+ * path is enough: the panel falls back to its normal empty-buffer state, same
+ * as a file that's been deleted, and the user re-opens the file themselves if
+ * they want it.
  */
 function stripPanelParams(workspace: Workspace, keys: readonly string[]): Workspace {
   const out = { ...workspace, layout: stripLayoutParams(workspace.layout, keys) };
@@ -147,7 +148,10 @@ function stripPanelParams(workspace: Workspace, keys: readonly string[]): Worksp
   return out;
 }
 
-function stripLayoutParams(layout: Workspace["layout"], keys: readonly string[]): Workspace["layout"] {
+function stripLayoutParams(
+  layout: Workspace["layout"],
+  keys: readonly string[],
+): Workspace["layout"] {
   const panels = layout?.panels;
   if (!panels || typeof panels !== "object") return layout;
 

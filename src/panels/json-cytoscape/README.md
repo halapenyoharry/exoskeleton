@@ -1,6 +1,6 @@
 # json-cytoscape
 
-[Cytoscape.js](https://js.cytoscape.org/) graph rendering. Detects graph-shaped JSON from the json-bus (`{ nodes, edges }`, `{ nodes, links }`, edge-only arrays, single-rooted-node-with-edges) and lays it out with one of seven algorithms.
+[Cytoscape.js](https://js.cytoscape.org/) graph rendering. Reads one bundle from the bundle bus through `useBundleView`, which projects it to a dyadic graph, and lays it out with one of seven algorithms.
 
 ## Layouts
 
@@ -28,7 +28,7 @@ Edges in the source JSON can carry a `layer` field (or `attrs.layer`). The panel
 
 | Param | Default | What it does |
 |---|---|---|
-| `documentId` | `"default"` | json-bus channel to read from. |
+| `bundleId` | unset | Which bundle the pane reads. Unset follows the bundle bus default. |
 | `layout` | `"fcose"` | One of the seven layout names above. |
 | `curveEdges` | `true` | Bezier-curve multi-edges (vs. straight overlap). |
 | `layerVisibility` | `{}` | Map of layer-name → visible boolean. Auto-populated from detected graph. |

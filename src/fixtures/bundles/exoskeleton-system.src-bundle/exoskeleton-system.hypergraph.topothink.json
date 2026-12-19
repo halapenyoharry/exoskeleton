@@ -1,0 +1,1661 @@
+{
+  "metadata": {
+    "title": "Exoskeleton system topology",
+    "source": "hand-verified against src/ and src-tauri/ on 2026-10-08; restructured from a Gemini Mermaid map (exoskeleton_full_system.mmd)",
+    "schema": "TopoDocument (src/panels/json-dyadic/types.ts): kind node | hyperedge, i2t:edge_category, layer",
+    "reading_note": "No direction is privileged. Containment is nesting, not order. Spoke roles name incidence in a relation; they are not left/right or up/down. Load one layer at a time in json-dyadic.",
+    "layers": {
+      "membranes": "containment: what is inside what",
+      "transformations": "state_change: where something becomes something else",
+      "couplings": "interactivity: mutual, bidirectional links",
+      "pointers": "reference: lightweight pointers with no structural weight"
+    },
+    "unverified": [
+      "op:external-gear (what physical device sends OSC is not recorded in the repo)"
+    ],
+    "i2t:bundle": "exoskeleton-system",
+    "i2t:bundle_version": 1,
+    "schema:name": "Exoskeleton system map"
+  },
+  "nodes": [
+    {
+      "id": "domain:operator",
+      "attrs": {
+        "i2t:kind": "domain",
+        "description": "Harold. Attaches to the system at specific points, not everywhere.",
+        "label": "The Operator"
+      }
+    },
+    {
+      "id": "domain:exoskeleton",
+      "attrs": {
+        "i2t:kind": "domain",
+        "description": "The Tauri 2 application membrane.",
+        "label": "The Exoskeleton"
+      }
+    },
+    {
+      "id": "domain:environment",
+      "attrs": {
+        "i2t:kind": "domain",
+        "description": "Everything outside the app process.",
+        "label": "Host OS and world"
+      }
+    },
+    {
+      "id": "op:eyes",
+      "attrs": {
+        "i2t:kind": "sense",
+        "label": "Eyes"
+      }
+    },
+    {
+      "id": "op:ears",
+      "attrs": {
+        "i2t:kind": "sense",
+        "label": "Ears"
+      }
+    },
+    {
+      "id": "op:hands",
+      "attrs": {
+        "i2t:kind": "effector",
+        "label": "Hands"
+      }
+    },
+    {
+      "id": "op:external-gear",
+      "attrs": {
+        "i2t:kind": "effector",
+        "status": "unverified",
+        "label": "External gear"
+      }
+    },
+    {
+      "id": "op:externalized-memory",
+      "attrs": {
+        "i2t:kind": "memory",
+        "description": "Workspaces and documents the operator relies on instead of recall.",
+        "label": "Externalized memory"
+      }
+    },
+    {
+      "id": "layer:surface",
+      "attrs": {
+        "i2t:kind": "membrane",
+        "description": "React panels docked by Dockview.",
+        "label": "Surface (panels)"
+      }
+    },
+    {
+      "id": "layer:engine",
+      "attrs": {
+        "i2t:kind": "membrane",
+        "description": "App shell, buses, contracts, persistence.",
+        "label": "Engine (JS)"
+      }
+    },
+    {
+      "id": "layer:core",
+      "attrs": {
+        "i2t:kind": "membrane",
+        "description": "Tauri host, OSC bridge, capability sandbox.",
+        "label": "Core (Rust)"
+      }
+    },
+    {
+      "id": "role:native-islands",
+      "attrs": {
+        "i2t:kind": "panel-role",
+        "description": "Panels that talk to Tauri APIs directly and touch no bus for data.",
+        "label": "Native islands"
+      }
+    },
+    {
+      "id": "role:producers",
+      "attrs": {
+        "i2t:kind": "panel-role",
+        "label": "Document producers"
+      }
+    },
+    {
+      "id": "role:sync-viewers",
+      "attrs": {
+        "i2t:kind": "panel-role",
+        "description": "Broadcast and listen for node selection and focus.",
+        "label": "Synchronizing viewers"
+      }
+    },
+    {
+      "id": "role:followers",
+      "attrs": {
+        "i2t:kind": "panel-role",
+        "description": "Read the shared document; follow the active document id. Selection sync is not wired for these.",
+        "label": "Document followers"
+      }
+    },
+    {
+      "id": "role:instruments",
+      "attrs": {
+        "i2t:kind": "panel-role",
+        "label": "Instruments"
+      }
+    },
+    {
+      "id": "role:procedural",
+      "attrs": {
+        "i2t:kind": "panel-role",
+        "description": "A suite (SuiteManifest) driven over OSC.",
+        "label": "Procedural visuals"
+      }
+    },
+    {
+      "id": "role:chrome",
+      "attrs": {
+        "i2t:kind": "panel-role",
+        "label": "Shell chrome"
+      }
+    },
+    {
+      "id": "panel:editor",
+      "attrs": {
+        "i2t:kind": "panel",
+        "label": "editor"
+      }
+    },
+    {
+      "id": "panel:terminal",
+      "attrs": {
+        "i2t:kind": "panel",
+        "label": "terminal"
+      }
+    },
+    {
+      "id": "panel:webview",
+      "attrs": {
+        "i2t:kind": "panel",
+        "description": "iframe; the one deliberately porous membrane.",
+        "label": "webview"
+      }
+    },
+    {
+      "id": "panel:json-edit",
+      "attrs": {
+        "i2t:kind": "panel",
+        "label": "json-edit"
+      }
+    },
+    {
+      "id": "panel:topology-extract",
+      "attrs": {
+        "i2t:kind": "panel",
+        "description": "Entry point of the info2topo funnel.",
+        "label": "topology-extract"
+      }
+    },
+    {
+      "id": "panel:json-graph",
+      "attrs": {
+        "i2t:kind": "panel",
+        "label": "json-graph"
+      }
+    },
+    {
+      "id": "panel:json-cytoscape",
+      "attrs": {
+        "i2t:kind": "panel",
+        "label": "json-cytoscape"
+      }
+    },
+    {
+      "id": "panel:json-graph3d",
+      "attrs": {
+        "i2t:kind": "panel",
+        "label": "json-graph3d"
+      }
+    },
+    {
+      "id": "panel:text-viewer",
+      "attrs": {
+        "i2t:kind": "panel",
+        "label": "text-viewer"
+      }
+    },
+    {
+      "id": "panel:json-tree",
+      "attrs": {
+        "i2t:kind": "panel",
+        "label": "json-tree"
+      }
+    },
+    {
+      "id": "panel:json-circles",
+      "attrs": {
+        "i2t:kind": "panel",
+        "label": "json-circles"
+      }
+    },
+    {
+      "id": "panel:json-mass",
+      "attrs": {
+        "i2t:kind": "panel",
+        "label": "json-mass"
+      }
+    },
+    {
+      "id": "panel:json-dyadic",
+      "attrs": {
+        "i2t:kind": "panel",
+        "label": "json-dyadic"
+      }
+    },
+    {
+      "id": "panel:tempo-clock",
+      "attrs": {
+        "i2t:kind": "panel",
+        "label": "tempo-clock"
+      }
+    },
+    {
+      "id": "panel:piano",
+      "attrs": {
+        "i2t:kind": "panel",
+        "description": "Emits notes on OSC; has no WebAudio code of its own.",
+        "label": "piano"
+      }
+    },
+    {
+      "id": "panel:scope",
+      "attrs": {
+        "i2t:kind": "panel",
+        "label": "scope"
+      }
+    },
+    {
+      "id": "panel:procedural-control",
+      "attrs": {
+        "i2t:kind": "panel",
+        "label": "procedural control"
+      }
+    },
+    {
+      "id": "panel:procedural-balls",
+      "attrs": {
+        "i2t:kind": "panel",
+        "label": "balls"
+      }
+    },
+    {
+      "id": "panel:procedural-fountain",
+      "attrs": {
+        "i2t:kind": "panel",
+        "label": "fountain"
+      }
+    },
+    {
+      "id": "panel:procedural-recursive",
+      "attrs": {
+        "i2t:kind": "panel",
+        "label": "recursive subdivision"
+      }
+    },
+    {
+      "id": "panel:procedural-manifold",
+      "attrs": {
+        "i2t:kind": "panel",
+        "label": "manifold"
+      }
+    },
+    {
+      "id": "panel:settings",
+      "attrs": {
+        "i2t:kind": "panel",
+        "description": "Summoned with Cmd+B into the left edge group.",
+        "label": "settings"
+      }
+    },
+    {
+      "id": "panel:status-bar",
+      "attrs": {
+        "i2t:kind": "panel",
+        "description": "Listens to node selection broadcasts.",
+        "label": "status-bar"
+      }
+    },
+    {
+      "id": "eng:app-shell",
+      "attrs": {
+        "i2t:kind": "engine-part",
+        "description": "Layout, windows, panel params.",
+        "label": "App shell and Dockview"
+      }
+    },
+    {
+      "id": "eng:panel-manifest",
+      "attrs": {
+        "i2t:kind": "contract",
+        "description": "capabilities / optionalCapabilities / companions. Decides what can bind to what.",
+        "label": "Panel manifests"
+      }
+    },
+    {
+      "id": "eng:suite-manifest",
+      "attrs": {
+        "i2t:kind": "contract",
+        "label": "Suite manifest"
+      }
+    },
+    {
+      "id": "eng:persistence",
+      "attrs": {
+        "i2t:kind": "engine-part",
+        "description": ".exo.json round-trip; layout, params, schema version. apiKey stripped on export.",
+        "label": "Workspace persistence"
+      }
+    },
+    {
+      "id": "bus:json",
+      "attrs": {
+        "i2t:kind": "bus",
+        "description": "Shared document state: getJson / setJson / onJsonChange. The only exception to everything-on-OSC.",
+        "label": "json-bus"
+      }
+    },
+    {
+      "id": "bus:osc",
+      "attrs": {
+        "i2t:kind": "bus",
+        "description": "In-process by default; UDP bridge is opt-in.",
+        "label": "OSC bus"
+      }
+    },
+    {
+      "id": "osc:channels",
+      "attrs": {
+        "i2t:kind": "bus-part",
+        "description": "Selection, focus, active document, graphs-connected. Live inside the OSC layer as /json/... addresses.",
+        "label": "Typed channels"
+      }
+    },
+    {
+      "id": "osc:retainer",
+      "attrs": {
+        "i2t:kind": "bus-part",
+        "description": "Last-value cache; updates before subscribers run.",
+        "label": "Retainer"
+      }
+    },
+    {
+      "id": "osc:echo-guard",
+      "attrs": {
+        "i2t:kind": "bus-part",
+        "description": "local-sources.ts; suppresses feedback loops across the UDP bridge.",
+        "label": "Echo guard"
+      }
+    },
+    {
+      "id": "core:osc-rs",
+      "attrs": {
+        "i2t:kind": "core-part",
+        "description": "Listens on 9000 (falls back if taken), sends to 8000.",
+        "label": "osc.rs (UDP bridge)"
+      }
+    },
+    {
+      "id": "core:window-menu",
+      "attrs": {
+        "i2t:kind": "core-part",
+        "description": "CmdOrCtrl+B accelerator fires before keys reach any panel.",
+        "label": "Native window menu"
+      }
+    },
+    {
+      "id": "core:sandbox",
+      "attrs": {
+        "i2t:kind": "gate",
+        "label": "Capability sandbox"
+      }
+    },
+    {
+      "id": "core:fs",
+      "attrs": {
+        "i2t:kind": "tauri-plugin",
+        "label": "fs / dialog / opener"
+      }
+    },
+    {
+      "id": "core:store",
+      "attrs": {
+        "i2t:kind": "tauri-plugin",
+        "label": "store"
+      }
+    },
+    {
+      "id": "core:pty",
+      "attrs": {
+        "i2t:kind": "tauri-plugin",
+        "label": "pty"
+      }
+    },
+    {
+      "id": "core:shell",
+      "attrs": {
+        "i2t:kind": "tauri-plugin",
+        "label": "shell"
+      }
+    },
+    {
+      "id": "env:filesystem",
+      "attrs": {
+        "i2t:kind": "world",
+        "description": ".exo.json, workspaces, documents.",
+        "label": "Local filesystem"
+      }
+    },
+    {
+      "id": "env:udp",
+      "attrs": {
+        "i2t:kind": "world",
+        "label": "UDP network"
+      }
+    },
+    {
+      "id": "env:http",
+      "attrs": {
+        "i2t:kind": "world",
+        "label": "HTTP: LAN services and OpenRouter"
+      }
+    },
+    {
+      "id": "env:subprocess",
+      "attrs": {
+        "i2t:kind": "world",
+        "label": "info2topo CLI subprocess"
+      }
+    },
+    {
+      "id": "env:coreaudio",
+      "attrs": {
+        "i2t:kind": "world",
+        "label": "CoreAudio"
+      }
+    },
+    {
+      "id": "env:shell-process",
+      "attrs": {
+        "i2t:kind": "world",
+        "label": "Host shell"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "c:operator",
+      "attrs": {
+        "i2t:predicate": "contains",
+        "i2t:edge_category": "containment",
+        "i2t:layer": "membranes"
+      }
+    },
+    {
+      "id": "c:exoskeleton",
+      "attrs": {
+        "i2t:predicate": "contains",
+        "i2t:edge_category": "containment",
+        "i2t:layer": "membranes"
+      }
+    },
+    {
+      "id": "c:environment",
+      "attrs": {
+        "i2t:predicate": "contains",
+        "i2t:edge_category": "containment",
+        "i2t:layer": "membranes"
+      }
+    },
+    {
+      "id": "c:surface",
+      "attrs": {
+        "i2t:predicate": "groups",
+        "i2t:edge_category": "containment",
+        "i2t:layer": "membranes"
+      }
+    },
+    {
+      "id": "c:native-islands",
+      "attrs": {
+        "i2t:predicate": "groups",
+        "i2t:edge_category": "containment",
+        "i2t:layer": "membranes"
+      }
+    },
+    {
+      "id": "c:producers",
+      "attrs": {
+        "i2t:predicate": "groups",
+        "i2t:edge_category": "containment",
+        "i2t:layer": "membranes"
+      }
+    },
+    {
+      "id": "c:sync-viewers",
+      "attrs": {
+        "i2t:predicate": "groups",
+        "i2t:edge_category": "containment",
+        "i2t:layer": "membranes"
+      }
+    },
+    {
+      "id": "c:followers",
+      "attrs": {
+        "i2t:predicate": "groups",
+        "i2t:edge_category": "containment",
+        "i2t:layer": "membranes"
+      }
+    },
+    {
+      "id": "c:instruments",
+      "attrs": {
+        "i2t:predicate": "groups",
+        "i2t:edge_category": "containment",
+        "i2t:layer": "membranes"
+      }
+    },
+    {
+      "id": "c:procedural",
+      "attrs": {
+        "i2t:predicate": "groups",
+        "i2t:edge_category": "containment",
+        "i2t:layer": "membranes"
+      }
+    },
+    {
+      "id": "c:chrome",
+      "attrs": {
+        "i2t:predicate": "groups",
+        "i2t:edge_category": "containment",
+        "i2t:layer": "membranes"
+      }
+    },
+    {
+      "id": "c:engine",
+      "attrs": {
+        "i2t:predicate": "contains",
+        "i2t:edge_category": "containment",
+        "i2t:layer": "membranes"
+      }
+    },
+    {
+      "id": "c:osc-bus",
+      "attrs": {
+        "i2t:predicate": "contains",
+        "i2t:edge_category": "containment",
+        "i2t:layer": "membranes"
+      }
+    },
+    {
+      "id": "c:core",
+      "attrs": {
+        "i2t:predicate": "contains",
+        "i2t:edge_category": "containment",
+        "i2t:layer": "membranes"
+      }
+    },
+    {
+      "id": "sc:osc-wire",
+      "attrs": {
+        "i2t:predicate": "encodes",
+        "i2t:edge_category": "state_change",
+        "description": "JSON payload on the in-process bus becomes UDP bytes, and back.",
+        "i2t:layer": "transformations"
+      }
+    },
+    {
+      "id": "sc:extract-api",
+      "attrs": {
+        "i2t:predicate": "extracts_via_api",
+        "i2t:edge_category": "state_change",
+        "description": "Source text becomes a TopoDocument through an LLM call.",
+        "i2t:layer": "transformations"
+      }
+    },
+    {
+      "id": "sc:extract-cli",
+      "attrs": {
+        "i2t:predicate": "extracts_via_cli",
+        "i2t:edge_category": "state_change",
+        "description": "Same transformation through the local info2topo subprocess.",
+        "i2t:layer": "transformations"
+      }
+    },
+    {
+      "id": "sc:workspace-save",
+      "attrs": {
+        "i2t:predicate": "persists",
+        "i2t:edge_category": "state_change",
+        "i2t:layer": "transformations"
+      }
+    },
+    {
+      "id": "sc:synth",
+      "attrs": {
+        "i2t:predicate": "sonifies",
+        "i2t:edge_category": "state_change",
+        "description": "Only tempo-clock and scope contain WebAudio code.",
+        "i2t:layer": "transformations"
+      }
+    },
+    {
+      "id": "sc:seen",
+      "attrs": {
+        "i2t:predicate": "renders_to",
+        "i2t:edge_category": "state_change",
+        "i2t:layer": "transformations"
+      }
+    },
+    {
+      "id": "sc:heard",
+      "attrs": {
+        "i2t:predicate": "sounds_to",
+        "i2t:edge_category": "state_change",
+        "i2t:layer": "transformations"
+      }
+    },
+    {
+      "id": "sc:remembered",
+      "attrs": {
+        "i2t:predicate": "commits",
+        "i2t:edge_category": "state_change",
+        "i2t:layer": "transformations"
+      }
+    },
+    {
+      "id": "i:document-sharing",
+      "attrs": {
+        "i2t:predicate": "shares_document_through",
+        "i2t:edge_category": "interactivity",
+        "i2t:layer": "couplings"
+      }
+    },
+    {
+      "id": "i:selection-sync",
+      "attrs": {
+        "i2t:predicate": "synchronizes_selection_through",
+        "i2t:edge_category": "interactivity",
+        "description": "Identity-only alignment by node id. Publishers also subscribe.",
+        "i2t:layer": "couplings"
+      }
+    },
+    {
+      "id": "i:active-doc",
+      "attrs": {
+        "i2t:predicate": "agrees_on_active_document_through",
+        "i2t:edge_category": "interactivity",
+        "i2t:layer": "couplings"
+      }
+    },
+    {
+      "id": "i:instrument-play",
+      "attrs": {
+        "i2t:predicate": "plays_over",
+        "i2t:edge_category": "interactivity",
+        "i2t:layer": "couplings"
+      }
+    },
+    {
+      "id": "i:procedural-drive",
+      "attrs": {
+        "i2t:predicate": "is_driven_over",
+        "i2t:edge_category": "interactivity",
+        "i2t:layer": "couplings"
+      }
+    },
+    {
+      "id": "i:channels-on-osc",
+      "attrs": {
+        "i2t:predicate": "is_addressed_on",
+        "i2t:edge_category": "interactivity",
+        "i2t:layer": "couplings"
+      }
+    },
+    {
+      "id": "i:native-api",
+      "attrs": {
+        "i2t:predicate": "calls_through",
+        "i2t:edge_category": "interactivity",
+        "i2t:layer": "couplings"
+      }
+    },
+    {
+      "id": "i:operator-surface",
+      "attrs": {
+        "i2t:predicate": "operates",
+        "i2t:edge_category": "interactivity",
+        "i2t:layer": "couplings"
+      }
+    },
+    {
+      "id": "i:operator-menu",
+      "attrs": {
+        "i2t:predicate": "summons_settings_with",
+        "i2t:edge_category": "interactivity",
+        "i2t:layer": "couplings"
+      }
+    },
+    {
+      "id": "i:lifecycle",
+      "attrs": {
+        "i2t:predicate": "hooks_into",
+        "i2t:edge_category": "interactivity",
+        "i2t:layer": "couplings"
+      }
+    },
+    {
+      "id": "i:bridge-world",
+      "attrs": {
+        "i2t:predicate": "exchanges_packets_with",
+        "i2t:edge_category": "interactivity",
+        "i2t:layer": "couplings"
+      }
+    },
+    {
+      "id": "i:sandbox-gate",
+      "attrs": {
+        "i2t:predicate": "mediates",
+        "i2t:edge_category": "interactivity",
+        "i2t:layer": "couplings"
+      }
+    },
+    {
+      "id": "i:webview-world",
+      "attrs": {
+        "i2t:predicate": "browses",
+        "i2t:edge_category": "interactivity",
+        "i2t:layer": "couplings"
+      }
+    },
+    {
+      "id": "r:manifest-describes-panels",
+      "attrs": {
+        "i2t:predicate": "describes",
+        "i2t:edge_category": "reference",
+        "i2t:layer": "pointers"
+      }
+    },
+    {
+      "id": "r:suite-describes-procedural",
+      "attrs": {
+        "i2t:predicate": "describes",
+        "i2t:edge_category": "reference",
+        "i2t:layer": "pointers"
+      }
+    },
+    {
+      "id": "r:persistence-names-layout",
+      "attrs": {
+        "i2t:predicate": "names",
+        "i2t:edge_category": "reference",
+        "i2t:layer": "pointers"
+      }
+    },
+    {
+      "id": "r:external-gear-osc",
+      "attrs": {
+        "i2t:predicate": "is_presumed_to_reach",
+        "i2t:edge_category": "reference",
+        "description": "Unverified in the repo.",
+        "i2t:layer": "pointers"
+      }
+    },
+    {
+      "id": "r:retainer-guards",
+      "attrs": {
+        "i2t:predicate": "is_consulted_by",
+        "i2t:edge_category": "reference",
+        "i2t:layer": "pointers"
+      }
+    }
+  ],
+  "incidences": [
+    {
+      "edge": "c:operator",
+      "node": "domain:operator",
+      "role": "container"
+    },
+    {
+      "edge": "c:operator",
+      "node": "op:eyes",
+      "role": "member"
+    },
+    {
+      "edge": "c:operator",
+      "node": "op:ears",
+      "role": "member"
+    },
+    {
+      "edge": "c:operator",
+      "node": "op:hands",
+      "role": "member"
+    },
+    {
+      "edge": "c:operator",
+      "node": "op:external-gear",
+      "role": "member"
+    },
+    {
+      "edge": "c:operator",
+      "node": "op:externalized-memory",
+      "role": "member"
+    },
+    {
+      "edge": "c:exoskeleton",
+      "node": "domain:exoskeleton",
+      "role": "container"
+    },
+    {
+      "edge": "c:exoskeleton",
+      "node": "layer:surface",
+      "role": "member"
+    },
+    {
+      "edge": "c:exoskeleton",
+      "node": "layer:engine",
+      "role": "member"
+    },
+    {
+      "edge": "c:exoskeleton",
+      "node": "layer:core",
+      "role": "member"
+    },
+    {
+      "edge": "c:environment",
+      "node": "domain:environment",
+      "role": "container"
+    },
+    {
+      "edge": "c:environment",
+      "node": "env:filesystem",
+      "role": "member"
+    },
+    {
+      "edge": "c:environment",
+      "node": "env:udp",
+      "role": "member"
+    },
+    {
+      "edge": "c:environment",
+      "node": "env:http",
+      "role": "member"
+    },
+    {
+      "edge": "c:environment",
+      "node": "env:subprocess",
+      "role": "member"
+    },
+    {
+      "edge": "c:environment",
+      "node": "env:coreaudio",
+      "role": "member"
+    },
+    {
+      "edge": "c:environment",
+      "node": "env:shell-process",
+      "role": "member"
+    },
+    {
+      "edge": "c:surface",
+      "node": "layer:surface",
+      "role": "container"
+    },
+    {
+      "edge": "c:surface",
+      "node": "role:native-islands",
+      "role": "member"
+    },
+    {
+      "edge": "c:surface",
+      "node": "role:producers",
+      "role": "member"
+    },
+    {
+      "edge": "c:surface",
+      "node": "role:sync-viewers",
+      "role": "member"
+    },
+    {
+      "edge": "c:surface",
+      "node": "role:followers",
+      "role": "member"
+    },
+    {
+      "edge": "c:surface",
+      "node": "role:instruments",
+      "role": "member"
+    },
+    {
+      "edge": "c:surface",
+      "node": "role:procedural",
+      "role": "member"
+    },
+    {
+      "edge": "c:surface",
+      "node": "role:chrome",
+      "role": "member"
+    },
+    {
+      "edge": "c:native-islands",
+      "node": "role:native-islands",
+      "role": "container"
+    },
+    {
+      "edge": "c:native-islands",
+      "node": "panel:editor",
+      "role": "member"
+    },
+    {
+      "edge": "c:native-islands",
+      "node": "panel:terminal",
+      "role": "member"
+    },
+    {
+      "edge": "c:native-islands",
+      "node": "panel:webview",
+      "role": "member"
+    },
+    {
+      "edge": "c:producers",
+      "node": "role:producers",
+      "role": "container"
+    },
+    {
+      "edge": "c:producers",
+      "node": "panel:json-edit",
+      "role": "member"
+    },
+    {
+      "edge": "c:producers",
+      "node": "panel:topology-extract",
+      "role": "member"
+    },
+    {
+      "edge": "c:sync-viewers",
+      "node": "role:sync-viewers",
+      "role": "container"
+    },
+    {
+      "edge": "c:sync-viewers",
+      "node": "panel:json-graph",
+      "role": "member"
+    },
+    {
+      "edge": "c:sync-viewers",
+      "node": "panel:json-cytoscape",
+      "role": "member"
+    },
+    {
+      "edge": "c:sync-viewers",
+      "node": "panel:json-graph3d",
+      "role": "member"
+    },
+    {
+      "edge": "c:sync-viewers",
+      "node": "panel:text-viewer",
+      "role": "member"
+    },
+    {
+      "edge": "c:followers",
+      "node": "role:followers",
+      "role": "container"
+    },
+    {
+      "edge": "c:followers",
+      "node": "panel:json-tree",
+      "role": "member"
+    },
+    {
+      "edge": "c:followers",
+      "node": "panel:json-circles",
+      "role": "member"
+    },
+    {
+      "edge": "c:followers",
+      "node": "panel:json-mass",
+      "role": "member"
+    },
+    {
+      "edge": "c:followers",
+      "node": "panel:json-dyadic",
+      "role": "member"
+    },
+    {
+      "edge": "c:instruments",
+      "node": "role:instruments",
+      "role": "container"
+    },
+    {
+      "edge": "c:instruments",
+      "node": "panel:tempo-clock",
+      "role": "member"
+    },
+    {
+      "edge": "c:instruments",
+      "node": "panel:piano",
+      "role": "member"
+    },
+    {
+      "edge": "c:instruments",
+      "node": "panel:scope",
+      "role": "member"
+    },
+    {
+      "edge": "c:procedural",
+      "node": "role:procedural",
+      "role": "container"
+    },
+    {
+      "edge": "c:procedural",
+      "node": "panel:procedural-control",
+      "role": "member"
+    },
+    {
+      "edge": "c:procedural",
+      "node": "panel:procedural-balls",
+      "role": "member"
+    },
+    {
+      "edge": "c:procedural",
+      "node": "panel:procedural-fountain",
+      "role": "member"
+    },
+    {
+      "edge": "c:procedural",
+      "node": "panel:procedural-recursive",
+      "role": "member"
+    },
+    {
+      "edge": "c:procedural",
+      "node": "panel:procedural-manifold",
+      "role": "member"
+    },
+    {
+      "edge": "c:chrome",
+      "node": "role:chrome",
+      "role": "container"
+    },
+    {
+      "edge": "c:chrome",
+      "node": "panel:settings",
+      "role": "member"
+    },
+    {
+      "edge": "c:chrome",
+      "node": "panel:status-bar",
+      "role": "member"
+    },
+    {
+      "edge": "c:engine",
+      "node": "layer:engine",
+      "role": "container"
+    },
+    {
+      "edge": "c:engine",
+      "node": "eng:app-shell",
+      "role": "member"
+    },
+    {
+      "edge": "c:engine",
+      "node": "eng:panel-manifest",
+      "role": "member"
+    },
+    {
+      "edge": "c:engine",
+      "node": "eng:suite-manifest",
+      "role": "member"
+    },
+    {
+      "edge": "c:engine",
+      "node": "eng:persistence",
+      "role": "member"
+    },
+    {
+      "edge": "c:engine",
+      "node": "bus:json",
+      "role": "member"
+    },
+    {
+      "edge": "c:engine",
+      "node": "bus:osc",
+      "role": "member"
+    },
+    {
+      "edge": "c:osc-bus",
+      "node": "bus:osc",
+      "role": "container"
+    },
+    {
+      "edge": "c:osc-bus",
+      "node": "osc:channels",
+      "role": "member"
+    },
+    {
+      "edge": "c:osc-bus",
+      "node": "osc:retainer",
+      "role": "member"
+    },
+    {
+      "edge": "c:osc-bus",
+      "node": "osc:echo-guard",
+      "role": "member"
+    },
+    {
+      "edge": "c:core",
+      "node": "layer:core",
+      "role": "container"
+    },
+    {
+      "edge": "c:core",
+      "node": "core:osc-rs",
+      "role": "member"
+    },
+    {
+      "edge": "c:core",
+      "node": "core:window-menu",
+      "role": "member"
+    },
+    {
+      "edge": "c:core",
+      "node": "core:sandbox",
+      "role": "member"
+    },
+    {
+      "edge": "c:core",
+      "node": "core:fs",
+      "role": "member"
+    },
+    {
+      "edge": "c:core",
+      "node": "core:store",
+      "role": "member"
+    },
+    {
+      "edge": "c:core",
+      "node": "core:pty",
+      "role": "member"
+    },
+    {
+      "edge": "c:core",
+      "node": "core:shell",
+      "role": "member"
+    },
+    {
+      "edge": "sc:osc-wire",
+      "node": "bus:osc",
+      "role": "input"
+    },
+    {
+      "edge": "sc:osc-wire",
+      "node": "core:osc-rs",
+      "role": "transformer"
+    },
+    {
+      "edge": "sc:osc-wire",
+      "node": "env:udp",
+      "role": "output"
+    },
+    {
+      "edge": "sc:extract-api",
+      "node": "panel:topology-extract",
+      "role": "input"
+    },
+    {
+      "edge": "sc:extract-api",
+      "node": "env:http",
+      "role": "transformer"
+    },
+    {
+      "edge": "sc:extract-api",
+      "node": "bus:json",
+      "role": "output"
+    },
+    {
+      "edge": "sc:extract-cli",
+      "node": "panel:topology-extract",
+      "role": "input"
+    },
+    {
+      "edge": "sc:extract-cli",
+      "node": "env:subprocess",
+      "role": "transformer"
+    },
+    {
+      "edge": "sc:extract-cli",
+      "node": "bus:json",
+      "role": "output"
+    },
+    {
+      "edge": "sc:workspace-save",
+      "node": "eng:persistence",
+      "role": "input"
+    },
+    {
+      "edge": "sc:workspace-save",
+      "node": "core:store",
+      "role": "transformer"
+    },
+    {
+      "edge": "sc:workspace-save",
+      "node": "env:filesystem",
+      "role": "output"
+    },
+    {
+      "edge": "sc:synth",
+      "node": "panel:tempo-clock",
+      "role": "input"
+    },
+    {
+      "edge": "sc:synth",
+      "node": "panel:scope",
+      "role": "input"
+    },
+    {
+      "edge": "sc:synth",
+      "node": "env:coreaudio",
+      "role": "output"
+    },
+    {
+      "edge": "sc:seen",
+      "node": "layer:surface",
+      "role": "input"
+    },
+    {
+      "edge": "sc:seen",
+      "node": "op:eyes",
+      "role": "output"
+    },
+    {
+      "edge": "sc:heard",
+      "node": "env:coreaudio",
+      "role": "input"
+    },
+    {
+      "edge": "sc:heard",
+      "node": "op:ears",
+      "role": "output"
+    },
+    {
+      "edge": "sc:remembered",
+      "node": "op:externalized-memory",
+      "role": "input"
+    },
+    {
+      "edge": "sc:remembered",
+      "node": "env:filesystem",
+      "role": "output"
+    },
+    {
+      "edge": "i:document-sharing",
+      "node": "bus:json",
+      "role": "medium"
+    },
+    {
+      "edge": "i:document-sharing",
+      "node": "panel:json-edit",
+      "role": "writer"
+    },
+    {
+      "edge": "i:document-sharing",
+      "node": "panel:topology-extract",
+      "role": "writer"
+    },
+    {
+      "edge": "i:document-sharing",
+      "node": "panel:json-graph",
+      "role": "reader"
+    },
+    {
+      "edge": "i:document-sharing",
+      "node": "panel:json-cytoscape",
+      "role": "reader"
+    },
+    {
+      "edge": "i:document-sharing",
+      "node": "panel:json-graph3d",
+      "role": "reader"
+    },
+    {
+      "edge": "i:document-sharing",
+      "node": "panel:text-viewer",
+      "role": "reader"
+    },
+    {
+      "edge": "i:document-sharing",
+      "node": "panel:json-tree",
+      "role": "reader"
+    },
+    {
+      "edge": "i:document-sharing",
+      "node": "panel:json-circles",
+      "role": "reader"
+    },
+    {
+      "edge": "i:document-sharing",
+      "node": "panel:json-mass",
+      "role": "reader"
+    },
+    {
+      "edge": "i:document-sharing",
+      "node": "panel:json-dyadic",
+      "role": "reader"
+    },
+    {
+      "edge": "i:selection-sync",
+      "node": "osc:channels",
+      "role": "medium"
+    },
+    {
+      "edge": "i:selection-sync",
+      "node": "panel:json-graph",
+      "role": "peer"
+    },
+    {
+      "edge": "i:selection-sync",
+      "node": "panel:json-cytoscape",
+      "role": "peer"
+    },
+    {
+      "edge": "i:selection-sync",
+      "node": "panel:json-graph3d",
+      "role": "peer"
+    },
+    {
+      "edge": "i:selection-sync",
+      "node": "panel:text-viewer",
+      "role": "peer"
+    },
+    {
+      "edge": "i:selection-sync",
+      "node": "panel:json-edit",
+      "role": "listener"
+    },
+    {
+      "edge": "i:selection-sync",
+      "node": "panel:status-bar",
+      "role": "listener"
+    },
+    {
+      "edge": "i:active-doc",
+      "node": "osc:channels",
+      "role": "medium"
+    },
+    {
+      "edge": "i:active-doc",
+      "node": "panel:json-edit",
+      "role": "setter"
+    },
+    {
+      "edge": "i:active-doc",
+      "node": "panel:json-graph",
+      "role": "follower"
+    },
+    {
+      "edge": "i:active-doc",
+      "node": "panel:json-cytoscape",
+      "role": "follower"
+    },
+    {
+      "edge": "i:active-doc",
+      "node": "panel:json-graph3d",
+      "role": "follower"
+    },
+    {
+      "edge": "i:active-doc",
+      "node": "panel:json-circles",
+      "role": "follower"
+    },
+    {
+      "edge": "i:active-doc",
+      "node": "panel:json-dyadic",
+      "role": "follower"
+    },
+    {
+      "edge": "i:instrument-play",
+      "node": "bus:osc",
+      "role": "medium"
+    },
+    {
+      "edge": "i:instrument-play",
+      "node": "panel:tempo-clock",
+      "role": "peer"
+    },
+    {
+      "edge": "i:instrument-play",
+      "node": "panel:piano",
+      "role": "peer"
+    },
+    {
+      "edge": "i:instrument-play",
+      "node": "panel:scope",
+      "role": "peer"
+    },
+    {
+      "edge": "i:procedural-drive",
+      "node": "bus:osc",
+      "role": "medium"
+    },
+    {
+      "edge": "i:procedural-drive",
+      "node": "panel:procedural-control",
+      "role": "driver"
+    },
+    {
+      "edge": "i:procedural-drive",
+      "node": "panel:procedural-balls",
+      "role": "driven"
+    },
+    {
+      "edge": "i:procedural-drive",
+      "node": "panel:procedural-fountain",
+      "role": "driven"
+    },
+    {
+      "edge": "i:procedural-drive",
+      "node": "panel:procedural-recursive",
+      "role": "driven"
+    },
+    {
+      "edge": "i:procedural-drive",
+      "node": "panel:procedural-manifold",
+      "role": "driven"
+    },
+    {
+      "edge": "i:channels-on-osc",
+      "node": "osc:channels",
+      "role": "addressed"
+    },
+    {
+      "edge": "i:channels-on-osc",
+      "node": "bus:osc",
+      "role": "carrier"
+    },
+    {
+      "edge": "i:native-api",
+      "node": "role:native-islands",
+      "role": "caller"
+    },
+    {
+      "edge": "i:native-api",
+      "node": "panel:json-edit",
+      "role": "caller"
+    },
+    {
+      "edge": "i:native-api",
+      "node": "eng:app-shell",
+      "role": "caller"
+    },
+    {
+      "edge": "i:native-api",
+      "node": "core:sandbox",
+      "role": "gate"
+    },
+    {
+      "edge": "i:operator-surface",
+      "node": "op:hands",
+      "role": "operator"
+    },
+    {
+      "edge": "i:operator-surface",
+      "node": "layer:surface",
+      "role": "operated"
+    },
+    {
+      "edge": "i:operator-menu",
+      "node": "op:hands",
+      "role": "operator"
+    },
+    {
+      "edge": "i:operator-menu",
+      "node": "core:window-menu",
+      "role": "accelerator"
+    },
+    {
+      "edge": "i:operator-menu",
+      "node": "panel:settings",
+      "role": "summoned"
+    },
+    {
+      "edge": "i:lifecycle",
+      "node": "eng:app-shell",
+      "role": "host"
+    },
+    {
+      "edge": "i:lifecycle",
+      "node": "bus:osc",
+      "role": "hooked"
+    },
+    {
+      "edge": "i:bridge-world",
+      "node": "core:osc-rs",
+      "role": "bridge"
+    },
+    {
+      "edge": "i:bridge-world",
+      "node": "env:udp",
+      "role": "world"
+    },
+    {
+      "edge": "i:sandbox-gate",
+      "node": "core:sandbox",
+      "role": "gate"
+    },
+    {
+      "edge": "i:sandbox-gate",
+      "node": "core:fs",
+      "role": "gated"
+    },
+    {
+      "edge": "i:sandbox-gate",
+      "node": "core:pty",
+      "role": "gated"
+    },
+    {
+      "edge": "i:sandbox-gate",
+      "node": "core:shell",
+      "role": "gated"
+    },
+    {
+      "edge": "i:sandbox-gate",
+      "node": "env:filesystem",
+      "role": "world"
+    },
+    {
+      "edge": "i:sandbox-gate",
+      "node": "env:shell-process",
+      "role": "world"
+    },
+    {
+      "edge": "i:sandbox-gate",
+      "node": "env:subprocess",
+      "role": "world"
+    },
+    {
+      "edge": "i:webview-world",
+      "node": "panel:webview",
+      "role": "browser"
+    },
+    {
+      "edge": "i:webview-world",
+      "node": "env:http",
+      "role": "world"
+    },
+    {
+      "edge": "r:manifest-describes-panels",
+      "node": "eng:panel-manifest",
+      "role": "describer"
+    },
+    {
+      "edge": "r:manifest-describes-panels",
+      "node": "role:native-islands",
+      "role": "described"
+    },
+    {
+      "edge": "r:manifest-describes-panels",
+      "node": "role:producers",
+      "role": "described"
+    },
+    {
+      "edge": "r:manifest-describes-panels",
+      "node": "role:sync-viewers",
+      "role": "described"
+    },
+    {
+      "edge": "r:manifest-describes-panels",
+      "node": "role:followers",
+      "role": "described"
+    },
+    {
+      "edge": "r:manifest-describes-panels",
+      "node": "role:instruments",
+      "role": "described"
+    },
+    {
+      "edge": "r:suite-describes-procedural",
+      "node": "eng:suite-manifest",
+      "role": "describer"
+    },
+    {
+      "edge": "r:suite-describes-procedural",
+      "node": "role:procedural",
+      "role": "described"
+    },
+    {
+      "edge": "r:persistence-names-layout",
+      "node": "eng:persistence",
+      "role": "namer"
+    },
+    {
+      "edge": "r:persistence-names-layout",
+      "node": "eng:app-shell",
+      "role": "named"
+    },
+    {
+      "edge": "r:external-gear-osc",
+      "node": "op:external-gear",
+      "role": "source"
+    },
+    {
+      "edge": "r:external-gear-osc",
+      "node": "env:udp",
+      "role": "target"
+    },
+    {
+      "edge": "r:retainer-guards",
+      "node": "osc:retainer",
+      "role": "consulted"
+    },
+    {
+      "edge": "r:retainer-guards",
+      "node": "osc:echo-guard",
+      "role": "consulted"
+    }
+  ]
+}

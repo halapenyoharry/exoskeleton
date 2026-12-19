@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { IDockviewHeaderActionsProps } from "dockview-react";
-import { ensureCompanions } from "./persistence/default-layout";
+import { spawnPanelInstance } from "./persistence/default-layout";
 import { DOCUMENT_EDGE_ID } from "./persistence/document-edge";
 import { emitPanelMenu, getPanelMenu, registerPanelMenu } from "./panel-menu";
 import { getPanes } from "./chrome/panes-registry";
@@ -10,14 +10,13 @@ import { PanelMenuButton, panelHasMenuCell } from "./PanelMenuButton";
 import editorManifest from "./panels/editor.manifest";
 import webviewManifest from "./panels/webview.manifest";
 import dyadicManifest from "./panels/json-dyadic/manifest";
-import jsonEditManifest from "./panels/json-edit/manifest";
 import "./chrome/panes";
 import "./HeaderActions.css";
 
 export { closeBackClosers } from "./PanelMenuButton";
 
 // Manifests whose declared `menu` shows in the ≡ menu.
-for (const m of [editorManifest, webviewManifest, dyadicManifest, jsonEditManifest]) {
+for (const m of [editorManifest, webviewManifest, dyadicManifest]) {
   registerPanelMenu(m.id, m.menu);
 }
 
@@ -47,7 +46,13 @@ export function LeftHeaderActions(props: IDockviewHeaderActionsProps) {
   return (
     <div className="header-actions header-actions--left">
       {showMenu && (
-        <PanelMenuButton panelId={id} api={active.api} containerApi={props.containerApi} structural={isDocEdge} className="header-btn header-btn--menu" />
+        <PanelMenuButton
+          panelId={id}
+          api={active.api}
+          containerApi={props.containerApi}
+          structural={isDocEdge}
+          className="header-btn header-btn--menu"
+        />
       )}
       {showRestore && (
         <button
@@ -104,17 +109,15 @@ export function RightHeaderActions(props: IDockviewHeaderActionsProps) {
     const active = props.activePanel;
     if (!active) return;
     const component = active.view.contentComponent;
-    const newId = `${component}-${Math.random().toString(36).slice(2, 6)}`;
-    props.containerApi.addPanel({
-      id: newId,
-      component,
-      title: active.title ?? component,
-      position: { referenceGroup: props.group },
+    spawnPanelInstance(props.containerApi, component, {
+      params: active.params as Record<string, unknown> | undefined,
+      referenceGroup: props.group.id,
     });
-    ensureCompanions(props.containerApi, component);
   }
   function closeGroup() {
-    [...props.panels].forEach((p) => p.api.close());
+    [...props.panels].forEach((p) => {
+      p.api.close();
+    });
   }
   function popoutGroup() {
     props.containerApi.addPopoutGroup(props.group);

@@ -21,7 +21,7 @@ const accents: Record<string, string> = {
   settings: "var(--accent-settings)",
   piano: "var(--accent-piano)",
   scope: "var(--accent-scope)",
-  "json-edit": "var(--accent-json-edit)",
+  "bundle-drawer": "var(--accent-bundle-drawer)",
   menu: "var(--accent-settings)",
   "json-tree": "var(--accent-json-tree)",
   "json-circles": "var(--accent-json-circles)",
@@ -38,8 +38,9 @@ const accents: Record<string, string> = {
   "procedural-visuals-recursive": "var(--accent-procedural-recursive)",
   "procedural-visuals-manifold": "var(--accent-procedural-manifold)",
   "json-attention": "var(--accent-json-attention)",
-  tldraw: "var(--accent-tldraw)",
   "json-cosmos": "var(--accent-json-cosmos)",
+  "procedural-image": "var(--accent-procedural-image)",
+  "textual-graph": "var(--accent-textual-graph)",
 };
 
 const glyphs: Record<string, string> = {
@@ -51,7 +52,7 @@ const glyphs: Record<string, string> = {
   "tempo-clock": '"♩"',
   piano: '"♬"',
   scope: '"∿"',
-  "json-edit": '"{}"',
+  "bundle-drawer": '"▤"',
   menu: '"⊞"',
   "json-tree": '"ϟ"',
   "json-circles": '"◯"',
@@ -68,8 +69,9 @@ const glyphs: Record<string, string> = {
   "procedural-visuals-recursive": '"▣"',
   "procedural-visuals-manifold": '"◎"',
   "json-attention": '"◉"',
-  tldraw: '"✎"',
   "json-cosmos": '"⁂"',
+  "procedural-image": '"▚"',
+  "textual-graph": '"¶"',
 };
 
 /** Resolve a panel id to the component key the accent/glyph maps use.
@@ -134,7 +136,7 @@ export default function ColoredTab(props: IDockviewPanelHeaderProps) {
       if (!root.closest(".exo-phone")) return;
       if (!props.api.group.api.isCollapsed()) return;
       const target = e.target as HTMLElement | null;
-      if (target?.closest(".dv-tab")) return;
+      if (!target?.closest(".dv-tabs-and-actions-container") || target.closest(".dv-tab")) return;
       props.api.group.api.expand();
       props.api.group.activePanel?.api.setActive();
     };
@@ -168,6 +170,7 @@ export default function ColoredTab(props: IDockviewPanelHeaderProps) {
   }
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: outer wrapper around DockviewDefaultTab (which contains buttons); keyboard tab navigation is handled by Dockview
     <div
       ref={rootRef}
       className={`exo-tab${isDocEdge ? " exo-tab--doc" : ""}`}
@@ -177,10 +180,7 @@ export default function ColoredTab(props: IDockviewPanelHeaderProps) {
       }}
       onClick={onClick}
     >
-      <DockviewDefaultTab
-        {...props}
-        hideClose={isDocEdge}
-      />
+      <DockviewDefaultTab {...props} hideClose={isDocEdge} />
     </div>
   );
 }

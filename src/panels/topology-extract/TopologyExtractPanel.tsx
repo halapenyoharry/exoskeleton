@@ -1,15 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
-import { setJson, uniqueJsonId, type JsonValue } from "../../data/json-bus";
-import { setActiveDocumentId } from "../../osc/channels";
+import {
+  dyadicToCanonical,
+  exportBundleDownload,
+  getBundle,
+  putBundle,
+  serializeJson,
+  stampBundle,
+  type LoadedBundle,
+} from "../../bundle";
 import {
   copyText,
   errorText,
-  fileNameFor,
   inTauri,
   openTextFiles,
   readClipboardText,
-  saveTextFile,
 } from "../../utils/file-io";
 import { useFlash } from "../../utils/useFlash";
 import { DEFAULT_SYSTEM_PROMPT, estimateTokens } from "./prompts";
@@ -53,7 +58,7 @@ export interface TopologyExtractParams {
   model: string;
   /** API key (stored in panel params — stripped on workspace export). */
   apiKey: string;
-  /** Ollama host, e.g. http://100.66.0.3:11434. */
+  /** Ollama host, e.g. http://localhost:11434. */
   ollamaHost: string;
   /** Ollama model name. */
   ollamaModel: string;
@@ -92,6 +97,7 @@ export const topologyExtractDefaults: TopologyExtractParams = {
 // ── Result shape ─────────────────────────────────────────────────────
 interface RunResult {
   document: TopoDocument;
+  bundle: LoadedBundle;
   json: string;
   outcome?: ExtractOutcome;
 }
@@ -164,10 +170,56 @@ function passLine(p: PassRecord, chunkCount: number): string {
   return `${part}${kind}: +${p.newNodes} nodes, +${p.newRelations} relations (${(p.ms / 1000).toFixed(0)}s)`;
 }
 
+function uniqueBundleSlug(base: string): string {
+  const clean =
+    `extract-${base}`
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "extracted-bundle";
+  if (!getBundle(clean)) return clean;
+  let i = 2;
+  while (getBundle(`${clean}-${i}`)) i++;
+  return `${clean}-${i}`;
+}
+
+async function buildExtractedBundle(
+  doc: TopoDocument,
+  source: string,
+  existingId: string | null,
+): Promise<LoadedBundle> {
+  const title =
+    (typeof doc.metadata?.title === "string" && doc.metadata.title) || "Extracted topology";
+  const model = typeof doc.metadata?.model === "string" ? doc.metadata.model : "unknown model";
+  const slug = existingId ?? uniqueBundleSlug(title);
+  const hypergraph = dyadicToCanonical(doc as unknown as Record<string, unknown>);
+  const hasInlineText = source.trim().length > 0 && !source.startsWith("[File Mode]");
+  const draft: LoadedBundle = {
+    id: slug,
+    slug,
+    title,
+    bundleKind: "content-included",
+    manifest: {
+      slug,
+      title,
+      kind: "extraction",
+      rights: "harold",
+      version: 1,
+      files: {
+        text: hasInlineText ? `${slug}.md` : null,
+        hypergraph: `${slug}.hypergraph.topothink.json`,
+        dyadic: null,
+      },
+      content: { held: "in the bundle" },
+      "i2t:adapter": `topology-extract · ${model}`,
+    },
+    hypergraph,
+    inlineText: hasInlineText ? source : null,
+    origin: `topology-extract · ${model}`,
+  };
+  return stampBundle(draft, { by: "topology-extract" });
+}
 // ── Component ────────────────────────────────────────────────────────
-export default function TopologyExtractPanel(
-  props: IDockviewPanelProps<TopologyExtractParams>,
-) {
+export default function TopologyExtractPanel(props: IDockviewPanelProps<TopologyExtractParams>) {
   const params: TopologyExtractParams = {
     ...topologyExtractDefaults,
     ...(props.params ?? {}),
@@ -227,24 +279,20 @@ export default function TopologyExtractPanel(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.provider]);
 
-  const pushToLibrary = useCallback(
-    (doc: TopoDocument, existingId: string | null): string => {
-      const title =
-        (typeof doc.metadata?.title === "string" && doc.metadata.title) || "Extracted topology";
-      const model =
-        typeof doc.metadata?.model === "string" ? doc.metadata.model : "unknown model";
-      const id = existingId ?? uniqueJsonId(`extract-${title}`);
-      setJson(id, doc as unknown as JsonValue, { title, source: `topology-extract · ${model}` });
-      setActiveDocumentId(id);
-      setPushedId(id);
-      return id;
-    },
-    [],
-  );
+  const publishBundle = useCallback((bundle: LoadedBundle): string => {
+    putBundle(bundle);
+    setPushedId(bundle.id);
+    return bundle.id;
+  }, []);
 
   const followUps = p.provider === "ollama" ? p.ollamaFollowUps : p.openrouterFollowUps;
   const chunkChars = p.provider === "ollama" ? p.ollamaChunkChars : p.openrouterChunkChars;
-  const modelLabel = p.provider === "ollama" ? p.ollamaModel : p.provider === "openrouter" ? p.model : `i2t_cli ${p.adapter}`;
+  const modelLabel =
+    p.provider === "ollama"
+      ? p.ollamaModel
+      : p.provider === "openrouter"
+        ? p.model
+        : `i2t_cli ${p.adapter}`;
 
   async function handleExtract() {
     if (extracting) {
@@ -279,8 +327,18 @@ export default function TopologyExtractPanel(
           { apiKey: p.apiKey, model: p.model, adapter: p.adapter },
           (msg) => setLog((prev) => [...prev, msg].slice(-100)),
         )) as TopoDocument;
-        doc.metadata = { ...(doc.metadata ?? {}), extracted_at: new Date().toISOString(), model: modelLabel };
-        finish({ document: doc, json: JSON.stringify(doc, null, 2) });
+        doc.metadata = {
+          ...(doc.metadata ?? {}),
+          extracted_at: new Date().toISOString(),
+          model: modelLabel,
+        };
+        const bundle = await buildExtractedBundle(doc, sourceText, null);
+        const envelopeJson = serializeJson({
+          manifest: bundle.manifest,
+          hypergraph: bundle.hypergraph,
+          text: bundle.inlineText ?? null,
+        });
+        finish({ document: doc, bundle, json: envelopeJson });
         return;
       }
 
@@ -323,12 +381,22 @@ export default function TopologyExtractPanel(
         "i2t:passes": outcome.passes.length,
         "i2t:parts": outcome.chunkCount,
         ...(totalCost > 0 ? { "i2t:cost_usd": Number(totalCost.toFixed(4)) } : {}),
-        ...(outcome.complete ? {} : { "i2t:partial": `${outcome.chunksCompleted} of ${outcome.chunkCount} parts complete` }),
+        ...(outcome.complete
+          ? {}
+          : {
+              "i2t:partial": `${outcome.chunksCompleted} of ${outcome.chunkCount} parts complete`,
+            }),
       };
       if (outcome.error) setError(outcome.error);
       const hasContent = outcome.document.relations.length > 1 || outcome.document.nodes.length > 0;
       if (outcome.complete || hasContent) {
-        finish({ document, json: JSON.stringify(document, null, 2), outcome });
+        const bundle = await buildExtractedBundle(document, sourceText, null);
+        const envelopeJson = serializeJson({
+          manifest: bundle.manifest,
+          hypergraph: bundle.hypergraph,
+          text: bundle.inlineText ?? null,
+        });
+        finish({ document, bundle, json: envelopeJson, outcome });
       }
     } catch (err) {
       setError(errorText(err));
@@ -341,8 +409,8 @@ export default function TopologyExtractPanel(
   function finish(run: RunResult) {
     setResult(run);
     if (p.autoPush) {
-      const id = pushToLibrary(run.document, null);
-      show("ok", `In the library as "${id}" and now active`);
+      const id = publishBundle(run.bundle);
+      show("ok", `Published bundle "${id}" onto the bundle bus`);
     }
   }
 
@@ -388,24 +456,26 @@ export default function TopologyExtractPanel(
 
   async function handleSaveJson() {
     if (!result) return;
-    const title = typeof result.document.metadata?.title === "string" ? result.document.metadata.title : "topology";
     try {
-      const saved = await saveTextFile(
-        result.json,
-        fileNameFor(`${title}.normalized-dyadic`, "json"),
-        [{ name: "JSON", extensions: ["json"] }],
-      );
-      if (!saved) return;
-      show("ok", saved.method === "dialog" ? `Saved to ${saved.path}` : `Downloaded ${saved.path} — check your Downloads folder`);
+      await exportBundleDownload(result.bundle);
+      show("ok", `Exported ${result.bundle.slug}.src-bundle.json`);
     } catch (err) {
       show("error", errorText(err));
     }
   }
 
-  function handlePush() {
+  async function handlePush() {
     if (!result) return;
-    const id = pushToLibrary(result.document, pushedId);
-    show("ok", `In the library as "${id}" and now active`);
+    try {
+      const nextBundle =
+        pushedId && pushedId !== result.bundle.id
+          ? await buildExtractedBundle(result.document, sourceText, pushedId)
+          : result.bundle;
+      const id = publishBundle(nextBundle);
+      show("ok", `Published bundle "${id}" onto the bundle bus`);
+    } catch (err) {
+      show("error", errorText(err));
+    }
   }
 
   // ── Derived display values ─────────────────────────────────────────
@@ -428,8 +498,13 @@ export default function TopologyExtractPanel(
       })()
     : 0;
   const meta = result?.document.metadata ?? {};
-  const unverified = typeof meta["i2t:evidence_unverified"] === "number" ? (meta["i2t:evidence_unverified"] as number) : 0;
-  const warnings = Array.isArray(meta["i2t:extraction_warnings"]) ? (meta["i2t:extraction_warnings"] as string[]) : [];
+  const unverified =
+    typeof meta["i2t:evidence_unverified"] === "number"
+      ? (meta["i2t:evidence_unverified"] as number)
+      : 0;
+  const warnings = Array.isArray(meta["i2t:extraction_warnings"])
+    ? (meta["i2t:extraction_warnings"] as string[])
+    : [];
   const partial = typeof meta["i2t:partial"] === "string" ? (meta["i2t:partial"] as string) : null;
 
   return (
@@ -496,6 +571,7 @@ export default function TopologyExtractPanel(
               </datalist>
             </label>
             <button
+              type="button"
               className="topo-extract-source-btn"
               onClick={() => void refreshOllamaModels()}
               title="List the models installed on this host"
@@ -526,9 +602,8 @@ export default function TopologyExtractPanel(
       {/* ── API key row ──────────────────────────────── */}
       {p.provider === "openrouter" && (
         <div className="topo-extract-key-row">
-          <label style={{ fontSize: 11, color: "#7e879b", whiteSpace: "nowrap" }}>
-            API Key
-          </label>
+          {/* biome-ignore lint/a11y/noLabelWithoutControl: visual caption beside input; panel may be mounted multiple times */}
+          <label style={{ fontSize: 11, color: "#7e879b", whiteSpace: "nowrap" }}>API Key</label>
           <input
             className="topo-extract-key-input"
             type={showKey ? "text" : "password"}
@@ -539,6 +614,7 @@ export default function TopologyExtractPanel(
             autoComplete="off"
           />
           <button
+            type="button"
             className="topo-extract-key-toggle"
             onClick={() => setShowKey(!showKey)}
             title={showKey ? "Hide key" : "Show key"}
@@ -621,10 +697,20 @@ export default function TopologyExtractPanel(
           placeholder="Paste source text here (⌘V), or load a file — then Extract Topology."
         />
         <div className="topo-extract-source-actions">
-          <button className="topo-extract-source-btn" onClick={handleLoadFile} disabled={extracting}>
+          <button
+            type="button"
+            className="topo-extract-source-btn"
+            onClick={handleLoadFile}
+            disabled={extracting}
+          >
             📂 Load File
           </button>
-          <button className="topo-extract-source-btn" onClick={handlePaste} disabled={extracting}>
+          <button
+            type="button"
+            className="topo-extract-source-btn"
+            onClick={handlePaste}
+            disabled={extracting}
+          >
             📋 From Clipboard
           </button>
           <span className="topo-extract-token-estimate">
@@ -637,6 +723,7 @@ export default function TopologyExtractPanel(
 
       {/* ── Advanced: prompt editor ──────────────────── */}
       <button
+        type="button"
         className="topo-extract-advanced-toggle"
         onClick={() => setShowAdvanced(!showAdvanced)}
       >
@@ -653,6 +740,7 @@ export default function TopologyExtractPanel(
           />
           {p.systemPrompt !== "" && (
             <button
+              type="button"
               className="topo-extract-prompt-reset"
               onClick={() => set("systemPrompt", "")}
             >
@@ -665,6 +753,7 @@ export default function TopologyExtractPanel(
       {/* ── Extract trigger ──────────────────────────── */}
       <div className="topo-extract-trigger">
         <button
+          type="button"
           className={`topo-extract-btn ${extracting ? "topo-extract-btn--cancel" : ""}`}
           disabled={!canExtract && !extracting}
           onClick={handleExtract}
@@ -685,7 +774,7 @@ export default function TopologyExtractPanel(
             checked={p.autoPush}
             onChange={(e) => set("autoPush", e.target.checked)}
           />
-          Add to library when done
+          Add to bundle bus when done
         </label>
       </div>
 
@@ -699,9 +788,13 @@ export default function TopologyExtractPanel(
               </span>
               {progress ? (
                 <span>
-                  {progress.chunkCount > 1 ? `Part ${progress.chunk + 1} of ${progress.chunkCount} · ` : ""}
+                  {progress.chunkCount > 1
+                    ? `Part ${progress.chunk + 1} of ${progress.chunkCount} · `
+                    : ""}
                   pass {progress.pass + 1} of {progress.passCount} ({progress.passLabel})
-                  {progress.tokens > 0 ? ` · ${progress.tokens.toLocaleString()} tokens` : " · waiting for the model…"}
+                  {progress.tokens > 0
+                    ? ` · ${progress.tokens.toLocaleString()} tokens`
+                    : " · waiting for the model…"}
                   {" · "}
                   {progress.totalNodes} nodes, {progress.totalRelations} relations so far
                 </span>
@@ -714,6 +807,7 @@ export default function TopologyExtractPanel(
             <details className="topo-extract-progress-log" open={extracting}>
               <summary>Pass log ({log.length})</summary>
               {log.map((line, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: append-only log lines may contain duplicate text
                 <div key={i} className={line.includes("✗") ? "topo-extract-log-error" : ""}>
                   {line}
                 </div>
@@ -740,7 +834,8 @@ export default function TopologyExtractPanel(
               <span>
                 {partial ? `Partial (${partial}): ` : ""}
                 {nodeCount} node{nodeCount !== 1 ? "s" : ""}
-                {hyperedgeCount > 0 && `, ${hyperedgeCount} hyperedge${hyperedgeCount !== 1 ? "s" : ""}`}
+                {hyperedgeCount > 0 &&
+                  `, ${hyperedgeCount} hyperedge${hyperedgeCount !== 1 ? "s" : ""}`}
                 , {dyadicLinkCount} edge
                 {dyadicLinkCount !== 1 ? "s" : ""}
                 {result.outcome && ` · ${result.outcome.passes.length} passes`}
@@ -780,24 +875,37 @@ export default function TopologyExtractPanel(
 
             {(unverified > 0 || warnings.length > 0) && (
               <div className="topo-extract-quality">
-                {unverified > 0 && `${unverified} relation${unverified !== 1 ? "s" : ""} cite evidence not found verbatim in the source. `}
-                {warnings.length > 0 && `${warnings.length} projection warning${warnings.length !== 1 ? "s" : ""} (see metadata).`}
+                {unverified > 0 &&
+                  `${unverified} relation${unverified !== 1 ? "s" : ""} cite evidence not found verbatim in the source. `}
+                {warnings.length > 0 &&
+                  `${warnings.length} projection warning${warnings.length !== 1 ? "s" : ""} (see metadata).`}
               </div>
             )}
 
             <div className="topo-extract-result-actions">
               <button
+                type="button"
                 className="topo-extract-result-btn topo-extract-result-btn--primary"
-                onClick={handlePush}
-                title="Put this result in the document library and make it the active document"
+                onClick={() => void handlePush()}
+                title="Publish this stamped src-bundle onto the canonical bundle bus"
               >
-                {pushedId ? "✓ In library — update" : "Add to library ▸"}
+                {pushedId ? "✓ On bundle bus — update" : "Publish bundle ▸"}
               </button>
-              <button className="topo-extract-result-btn" onClick={handleCopyJson} title="Copy the JSON">
+              <button
+                type="button"
+                className="topo-extract-result-btn"
+                onClick={handleCopyJson}
+                title="Copy the stamped src-bundle JSON"
+              >
                 Copy JSON
               </button>
-              <button className="topo-extract-result-btn" onClick={handleSaveJson} title="Save the JSON to a file">
-                {inTauri() ? "Save…" : "Download"}
+              <button
+                type="button"
+                className="topo-extract-result-btn"
+                onClick={handleSaveJson}
+                title="Export .src-bundle.json"
+              >
+                {inTauri() ? "Export bundle…" : "Download .src-bundle.json"}
               </button>
               {result.outcome && result.outcome.passes.some((r) => r.usage?.cost) && (
                 <span className="topo-extract-usage">
@@ -808,8 +916,8 @@ export default function TopologyExtractPanel(
 
             {pushedId && (
               <div className="topo-extract-pushed">
-                In the library as <code>{pushedId}</code>. It is the active document: json-edit and the
-                viewers now show it. Switch documents from json-edit's picker.
+                Published on the bundle bus as <code>{pushedId}</code>. Wire panes or spawn views
+                for it from the left <strong>bundles</strong> drawer.
               </div>
             )}
 
@@ -825,6 +933,7 @@ export default function TopologyExtractPanel(
           </div>
         )}
         {flash && (
+          // biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: transient status flash dismissed on click
           <div
             className={`topo-extract-flash topo-extract-flash--${flash.kind}`}
             onClick={clear}

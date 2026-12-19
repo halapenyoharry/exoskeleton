@@ -1,8 +1,5 @@
 import type { PanelManifest } from "../../panel-manifest";
-import JsonGraph3DPanel, {
-  jsonGraph3DDefaults,
-  type JsonGraph3DParams,
-} from "./JsonGraph3DPanel";
+import JsonGraph3DPanel, { jsonGraph3DDefaults, type JsonGraph3DParams } from "./JsonGraph3DPanel";
 
 const manifest: PanelManifest<JsonGraph3DParams> = {
   id: "json-graph3d",
@@ -10,15 +7,15 @@ const manifest: PanelManifest<JsonGraph3DParams> = {
   title: "3d",
   component: JsonGraph3DPanel,
   description:
-    "WebGL force-directed 3D graph (react-force-graph-3d). Fan-out multi-edges with sprite labels, layer toggles, freeze, 2D/3D mode switch. Detects graph-shaped JSON from the json-bus.",
+    "WebGL force-directed 3D graph (react-force-graph-3d). Fan-out multi-edges with sprite labels, layer toggles, freeze, 2D/3D mode switch. Reads one bundle from the bundle bus as a dyadic graph.",
 
   accent: "#ff9f1c",
   glyph: "⌬",
 
   // Universal tier: needs nothing from the host (docs/panel-capability-map.md).
-  // json-edit is the json-bus producer this viewer reads from.
+  // Reads one bundle from the bundle bus (src/bundle/); the bundles drawer loads the bundles.
   capabilities: [],
-  companions: ["json-edit"],
+  companions: [],
 
   defaultLayout: { direction: "within", reference: "json-tree" },
   paramsDefault: jsonGraph3DDefaults,

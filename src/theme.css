@@ -1,12 +1,29 @@
-html, body, #root { height: 100%; margin: 0; }
+:root {
+  --exo-bg: #0d1326;
+  --exo-text: #c5e8ee;
+  --exo-text-muted: #4a6a78;
+  --exo-font-mono: ui-monospace, SFMono-Regular, Menlo, "Cascadia Mono", monospace;
+  --exo-font-size: 13px;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
 
 body {
-  background: #0d1326;
-  color: #c5e8ee;
-  font-family: ui-monospace, SFMono-Regular, Menlo, "Cascadia Mono", monospace;
-  font-size: 13px;
+  background: var(--exo-bg);
+  color: var(--exo-text);
+  font-family: var(--exo-font-mono);
+  font-size: var(--exo-font-size);
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
 }
 
-*, *::before, *::after { box-sizing: border-box; }
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}

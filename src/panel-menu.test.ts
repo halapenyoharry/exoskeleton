@@ -14,9 +14,9 @@ test("emitPanelMenu reaches only the subscribed panel; unsubscribe works", () =>
 });
 
 test("getPanelMenu resolves exact ids and clone ids", () => {
-  registerPanelMenu("json-edit", [{ id: "new", label: "New" }]);
-  assert.strictEqual(getPanelMenu("json-edit")?.[0].id, "new");
-  assert.strictEqual(getPanelMenu("json-edit-ab12")?.[0].id, "new");
+  registerPanelMenu("json-graph", [{ id: "new", label: "New" }]);
+  assert.strictEqual(getPanelMenu("json-graph")?.[0].id, "new");
+  assert.strictEqual(getPanelMenu("json-graph-ab12")?.[0].id, "new");
   assert.strictEqual(getPanelMenu("json-tree"), undefined);
   assert.strictEqual(getPanelMenu("terminal"), undefined);
 });

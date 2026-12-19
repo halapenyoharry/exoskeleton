@@ -1,8 +1,5 @@
 import type { PanelManifest } from "../../panel-manifest";
-import JsonTreePanel, {
-  jsonTreeDefaults,
-  type JsonTreeParams,
-} from "./JsonTreePanel";
+import JsonTreePanel, { jsonTreeDefaults, type JsonTreeParams } from "./JsonTreePanel";
 
 const manifest: PanelManifest<JsonTreeParams> = {
   // identity
@@ -11,16 +8,16 @@ const manifest: PanelManifest<JsonTreeParams> = {
   title: "tree",
   component: JsonTreePanel,
   description:
-    "Hierarchical D3 tree (cluster or tidy) of the JSON document on the json-bus. Drag nodes; scroll to zoom; configurable orientation.",
+    "The dyadic graph of one bundle as a tree: the bundle's title on top, the nodes no link points to beneath it, each node's links leading to their targets in order with the link's text on the way; a node met again is a ring and goes no further. Indented, cluster or tidy layout; drag to pan, scroll to zoom.",
 
   // chrome
   accent: "#00e5ff",
   glyph: "ϟ",
 
   // Universal tier: needs nothing from the host (docs/panel-capability-map.md).
-  // json-edit is the json-bus producer this viewer reads from.
+  // Reads one bundle from the bundle bus (src/bundle/); the bundles drawer loads the bundles.
   capabilities: [],
-  companions: ["json-edit"],
+  companions: [],
 
   // layout — splits right of the editor on first launch; sibling viewer
   // panels (graph, cyto, 3d, circles, mass) tab into this group.
