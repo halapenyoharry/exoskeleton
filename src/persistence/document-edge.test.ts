@@ -325,7 +325,7 @@ test("deck: the drawer stays on its edge, is not a deck tab, and its state is ke
   assert.deepStrictEqual(layoutPanelOrder(deck), ["json-tree", "editor"]);
   assert.deepStrictEqual(deck.edgeGroups, grid.edgeGroups);
   assert.deepStrictEqual(deck.panels["bundle-drawer"].params, { openBundleId: "berry-thief" });
-  assert.ok(deck.panels["settings"] && deck.panels["status-bar"]);
+  assert.ok(deck.panels.settings && deck.panels["status-bar"]);
 });
 
 test("reconcile never folds the drawer into the grid, either way", () => {

@@ -297,7 +297,7 @@ export class FieldWorld {
       maxX = Math.max(maxX, t.x + r);
       maxY = Math.max(maxY, t.y + r);
     }
-    if (!isFinite(minX)) return { minX: -1, minY: -1, maxX: 1, maxY: 1 };
+    if (!Number.isFinite(minX)) return { minX: -1, minY: -1, maxX: 1, maxY: 1 };
     return { minX, minY, maxX, maxY };
   }
 

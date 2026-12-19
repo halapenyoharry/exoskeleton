@@ -40,7 +40,7 @@ function formatAttrs(attrs: Record<string, unknown> | undefined): [string, strin
     .map(([k, v]) => {
       const val = typeof v === "object" ? JSON.stringify(v) : String(v);
       const truncated =
-        val.length > MAX_TOOLTIP_VALUE_LEN ? val.slice(0, MAX_TOOLTIP_VALUE_LEN - 3) + "..." : val;
+        val.length > MAX_TOOLTIP_VALUE_LEN ? `${val.slice(0, MAX_TOOLTIP_VALUE_LEN - 3)}...` : val;
       return [k, truncated];
     });
 }

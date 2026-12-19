@@ -907,7 +907,7 @@ export default function TopologyExtractPanel(props: IDockviewPanelProps<Topology
               >
                 {inTauri() ? "Export bundle…" : "Download .src-bundle.json"}
               </button>
-              {result.outcome && result.outcome.passes.some((r) => r.usage?.cost) && (
+              {result.outcome?.passes.some((r) => r.usage?.cost) && (
                 <span className="topo-extract-usage">
                   ${result.outcome.passes.reduce((s, r) => s + (r.usage?.cost ?? 0), 0).toFixed(3)}
                 </span>

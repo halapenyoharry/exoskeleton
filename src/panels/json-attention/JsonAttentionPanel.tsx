@@ -376,7 +376,7 @@ export default function JsonAttentionPanel(props: IDockviewPanelProps<JsonAttent
           if (!v || !node) continue;
           const fontPx = Math.max(10, Math.min(22, 9 + Math.sqrt(node.mass) * 1.6));
           ctx.font = `${fontPx / tr.k}px system-ui, sans-serif`;
-          const text = node.label.length > 28 ? node.label.slice(0, 26) + "…" : node.label;
+          const text = node.label.length > 28 ? `${node.label.slice(0, 26)}…` : node.label;
           ctx.fillText(text, v.x, v.y + v.r + 3 / tr.k);
         }
       }
@@ -400,7 +400,7 @@ export default function JsonAttentionPanel(props: IDockviewPanelProps<JsonAttent
 
   const parkAttentionOn = useCallback((id: string) => {
     const field = fieldRef.current;
-    if (!field || !field.byId.has(id)) return;
+    if (!field?.byId.has(id)) return;
     const w = walkerRef.current;
     traverse(field, w, id, rulesRef.current);
     tokenRef.current.targetId = id;

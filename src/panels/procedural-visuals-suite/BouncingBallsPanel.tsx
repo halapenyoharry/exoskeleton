@@ -187,8 +187,8 @@ export default function BouncingBallsPanel(props: IDockviewPanelProps<Procedural
           b.y,
           b.r,
         );
-        grd.addColorStop(0, b.color + "cc");
-        grd.addColorStop(1, b.color + "33");
+        grd.addColorStop(0, `${b.color}cc`);
+        grd.addColorStop(1, `${b.color}33`);
         ctx.beginPath();
         ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
         ctx.fillStyle = grd;

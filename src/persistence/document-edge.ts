@@ -76,7 +76,7 @@ function removeFromNonEdge(
   ) =>
     groups
       ?.map((g) => {
-        if (!g.data || !g.data.views.includes(id)) return g;
+        if (!g.data?.views.includes(id)) return g;
         found = true;
         const views = g.data.views.filter((v) => v !== id);
         const activeView =
