@@ -21,6 +21,17 @@ import {
   type IDockviewPanelProps,
 } from "dockview-react";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import {
+  argsToValue,
+  describeDials,
+  encodeSegment,
+  findNode,
+  mergeNodes,
+  panelBase,
+  type OscNode,
+} from "../../osc/describe.ts";
+import { publishDescription, withdrawDescription } from "../../osc/described.ts";
+import { subscribeOsc, type OscArg } from "../../osc/index.ts";
 import { copyText, errorText } from "../../utils/file-io.ts";
 import { openRecipe, recipeName, recipeText, savePng, saveRecipe } from "./export.ts";
 import type { Dial } from "./generator.ts";
@@ -47,6 +58,114 @@ const AMOUNT: Record<Applied, { label: string; max: number }> = {
   height: { label: "Relief", max: 200 },
   parts: { label: "Part height", max: 200 },
 };
+
+const ONE_SIDED_RELIEF_OPTIONS: { value: OneSidedRelief; label: string }[] = [
+  { value: "both", label: "Both faces" },
+  { value: "flip", label: "Flips across the join" },
+  { value: "one-way", label: "One way (keeps the gap)" },
+];
+
+function describeRecipePanel(base: string, recipe: Recipe): OscNode {
+  const surface = findSurface(recipe.surface);
+  const surfaceBase = `${base}/surface`;
+  const surfaceContents: Record<string, OscNode> = {
+    surface: {
+      FULL_PATH: `${surfaceBase}/surface`,
+      DESCRIPTION: "Surface",
+      TYPE: "s",
+      RANGE: [{ VALS: surfaces.map((s) => s.id) }],
+      EXO_LABELS: surfaces.map((s) => s.title),
+      VALUE: [surface.id],
+      ACCESS: 3,
+    },
+    turning: {
+      FULL_PATH: `${surfaceBase}/turning`,
+      DESCRIPTION: "Turn slowly",
+      TYPE: "T",
+      VALUE: [recipe.turning],
+      ACCESS: 3,
+    },
+    inside: {
+      FULL_PATH: `${surfaceBase}/inside`,
+      DESCRIPTION: "Parts on the inside",
+      TYPE: "T",
+      VALUE: [recipe.inside],
+      ACCESS: 3,
+    },
+    running: {
+      FULL_PATH: `${surfaceBase}/running`,
+      DESCRIPTION: "Clock running",
+      TYPE: "T",
+      VALUE: [recipe.running],
+      ACCESS: 3,
+    },
+    speed: {
+      FULL_PATH: `${surfaceBase}/speed`,
+      DESCRIPTION: "Clock speed",
+      TYPE: "f",
+      RANGE: [{ MIN: 0, MAX: 3 }],
+      EXO_STEP: 0.1,
+      VALUE: [recipe.speed],
+      ACCESS: 3,
+    },
+  };
+  if (hasFlipJoin(surface.joins)) {
+    surfaceContents.one_sided_relief = {
+      FULL_PATH: `${surfaceBase}/one_sided_relief`,
+      DESCRIPTION: "Parts and relief on one-sided surfaces",
+      TYPE: "s",
+      RANGE: [{ VALS: ONE_SIDED_RELIEF_OPTIONS.map((o) => o.value) }],
+      EXO_LABELS: ONE_SIDED_RELIEF_OPTIONS.map((o) => o.label),
+      VALUE: [recipe.oneSidedRelief],
+      ACCESS: 3,
+    };
+  }
+
+  const layerContents: Record<string, OscNode> = {};
+  for (const layer of recipe.layers) {
+    const layerSeg = encodeSegment(layer.key);
+    const layerBase = `${base}/layer/${layerSeg}`;
+    const pattern = findPattern(layer.pattern);
+    const amount = AMOUNT[layer.as];
+    const dialsNode = describeDials(layerBase, pattern.dials, layer.values);
+    const layerMeta: OscNode = {
+      FULL_PATH: layerBase,
+      CONTENTS: {
+        on: {
+          FULL_PATH: `${layerBase}/on`,
+          DESCRIPTION: "Show layer",
+          TYPE: "T",
+          VALUE: [layer.on],
+          ACCESS: 3,
+        },
+        amount: {
+          FULL_PATH: `${layerBase}/amount`,
+          DESCRIPTION: amount.label,
+          TYPE: "f",
+          RANGE: [{ MIN: 0, MAX: amount.max }],
+          EXO_STEP: 1,
+          VALUE: [Math.min(layer.amount, amount.max)],
+          ACCESS: 3,
+        },
+      },
+    };
+    layerContents[layerSeg] = mergeNodes(dialsNode, layerMeta);
+  }
+
+  return {
+    FULL_PATH: base,
+    CONTENTS: {
+      surface: {
+        FULL_PATH: surfaceBase,
+        CONTENTS: surfaceContents,
+      },
+      layer: {
+        FULL_PATH: `${base}/layer`,
+        CONTENTS: layerContents,
+      },
+    },
+  };
+}
 
 interface Harness {
   recipe: Recipe;
@@ -627,6 +746,100 @@ export default function ProceduralImagePanel(props: IDockviewPanelProps<Procedur
       setRecipe((r) => ({ ...r, layers: r.layers.map((l) => (l.key === key ? change(l) : l)) })),
     [],
   );
+
+  // Publish surface and layer controls over OSCQuery-shaped descriptions and apply incoming OSC writes.
+  const panelId = api.id;
+  const panelNodeRef = useRef<OscNode | null>(null);
+
+  useEffect(() => {
+    const node = describeRecipePanel(panelBase(panelId), recipe);
+    panelNodeRef.current = node;
+    publishDescription(panelId, "panel", node);
+  }, [panelId, recipe]);
+
+  useEffect(() => {
+    const base = panelBase(panelId);
+    const surfacePrefix = `${base}/surface/`;
+    const layerPrefix = `${base}/layer/`;
+
+    const handleSurface = (address: string, args: OscArg[]) => {
+      const root = panelNodeRef.current;
+      if (!root || !address.startsWith(surfacePrefix)) return;
+      const target = findNode(root, address);
+      if (!target) return;
+      const val = argsToValue(target, args);
+      if (val === undefined) return;
+      const key = address.slice(surfacePrefix.length);
+      switch (key) {
+        case "surface":
+          edit((r) => ({ ...r, surface: String(val) }));
+          break;
+        case "turning":
+          edit((r) => ({ ...r, turning: Boolean(val) }));
+          break;
+        case "inside":
+          edit((r) => ({ ...r, inside: Boolean(val) }));
+          break;
+        case "one_sided_relief":
+          edit((r) => ({ ...r, oneSidedRelief: val as OneSidedRelief }));
+          break;
+        case "running":
+          edit((r) => ({ ...r, running: Boolean(val) }));
+          break;
+        case "speed":
+          edit((r) => ({ ...r, speed: Number(val) }));
+          break;
+      }
+    };
+
+    const handleLayer = (address: string, args: OscArg[]) => {
+      const root = panelNodeRef.current;
+      if (!root || !address.startsWith(layerPrefix)) return;
+      const parts = address.slice(layerPrefix.length).split("/");
+      if (parts.length !== 2) return;
+      const [layerSeg, itemSeg] = parts;
+      const targetLayer = recipeRef.current.layers.find((l) => encodeSegment(l.key) === layerSeg);
+      if (!targetLayer) return;
+      const target = findNode(root, address);
+      if (!target) return;
+      if (itemSeg === "on") {
+        const val = argsToValue(target, args);
+        if (val === undefined) return;
+        editLayer(targetLayer.key, (l) => ({ ...l, on: Boolean(val) }));
+        return;
+      }
+      if (itemSeg === "amount") {
+        const val = argsToValue(target, args);
+        if (val === undefined) return;
+        editLayer(targetLayer.key, (l) => ({ ...l, amount: Number(val) }));
+        return;
+      }
+      const dial = findPattern(targetLayer.pattern).dials.find(
+        (d) => encodeSegment(d.id) === itemSeg,
+      );
+      if (!dial) return;
+      if (dial.type === "trigger") {
+        stageRef.current?.trigger(targetLayer.key, dial.id);
+        return;
+      }
+      const decoded = argsToValue(target, args);
+      if (decoded === undefined) return;
+      const next = conform(dial, decoded);
+      if (next === undefined || next === targetLayer.values[dial.id]) return;
+      editLayer(targetLayer.key, (l) => ({
+        ...l,
+        values: { ...l.values, [dial.id]: next },
+      }));
+    };
+
+    const u1 = subscribeOsc(`${base}/surface/*`, handleSurface);
+    const u2 = subscribeOsc(`${base}/layer/*/*`, handleLayer);
+    return () => {
+      u1();
+      u2();
+      withdrawDescription(panelId, "panel");
+    };
+  }, [panelId, edit, editLayer]);
 
   const say = (text: string) => {
     setNote(text);
