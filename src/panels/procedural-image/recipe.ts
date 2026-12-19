@@ -13,6 +13,11 @@
 // "pi:"; the edge category and predicate use the i2t keys.
 import type { DialValue } from "./generator.ts";
 import { type Applied, DEFAULT_PATTERN, findPattern, patterns, patternValues } from "./patterns.ts";
+import {
+  DEFAULT_ONE_SIDED_RELIEF,
+  isOneSidedRelief,
+  type OneSidedRelief,
+} from "./relief-geometry.ts";
 import { DEFAULT_SURFACE, findSurface } from "./surfaces.ts";
 
 export interface Layer {
@@ -32,6 +37,8 @@ export interface Recipe {
   turning: boolean;
   /** Parts and relief go to the other side of the surface: inside a sphere, under the flat square. */
   inside: boolean;
+  /** How relief behaves on surfaces with a flip join (Möbius strip, Klein bottle). */
+  oneSidedRelief: OneSidedRelief;
   /** The clock patterns read: running or held, and how fast. */
   running: boolean;
   speed: number;
@@ -65,6 +72,7 @@ export function defaultRecipe(): Recipe {
     surface: DEFAULT_SURFACE,
     turning: false,
     inside: false,
+    oneSidedRelief: DEFAULT_ONE_SIDED_RELIEF,
     running: true,
     speed: 1,
     layers: [newLayer(DEFAULT_PATTERN)],
@@ -101,6 +109,9 @@ export function tidy(raw: unknown): Recipe {
     surface: findSurface(r.surface).id,
     turning: r.turning === true,
     inside: r.inside === true,
+    oneSidedRelief: isOneSidedRelief(r.oneSidedRelief)
+      ? r.oneSidedRelief
+      : DEFAULT_ONE_SIDED_RELIEF,
     running: r.running !== false,
     speed: clamp(r.speed, 0, 3, 1),
     layers,
@@ -140,6 +151,7 @@ export function toHypergraph(recipe: Recipe, title = "procedural image"): Recipe
         "pi:joins": surface.joins,
         "pi:turning": recipe.turning,
         "pi:inside": recipe.inside,
+        "pi:one_sided_relief": recipe.oneSidedRelief,
       },
     },
   ];
@@ -222,6 +234,9 @@ export function fromHypergraph(doc: unknown): Recipe {
     surface: surfaceNode.attrs["pi:surface"] as string,
     turning: surfaceNode.attrs["pi:turning"] === true,
     inside: surfaceNode.attrs["pi:inside"] === true,
+    oneSidedRelief: isOneSidedRelief(surfaceNode.attrs["pi:one_sided_relief"])
+      ? surfaceNode.attrs["pi:one_sided_relief"]
+      : DEFAULT_ONE_SIDED_RELIEF,
     running: clock.running,
     speed: clock.speed,
     layers: layers as Layer[],

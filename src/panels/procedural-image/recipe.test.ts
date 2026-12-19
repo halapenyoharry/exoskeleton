@@ -51,6 +51,24 @@ test("a recipe survives being saved as a hypergraph and read back", () => {
   const recipe = sample();
   const text = JSON.stringify(toHypergraph(recipe));
   assert.deepEqual(fromHypergraph(JSON.parse(text)), recipe);
+
+  for (const mode of ["both", "flip", "one-way"] as const) {
+    const r = { ...sample(), oneSidedRelief: mode };
+    const g = toHypergraph(r);
+    const surfaceNode = g.nodes.find((n) => n.attrs["pi:kind"] === "surface");
+    assert.equal(surfaceNode?.attrs["pi:one_sided_relief"], mode);
+    assert.deepEqual(fromHypergraph(JSON.parse(JSON.stringify(g))), r);
+  }
+});
+
+test("older recipes lacking pi:one_sided_relief default to both faces", () => {
+  const recipe = sample();
+  const g = toHypergraph(recipe);
+  const surfaceNode = g.nodes.find((n) => n.attrs["pi:kind"] === "surface");
+  assert.ok(surfaceNode);
+  delete surfaceNode.attrs["pi:one_sided_relief"];
+  const loaded = fromHypergraph(JSON.parse(JSON.stringify(g)));
+  assert.equal(loaded.oneSidedRelief, "both");
 });
 
 test("the saved hypergraph is well formed: ids are unique and every incidence points at something", () => {
@@ -98,6 +116,7 @@ test("tidy drops unknown patterns and pulls values back inside their dials", () 
     ],
   });
   assert.equal(r.surface, "plane");
+  assert.equal(r.oneSidedRelief, "both");
   assert.equal(r.speed, 3);
   assert.equal(r.layers.length, 1);
   assert.equal(r.layers[0].as, "parts");

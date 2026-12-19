@@ -16,7 +16,9 @@ Present now: greeble fill, greeble graph first and greeble scatter (parts); life
 
 **Layer** (`recipe.ts`): one pattern applied to the surface one way, with an amount and an on/off switch. Layers are ordered, bottom first. Colour layers are composited in order; height layers add; parts stand on the relief. When the top colour layer is the manifold shaders, their material replaces the composite.
 
-The recipe's `inside` switch turns parts and relief to the other side of the surface: inside the sphere or cylinder, under the flat square. Look in through an open end, or through the small opening left at each pole of the sphere.
+The recipe's `inside` switch turns parts and relief to the other side of the surface: inside the sphere or cylinder, under the flat square. Look in through an open end, or through the small opening left at each pole of the sphere. On surfaces with a flip join (Möbius strip, Klein bottle), a **Relief on one-sided surfaces** switch offers **Both faces** (default, closing the relief with a double cover and capping open edges), **Flips across the join** (multiplying height by a smooth sign field that reverses across the join), or **One way (keeps the gap)**.
+
+Picture patterns without their own `setJoins` hook have a narrow symmetric band (8% of each side) blended across every joined edge in `joins-blend.ts` before being used as colour or height, so opposite edges meet exactly without repeating the pattern.
 
 ## The panes
 
@@ -42,4 +44,4 @@ A hidden tab draws nothing: the stage stops its frames and tells every pattern t
 
 ## Not here yet
 
-One pattern controlling where another applies. Patterns that wrap cleanly at a joined edge (only life does). Painted life cells in the recipe. An animation export. A Tauri save path for the picture (`src/utils/file-io.ts` saves text only).
+One pattern controlling where another applies. Native join-aware generators (life uses `setJoins`; picture generators currently blend at joined edges via `joins-blend.ts`). Painted life cells in the recipe. An animation export. A Tauri save path for the picture (`src/utils/file-io.ts` saves text only).

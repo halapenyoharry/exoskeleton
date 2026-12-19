@@ -14,8 +14,18 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { fragmentShader, vertexShader } from "../procedural-visuals-suite/manifold-scene.ts";
 import { flatten } from "./generators/greeble/core.ts";
+import { blendJoins } from "./joins-blend.ts";
 import { findPattern, type PatternSource } from "./patterns.ts";
 import type { Layer, Recipe } from "./recipe.ts";
+import {
+  averageSeamNormals,
+  buildReliefPositions,
+  buildReliefTopology,
+  DEFAULT_ONE_SIDED_RELIEF,
+  hasFlipJoin,
+  type OneSidedRelief,
+  reliefSign,
+} from "./relief-geometry.ts";
 import { findSurface, frameAt, proportion, type Surface } from "./surfaces.ts";
 
 export interface Stage {
@@ -110,27 +120,20 @@ export function createStage(canvas: HTMLCanvasElement, width: number, height: nu
 
   // ── the surface mesh ──────────────────────────────────────────────────
   const geometry = new THREE.BufferGeometry();
-  const position = new THREE.BufferAttribute(new Float32Array(SIDE * SIDE * 3), 3);
+  const singlePositions = new Float32Array(SIDE * SIDE * 3);
+  let position = new THREE.BufferAttribute(singlePositions, 3);
   position.setUsage(THREE.DynamicDrawUsage);
-  const uv = new Float32Array(SIDE * SIDE * 2);
-  const index: number[] = [];
-  for (let j = 0; j < SIDE; j++) {
-    for (let i = 0; i < SIDE; i++) {
-      uv[(j * SIDE + i) * 2] = i / SEGMENTS;
-      uv[(j * SIDE + i) * 2 + 1] = j / SEGMENTS;
-      if (i < SEGMENTS && j < SEGMENTS) {
-        const a = j * SIDE + i;
-        index.push(a, a + SIDE, a + 1, a + 1, a + SIDE, a + SIDE + 1);
-      }
-    }
-  }
+  const baseTopology = buildReliefTopology(SEGMENTS, { u: "open", v: "open" }, false);
   geometry.setAttribute("position", position);
-  geometry.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
-  geometry.setIndex(index);
+  geometry.setAttribute("uv", new THREE.BufferAttribute(baseTopology.uvs, 2));
+  geometry.setIndex(baseTopology.indices);
+  let geometryKey = "single";
   const basePoint = new Float32Array(SIDE * SIDE * 3);
   const baseNormal = new Float32Array(SIDE * SIDE * 3);
   const heights = new Float32Array(SIDE * SIDE);
 
+  const layerCanvas = document.createElement("canvas");
+  layerCanvas.width = layerCanvas.height = TILE;
   const picture = document.createElement("canvas");
   picture.width = picture.height = TILE;
   const texture = new THREE.CanvasTexture(picture);
@@ -185,6 +188,7 @@ export function createStage(canvas: HTMLCanvasElement, width: number, height: nu
   let last = 0;
   let running = true;
   let inside = false;
+  let oneSidedRelief: OneSidedRelief = DEFAULT_ONE_SIDED_RELIEF;
   let speed = 1;
   let visible = true;
   let disposed = false;
@@ -204,6 +208,10 @@ export function createStage(canvas: HTMLCanvasElement, width: number, height: nu
       }
     }
     controls.target.set(0, 0, next.id === "plane" ? 0.9 : 0);
+    // Avoid bilinear sampling wrapping the wrong way across a flip or open join.
+    texture.wrapS = next.joins.u === "wrap" ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+    texture.wrapT = next.joins.v === "wrap" ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+    texture.needsUpdate = true;
     const shape = proportion(next);
     for (const item of live.values()) item.source.setJoins?.(next.joins, shape);
     colourDirty = heightDirty = partsDirty = true;
@@ -214,16 +222,29 @@ export function createStage(canvas: HTMLCanvasElement, width: number, height: nu
 
   function composite() {
     const ctx = picture.getContext("2d");
-    if (!ctx) return;
+    if (!ctx || !surface) return;
+    const lctx = layerCanvas.getContext("2d", { willReadFrequently: true });
     const pictures = layersAs("colour").filter((x) => x.source.canvas);
+    const needsJoinBlend = surface.joins.u !== "open" || surface.joins.v !== "open";
     ctx.globalAlpha = 1;
     ctx.fillStyle = "#596070";
     ctx.fillRect(0, 0, TILE, TILE);
     for (const item of pictures) {
       if (!item.source.canvas) continue;
       ctx.globalAlpha = Math.min(1, item.layer.amount / 100);
-      ctx.imageSmoothingEnabled = !item.source.crisp;
-      cover(ctx, item.source.canvas, TILE, item.source.spans);
+      if (needsJoinBlend && !item.source.setJoins && lctx) {
+        lctx.imageSmoothingEnabled = !item.source.crisp;
+        lctx.clearRect(0, 0, TILE, TILE);
+        cover(lctx, item.source.canvas, TILE, item.source.spans);
+        const image = lctx.getImageData(0, 0, TILE, TILE);
+        blendJoins(image, surface.joins);
+        lctx.putImageData(image, 0, 0);
+        ctx.imageSmoothingEnabled = !item.source.crisp;
+        ctx.drawImage(layerCanvas, 0, 0);
+      } else {
+        ctx.imageSmoothingEnabled = !item.source.crisp;
+        cover(ctx, item.source.canvas, TILE, item.source.spans);
+      }
     }
     ctx.globalAlpha = 1;
     texture.needsUpdate = true;
@@ -234,35 +255,62 @@ export function createStage(canvas: HTMLCanvasElement, width: number, height: nu
 
   function relief() {
     heights.fill(0);
+    if (!surface) return;
     const ctx = scratch.getContext("2d", { willReadFrequently: true });
+    const needsJoinBlend = surface.joins.u !== "open" || surface.joins.v !== "open";
     for (const item of layersAs("height")) {
       if (!ctx || !item.source.canvas) continue;
       ctx.imageSmoothingEnabled = !item.source.crisp;
       ctx.clearRect(0, 0, SIDE, SIDE);
       cover(ctx, item.source.canvas, SIDE, item.source.spans);
-      const data = ctx.getImageData(0, 0, SIDE, SIDE).data;
+      const image = ctx.getImageData(0, 0, SIDE, SIDE);
+      if (needsJoinBlend && !item.source.setJoins) blendJoins(image, surface.joins);
+      const data = image.data;
       const k = (item.layer.amount / 100) * RELIEF;
       for (let i = 0; i < heights.length; i++) {
         const o = i * 4;
         heights[i] += ((data[o] * 0.299 + data[o + 1] * 0.587 + data[o + 2] * 0.114) / 255) * k;
       }
     }
-    const out = position.array as Float32Array;
-    for (let i = 0; i < heights.length; i++) {
-      const o = i * 3;
-      const h = inside ? -heights[i] : heights[i];
-      out[o] = basePoint[o] + baseNormal[o] * h;
-      out[o + 1] = basePoint[o + 1] + baseNormal[o + 1] * h;
-      out[o + 2] = basePoint[o + 2] + baseNormal[o + 2] * h;
+    const { positions, doubleCover } = buildReliefPositions(
+      basePoint,
+      baseNormal,
+      heights,
+      SEGMENTS,
+      surface.joins,
+      inside,
+      oneSidedRelief,
+    );
+    const nextKey = doubleCover ? `double:${surface.joins.u}:${surface.joins.v}` : "single";
+    if (nextKey !== geometryKey) {
+      geometryKey = nextKey;
+      const topology = buildReliefTopology(SEGMENTS, surface.joins, doubleCover);
+      position = new THREE.BufferAttribute(positions, 3);
+      position.setUsage(THREE.DynamicDrawUsage);
+      geometry.setAttribute("position", position);
+      geometry.setAttribute("uv", new THREE.BufferAttribute(topology.uvs, 2));
+      geometry.setIndex(topology.indices);
+      geometry.deleteAttribute("normal");
+    } else {
+      (position.array as Float32Array).set(positions);
+      position.needsUpdate = true;
     }
-    position.needsUpdate = true;
     geometry.computeVertexNormals();
+    if (doubleCover || surface.joins.u === "wrap" || surface.joins.v === "wrap") {
+      const normalAttr = geometry.getAttribute("normal") as THREE.BufferAttribute;
+      averageSeamNormals(normalAttr.array as Float32Array, SEGMENTS, surface.joins, doubleCover);
+      normalAttr.needsUpdate = true;
+    }
   }
 
   const heightAt = (u: number, v: number) => {
     const i = Math.max(0, Math.min(SEGMENTS, Math.round(u * SEGMENTS)));
     const j = Math.max(0, Math.min(SEGMENTS, Math.round(v * SEGMENTS)));
-    return heights[j * SIDE + i];
+    const raw = heights[j * SIDE + i];
+    if (surface && hasFlipJoin(surface.joins) && oneSidedRelief === "flip") {
+      return raw * reliefSign(u, v, surface.joins);
+    }
+    return raw;
   };
 
   function clearParts() {
@@ -473,6 +521,10 @@ export function createStage(canvas: HTMLCanvasElement, width: number, height: nu
       }
       if (recipe.inside !== inside) {
         inside = recipe.inside;
+        heightDirty = partsDirty = true;
+      }
+      if (recipe.oneSidedRelief !== oneSidedRelief) {
+        oneSidedRelief = recipe.oneSidedRelief;
         heightDirty = partsDirty = true;
       }
       controls.autoRotate = recipe.turning;
