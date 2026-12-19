@@ -24,7 +24,7 @@ export function useElementSize(
       // on show; Chromium does not always deliver a ResizeObserver entry
       // for that re-attach, so re-measure on every render and, while we
       // still read 0×0 on a connected element, poll until a size appears.
-      if (el && el.isConnected) {
+      if (el?.isConnected) {
         const w = el.clientWidth;
         const h = el.clientHeight;
         setSize((s) => (s.width === w && s.height === h ? s : { width: w, height: h }));

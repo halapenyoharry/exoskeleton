@@ -5,6 +5,7 @@
       "src/**",
       "scripts/**",
       "!!src/fixtures",
+      "!!src/panels/procedural-image/generators/sketches/*.sketch.js",
       "vite.config.ts",
       "*.config.ts",
       "*.config.js",

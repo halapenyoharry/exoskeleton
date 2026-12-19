@@ -127,7 +127,7 @@ try {
       nextPanel.view.content = { ...(nextPanel.view.content ?? {}), id: "webview" };
     }
     delete nextPanel.tabComponent;
-    layout.panels["webview"] = nextPanel;
+    layout.panels.webview = nextPanel;
     firstLeaf.data.views.push("webview");
     firstLeaf.data.activeView = "webview";
     localStorage.setItem(key, JSON.stringify(st));
@@ -148,7 +148,7 @@ try {
     .inputValue();
   console.log("WEBVIEW_NOTE:", noteText);
   console.log("WEBVIEW_URL_INPUT:", urlVal);
-  assert(noteText && noteText.toLowerCase().includes("refuse"), "Expected framing refusal note");
+  assert(noteText?.toLowerCase().includes("refuse"), "Expected framing refusal note");
   assert.equal(urlVal, `${ORIGIN}/popout.html`);
 
   // Click "Open beside" and capture the newly opened page via context.on("page")

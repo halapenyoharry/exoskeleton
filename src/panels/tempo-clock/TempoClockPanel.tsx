@@ -59,33 +59,31 @@ export default function TempoClockPanel(props: IDockviewPanelProps<TempoClockPar
   }
 
   return (
-    <>
-      <div className="tempo-clock-body">
-        <div className="tempo-clock-controls">
-          <button type="button" onClick={toggle} className="tempo-clock-play">
-            {playing ? "■ stop" : "▶ play"}
-          </button>
-          <input
-            type="number"
-            min={20}
-            max={300}
-            step={1}
-            value={bpm}
-            onChange={onBpmChange}
-            className="tempo-clock-bpm"
-            aria-label="BPM"
-          />
-          <span className="tempo-clock-bpm-label">bpm</span>
-        </div>
-        {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: beat indicator div carries aria-label for state readout */}
-        <div
-          key={beat}
-          className={`tempo-clock-beat${playing ? " is-active" : ""}`}
-          aria-label={playing ? `beat ${beat}` : "idle"}
-        >
-          {playing ? beat : "♩"}
-        </div>
+    <div className="tempo-clock-body">
+      <div className="tempo-clock-controls">
+        <button type="button" onClick={toggle} className="tempo-clock-play">
+          {playing ? "■ stop" : "▶ play"}
+        </button>
+        <input
+          type="number"
+          min={20}
+          max={300}
+          step={1}
+          value={bpm}
+          onChange={onBpmChange}
+          className="tempo-clock-bpm"
+          aria-label="BPM"
+        />
+        <span className="tempo-clock-bpm-label">bpm</span>
       </div>
-    </>
+      {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: beat indicator div carries aria-label for state readout */}
+      <div
+        key={beat}
+        className={`tempo-clock-beat${playing ? " is-active" : ""}`}
+        aria-label={playing ? `beat ${beat}` : "idle"}
+      >
+        {playing ? beat : "♩"}
+      </div>
+    </div>
   );
 }

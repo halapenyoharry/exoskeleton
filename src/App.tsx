@@ -270,7 +270,7 @@ export default function App() {
       if (loaded) {
         const searchParams = new URLSearchParams(window.location.search);
         const wsParam = searchParams.get("workspace");
-        if (wsParam && loaded.workspaces && loaded.workspaces[wsParam]) {
+        if (wsParam && loaded.workspaces?.[wsParam]) {
           setAppState({
             ...loaded,
             activeWorkspaceId: wsParam,
@@ -665,7 +665,7 @@ export default function App() {
   function handleCreateWorkspace() {
     if (!appState) return;
     const name = window.prompt("New Workspace Name:", "New Workspace");
-    if (!name || !name.trim()) return;
+    if (!name?.trim()) return;
     const live = liveState();
     if (!live) return;
     const { state: next, workspace: newWs } = createWorkspace(live, name);
@@ -684,7 +684,7 @@ export default function App() {
     if (!live) return;
     const activeWs = getActiveWorkspace(live);
     const name = window.prompt("Rename Workspace:", activeWs.name);
-    if (!name || !name.trim() || name.trim() === activeWs.name) return;
+    if (!name?.trim() || name.trim() === activeWs.name) return;
     const next = renameWorkspace(live, activeWs.id, name);
     appStateRef.current = next;
     storage.save(next); // a rename changes no layout, so nothing else would save it
