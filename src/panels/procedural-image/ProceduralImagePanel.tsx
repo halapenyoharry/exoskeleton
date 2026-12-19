@@ -27,6 +27,7 @@ import type { Dial } from "./generator.ts";
 import { conform } from "./generator.ts";
 import { type Applied, DEFAULT_PATTERN, findPattern, patterns, patternValues } from "./patterns.ts";
 import { defaultRecipe, type Layer, newLayer, type Recipe, tidy } from "./recipe.ts";
+import { hasFlipJoin, type OneSidedRelief } from "./relief-geometry.ts";
 import { createStage, type Stage } from "./stage.ts";
 import { findSurface, surfaces } from "./surfaces.ts";
 import "./ProceduralImagePanel.css";
@@ -276,6 +277,25 @@ function SurfacePane() {
         />
         Parts on the inside
       </label>
+      {hasFlipJoin(surface.joins) && (
+        <div className="pi-field">
+          <label className="pi-label" htmlFor="pi-one-sided-relief">
+            Relief on one-sided surfaces
+          </label>
+          <select
+            id="pi-one-sided-relief"
+            className="pp-select"
+            value={recipe.oneSidedRelief}
+            onChange={(e) =>
+              h.edit((r) => ({ ...r, oneSidedRelief: e.target.value as OneSidedRelief }))
+            }
+          >
+            <option value="both">Both faces</option>
+            <option value="flip">Flips across the join</option>
+            <option value="one-way">One way (keeps the gap)</option>
+          </select>
+        </div>
+      )}
       <label className="pi-check" htmlFor="pi-running">
         <input
           id="pi-running"
