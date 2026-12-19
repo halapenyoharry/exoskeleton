@@ -11,18 +11,14 @@ import ColoredTab from "./ColoredTab";
 import Watermark from "./Watermark";
 import { LeftHeaderActions, RightHeaderActions, closeBackClosers } from "./HeaderActions";
 import EditorPanel from "./panels/EditorPanel";
-import TerminalPanel from "./panels/TerminalPanel";
 import LanWebview from "./panels/LanWebview";
-import TempoClockPanel from "./panels/tempo-clock/TempoClockPanel";
 import SettingsPanel from "./panels/settings/SettingsPanel";
-import PianoPanel from "./panels/piano/PianoPanel";
 import BundleDrawerPanel, { BundleDrawerContext } from "./panels/bundle-drawer/BundleDrawerPanel";
 import { createBundleDrawerDriver } from "./bundle/drawer-driver";
 import JsonTreePanel from "./panels/json-tree/JsonTreePanel";
 import JsonCirclesPanel from "./panels/json-circles/JsonCirclesPanel";
 import JsonGraphPanel from "./panels/json-graph/JsonGraphPanel";
 import StatusBarPanel from "./panels/StatusBarPanel";
-import TextViewerPanel from "./panels/text-viewer/TextViewerPanel";
 import BlankPanel from "./panels/BlankPanel";
 import MenuPanel from "./panels/MenuPanel";
 import { MenuContext, type MenuActions } from "./panels/menu-context";
@@ -99,6 +95,10 @@ const ManifoldPanel = lazy(() => import("./panels/procedural-visuals-suite/Manif
 const ProceduralImagePanel = lazy(() => import("./panels/procedural-image/ProceduralImagePanel"));
 const JsonCosmosPanel = lazy(() => import("./panels/json-cosmos/JsonCosmosPanel"));
 const TextualGraphPanel = lazy(() => import("./panels/textual-graph/TextualGraphPanel"));
+const TerminalPanel = lazy(() => import("./panels/TerminalPanel"));
+const TempoClockPanel = lazy(() => import("./panels/tempo-clock/TempoClockPanel"));
+const PianoPanel = lazy(() => import("./panels/piano/PianoPanel"));
+const TextViewerPanel = lazy(() => import("./panels/text-viewer/TextViewerPanel"));
 
 function lazyPanel(Component: React.ComponentType<any>, accent: string) {
   const Wrapped = exoPanel(Component, accent);
@@ -118,11 +118,11 @@ const components = {
   blank: exoPanel(BlankPanel, "var(--accent-settings)"),
   menu: exoPanel(MenuPanel, "var(--accent-settings)"),
   editor: exoPanel(EditorPanel, "var(--accent-editor)"),
-  terminal: exoPanel(TerminalPanel, "var(--accent-terminal)"),
+  terminal: lazyPanel(TerminalPanel, "var(--accent-terminal)"),
   webview: exoPanel(LanWebview, "var(--accent-webview)"),
-  "tempo-clock": exoPanel(TempoClockPanel, "var(--accent-tempo-clock)"),
+  "tempo-clock": lazyPanel(TempoClockPanel, "var(--accent-tempo-clock)"),
   settings: exoPanel(SettingsPanel, "var(--accent-settings)"),
-  piano: exoPanel(PianoPanel, "var(--accent-piano)"),
+  piano: lazyPanel(PianoPanel, "var(--accent-piano)"),
   scope: lazyPanel(ScopePanel, "var(--accent-scope)"),
   "bundle-drawer": exoPanel(BundleDrawerPanel, "var(--accent-bundle-drawer)"),
   "json-tree": exoPanel(JsonTreePanel, "var(--accent-json-tree)"),
@@ -133,7 +133,7 @@ const components = {
   "json-graph3d": lazyPanel(JsonGraph3DPanel, "var(--accent-json-graph3d)"),
   "json-graph3d-inspect": lazyPanel(JsonGraph3DInspectPanel, "var(--accent-json-graph3d-inspect)"),
   "json-dyadic": lazyPanel(JsonDyadicPanel, "var(--accent-json-dyadic)"),
-  "text-viewer": exoPanel(TextViewerPanel, "var(--accent-editor)"),
+  "text-viewer": lazyPanel(TextViewerPanel, "var(--accent-editor)"),
   "topology-extract": lazyPanel(TopologyExtractPanel, "var(--accent-topology-extract)"),
   "procedural-visuals-control": lazyPanel(
     ProceduralControlPanel,
