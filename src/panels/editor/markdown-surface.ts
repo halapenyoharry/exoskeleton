@@ -14,7 +14,7 @@
 //           and the buffer is read-only (set in editor-state).
 
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
-import { syntaxTree } from "@codemirror/language";
+import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import type { EditorState, Extension, Range } from "@codemirror/state";
 import {
   Decoration,
@@ -180,7 +180,8 @@ export function buildMarkdownDecorations(
     }
   }
 
-  const tree = syntaxTree(state);
+  const maxTo = ranges.reduce((m, r) => Math.max(m, Math.min(r.to, doc.length)), 0);
+  const tree = ensureSyntaxTree(state, maxTo, 500) ?? syntaxTree(state);
 
   // Wiki links (`[[other note]]`) and tags (`#idea`) are styled in Live and
   // Reading views, and deliberately stay plain text in Source view.
