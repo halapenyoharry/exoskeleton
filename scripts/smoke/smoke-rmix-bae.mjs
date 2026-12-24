@@ -87,7 +87,10 @@ try {
   await page.waitForTimeout(350);
 
   // Spawn a SECOND independent rmix-bae panel instance in a sibling main-grid group via "+" picker
-  await page.locator('.dv-groupview:not(.exo-doc-edge) button:has-text("+")').nth(1).click();
+  const siblingGroup = page
+    .locator('.dv-groupview:not(.exo-doc-edge):not(:has(.rmix-bae-host)):has(button:has-text("+"))')
+    .first();
+  await siblingGroup.locator('button:has-text("+")').first().click();
   await page.waitForSelector(".blank-panel", { state: "visible", timeout: 5000 });
   await page.locator(".blank-panel button", { hasText: "rmix-bae" }).first().click();
   await page.waitForFunction(
@@ -98,11 +101,13 @@ try {
 
   const twoBranesInfo = await page.evaluate(() => {
     const hosts = Array.from(document.querySelectorAll(".rmix-bae-host"));
-    return hosts.map((h) => ({
-      panelId: h.getAttribute("data-panel-id"),
-      hasCanvas: Boolean(h.querySelector(".brane-root canvas")),
-      miniDots: h.querySelectorAll(".brane-tile-mini-membrane circle").length,
-    }));
+    return hosts
+      .map((h) => ({
+        panelId: h.getAttribute("data-panel-id"),
+        hasCanvas: Boolean(h.querySelector(".brane-root canvas")),
+        miniDots: h.querySelectorAll(".brane-tile-mini-membrane circle").length,
+      }))
+      .sort((a, b) => Number(b.panelId === "rmix-bae") - Number(a.panelId === "rmix-bae"));
   });
   console.log("TWO_BRANE_INSTANCES:", twoBranesInfo);
   assert.equal(twoBranesInfo.length, 2, "Expected 2 mounted rmix-bae instances");
@@ -182,34 +187,30 @@ try {
     );
     assert.equal(oscAndLifecycle.b1RunningWhenVisible, true);
 
-    // Hide the first brane's tab by activating a sibling tab in its Dockview group ("tree")
-    await page
-      .locator(".dv-groupview:not(.exo-doc-edge)")
-      .first()
-      .locator(".dv-tab", { hasText: "tree" })
-      .first()
-      .click();
+    // Hide the second brane's tab by activating its sibling bundle tab ("berry-thief").
+    // Mark the group first because Dockview unmounts hidden tab DOM (so :has(.rmix-bae-host) clears).
+    await page.evaluate((cloneId) => {
+      const host = document.querySelector(`.rmix-bae-host[data-panel-id="${cloneId}"]`);
+      host?.closest(".dv-groupview")?.setAttribute("data-smoke-clone-group", "1");
+    }, secondId);
+    const cloneGroup = page.locator('.dv-groupview[data-smoke-clone-group="1"]');
+    await cloneGroup.locator(".dv-tab", { hasText: "berry-thief" }).first().click();
     await page.waitForTimeout(250);
 
-    const pausedWhileHidden = await page.evaluate(async () => {
+    const pausedWhileHidden = await page.evaluate(async (cloneId) => {
       const baeMod = await import("/src/panels/rmix-bae/RmixBaePanel.tsx");
-      return baeMod.getMountedBrane("rmix-bae")?.isRunning();
-    });
-    console.log("FIRST_BRANE_RUNNING_WHILE_HIDDEN:", pausedWhileHidden);
+      return baeMod.getMountedBrane(cloneId)?.isRunning();
+    }, secondId);
+    console.log("SECOND_BRANE_RUNNING_WHILE_HIDDEN:", pausedWhileHidden);
     assert.equal(pausedWhileHidden, false, "Hidden rmix-BAE tab must pause via setRunning(false)");
 
     // Switch back to rmix-BAE tab -> resumes running!
-    await page
-      .locator(".dv-groupview:not(.exo-doc-edge)")
-      .first()
-      .locator(".dv-tab", { hasText: "rmix-BAE" })
-      .first()
-      .click();
+    await cloneGroup.locator(".dv-tab", { hasText: "rmix-BAE" }).first().click();
     await page.waitForTimeout(250);
-    const resumedWhenVisible = await page.evaluate(async () => {
+    const resumedWhenVisible = await page.evaluate(async (cloneId) => {
       const baeMod = await import("/src/panels/rmix-bae/RmixBaePanel.tsx");
-      return baeMod.getMountedBrane("rmix-bae")?.isRunning();
-    });
+      return baeMod.getMountedBrane(cloneId)?.isRunning();
+    }, secondId);
     assert.equal(resumedWhenVisible, true, "Re-activating rmix-BAE tab must resume frames");
   }
 
@@ -232,9 +233,11 @@ try {
   assert.equal(persistedDots, 1, "Placed center actuator ball must persist across reload");
 
   // Close the cloned second rmix-bae panel tab -> verifies clean WebGL dispose without harming first brane!
-  await page
+  const cloneGroupAfterReload = page
     .locator(".dv-groupview:not(.exo-doc-edge)")
-    .nth(1)
+    .filter({ has: page.locator(`.rmix-bae-host[data-panel-id="${twoBranesInfo[1].panelId}"]`) })
+    .first();
+  await cloneGroupAfterReload
     .locator(".dv-tab", { hasText: "rmix-BAE" })
     .locator(".dv-default-tab-action")
     .first()
