@@ -61,7 +61,8 @@ export const greebleKinds: GreebleKind[] = [
   {
     method: "fill",
     title: "Greeble fill",
-    summary: "Parts packed edge to edge, growing outward from one place until Fill says stop.",
+    summary:
+      "Parts packed edge to edge, growing outward from one place, or landing anywhere at random, until Fill says stop.",
     dials: [
       ...shared,
       percent("fill", "Fill", 55),
@@ -74,6 +75,7 @@ export const greebleKinds: GreebleKind[] = [
           { value: "corner", label: "A corner" },
           { value: "centre", label: "The centre" },
           { value: "point", label: "A point picked by the seed" },
+          { value: "everywhere", label: "Everywhere at once" },
         ],
       },
     ],

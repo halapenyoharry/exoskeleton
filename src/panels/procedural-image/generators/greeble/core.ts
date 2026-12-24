@@ -18,7 +18,7 @@
 // varied for its site.
 
 export type GreebleMethod = "scatter" | "graph" | "fill";
-export type FillOrigin = "corner" | "centre" | "point";
+export type FillOrigin = "corner" | "centre" | "point" | "everywhere";
 
 export interface InputGraph {
   nodes: Array<{ id: string | number }>;
@@ -766,7 +766,9 @@ function fillPack(ctx: Ctx, panels: Panel[]) {
   });
 
   // Every cell on the surface, nearest the origin first. `rest` roughens the
-  // growing edge; it never leaves a hole behind it.
+  // growing edge; it never leaves a hole behind it. With origin "everywhere"
+  // there is no origin: the cells are taken in a random order, so each part
+  // lands anywhere on the surface and Fill thickens the whole of it at once.
   const ragged = CELL * (0.3 + clamp01(p.rest) * 5);
   const cells: Array<{ g: number; ix: number; iz: number; dist: number }> = [];
   grids.forEach((grid, g) => {
@@ -775,7 +777,9 @@ function fillPack(ctx: Ctx, panels: Panel[]) {
       for (let ix = 0; ix < nx; ix++) {
         const x = panel.x - (nx * cw) / 2 + (ix + 0.5) * cw;
         const z = panel.z - (nz * cd) / 2 + (iz + 0.5) * cd;
-        cells.push({ g, ix, iz, dist: Math.hypot(x - ox, z - oz) + rand() * ragged });
+        const dist =
+          p.origin === "everywhere" ? rand() : Math.hypot(x - ox, z - oz) + rand() * ragged;
+        cells.push({ g, ix, iz, dist });
       }
     }
   });

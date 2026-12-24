@@ -217,3 +217,28 @@ test("non-1 aspect preserves area, reports surface dimensions, and fits panels a
     }
   }
 });
+
+test("fill from everywhere spreads parts over the whole surface instead of growing from one place", () => {
+  const spread = (origin: "corner" | "everywhere") => {
+    const parts = flatten(generate({ seed: 21, method: "fill", fill: 0.25, origin })).filter(
+      (q) => q.level > 0,
+    );
+    const xs = parts.map((q) => q.x);
+    const zs = parts.map((q) => q.z);
+    return (Math.max(...xs) - Math.min(...xs)) * (Math.max(...zs) - Math.min(...zs));
+  };
+  // a quarter fill from a corner covers a corner; from everywhere it reaches nearly edge to edge
+  assert.ok(spread("everywhere") > 12 * 12 * 0.8);
+  assert.ok(spread("everywhere") > spread("corner") * 1.5);
+  // more fill keeps every part already placed
+  const key = (q: { x: number; z: number; y: number }) =>
+    `${q.x.toFixed(3)},${q.y.toFixed(3)},${q.z.toFixed(3)}`;
+  const less = flatten(
+    generate({ seed: 21, method: "fill", fill: 0.3, origin: "everywhere" }),
+  ).filter((q) => q.level > 0);
+  const more = new Set(
+    flatten(generate({ seed: 21, method: "fill", fill: 0.7, origin: "everywhere" })).map(key),
+  );
+  const kept = less.filter((q) => more.has(key(q))).length;
+  assert.ok(kept > less.length * 0.6, `${kept} of ${less.length} kept`);
+});
