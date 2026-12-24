@@ -399,3 +399,28 @@ test("the Procedural Lab preset opens the procedural image panel and none of the
   }
   assert.match(lab.description, /deprecated/);
 });
+
+test("rmix-bae is registered, offered on web and desktop, included in Everything, and spawns independent instances", () => {
+  const entry = panelRegistry.find((e) => e.id === "rmix-bae");
+  assert.ok(entry, "rmix-bae exists in panelRegistry");
+  assert.strictEqual(entry.title, "rmix-BAE");
+  assert.strictEqual(isPanelOffered(entry), true);
+  assert.strictEqual(isPanelSupported(entry, true), true);
+  assert.strictEqual(isPanelSupported(entry, false), true);
+
+  for (const web of [true, false]) {
+    const offered = offeredPanelIds(web);
+    assert.ok(offered.includes("rmix-bae"));
+    assert.ok(resolvePresetPanelIds("everything", offered).includes("rmix-bae"));
+  }
+
+  const api = createFakeDockviewApi();
+  buildDefaultLayout(api, { web: true, phone: false });
+  const first = spawnPanelInstance(api, "rmix-bae", { params: { palette: "viridis" } });
+  const second = spawnPanelInstance(api, "rmix-bae", { params: { palette: "heat" } });
+  assert.strictEqual(first?.id, "rmix-bae");
+  assert.ok(second && second.id.startsWith("rmix-bae-"));
+  assert.notStrictEqual(second.id, first.id);
+  assert.deepStrictEqual(first?.params, { palette: "viridis" });
+  assert.deepStrictEqual(second?.params, { palette: "heat" });
+});

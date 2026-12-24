@@ -297,6 +297,17 @@ export const panelRegistry: RegistryEntry[] = [
     position: { referencePanel: "json-tree", direction: "within" },
     introducedAt: 12,
   },
+  // rmix-bae: 2D wave-equation membrane audio and visual environment hosted
+  // directly as an ES module (one brane per panel instance, shared Web Audio
+  // context + input bus, OSCQuery-described controls, paused while hidden).
+  {
+    id: "rmix-bae",
+    component: "rmix-bae",
+    title: "rmix-BAE",
+    position: { referencePanel: "scope", direction: "right" },
+    introducedAt: 12,
+    capabilities: ["persistence"],
+  },
 ];
 
 /** Components mounted by the shell that are not in `panelRegistry`. */

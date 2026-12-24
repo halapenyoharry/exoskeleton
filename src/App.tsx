@@ -99,6 +99,7 @@ const TerminalPanel = lazy(() => import("./panels/TerminalPanel"));
 const TempoClockPanel = lazy(() => import("./panels/tempo-clock/TempoClockPanel"));
 const PianoPanel = lazy(() => import("./panels/piano/PianoPanel"));
 const TextViewerPanel = lazy(() => import("./panels/text-viewer/TextViewerPanel"));
+const RmixBaePanel = lazy(() => import("./panels/rmix-bae/RmixBaePanel"));
 
 function lazyPanel(Component: React.ComponentType<any>, accent: string) {
   const Wrapped = exoPanel(Component, accent);
@@ -153,6 +154,7 @@ const components = {
   // its full-width chrome and doesn't take the accent-stripe convention.
   "status-bar-panel": StatusBarPanel,
   "textual-graph": lazyPanel(TextualGraphPanel, "var(--accent-textual-graph)"),
+  "rmix-bae": lazyPanel(RmixBaePanel, "var(--accent-rmix-bae)"),
 };
 
 // Persistence backend for this runtime: the Tauri store in the desktop app,

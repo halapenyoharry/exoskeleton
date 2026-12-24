@@ -41,6 +41,7 @@ const accents: Record<string, string> = {
   "json-cosmos": "var(--accent-json-cosmos)",
   "procedural-image": "var(--accent-procedural-image)",
   "textual-graph": "var(--accent-textual-graph)",
+  "rmix-bae": "var(--accent-rmix-bae)",
 };
 
 const glyphs: Record<string, string> = {
@@ -72,6 +73,7 @@ const glyphs: Record<string, string> = {
   "json-cosmos": '"⁂"',
   "procedural-image": '"▚"',
   "textual-graph": '"¶"',
+  "rmix-bae": '"≋"',
 };
 
 /** Resolve a panel id to the component key the accent/glyph maps use.
