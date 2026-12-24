@@ -12,10 +12,11 @@
     "format": "biome format --write",
     "format:check": "biome format",
     "check": "biome check",
-    "ship:web": "npm run build && wrangler pages deploy dist --project-name=exo-skeleton-org --commit-dirty=true",
+    "ship:web": "npm run update:brane && npm run build && wrangler pages deploy dist --project-name=exo-skeleton-org --commit-dirty=true",
     "smoke": "node scripts/smoke/run.mjs",
     "tauri": "tauri",
-    "test": "node --experimental-strip-types --test --test-reporter=spec \"src/**/*.test.ts\""
+    "test": "node --experimental-strip-types --test --test-reporter=spec \"src/**/*.test.ts\"",
+    "update:brane": "npm install github:halapenyoharry/rmix-brane-audio-environment#main"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",
@@ -52,6 +53,7 @@
     "react-dom": "^19.1.0",
     "react-force-graph-3d": "^1.27.0",
     "react-markdown": "^10.1.0",
+    "rmix-brane-audio-environment": "github:halapenyoharry/rmix-brane-audio-environment#main",
     "tauri-pty": "^0.2.1",
     "three": "^0.184.0",
     "three-spritetext": "^1.10.0"
