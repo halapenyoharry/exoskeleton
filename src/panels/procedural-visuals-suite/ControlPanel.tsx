@@ -148,7 +148,7 @@ export default function ControlPanel(props: IDockviewPanelProps<ProceduralSuiteP
             <span className="dot"></span>
           </div>
           <div
-            className={`status-pill pill-fountain ${activePanels["fountain"] ? "active" : ""}`}
+            className={`status-pill pill-fountain ${activePanels.fountain ? "active" : ""}`}
             title="Fountain"
           >
             <span className="glyph">≈</span>
@@ -162,7 +162,7 @@ export default function ControlPanel(props: IDockviewPanelProps<ProceduralSuiteP
             <span className="dot"></span>
           </div>
           <div
-            className={`status-pill pill-manifold ${activePanels["manifold"] ? "active" : ""}`}
+            className={`status-pill pill-manifold ${activePanels.manifold ? "active" : ""}`}
             title="Manifold"
           >
             <span className="glyph">◎</span>
@@ -174,12 +174,12 @@ export default function ControlPanel(props: IDockviewPanelProps<ProceduralSuiteP
       <div className="instrument-rack">
         {/* Manifold Controls */}
         <div
-          className={`instrument-module module-manifold ${activePanels["manifold"] ? "active" : "inactive"}`}
+          className={`instrument-module module-manifold ${activePanels.manifold ? "active" : "inactive"}`}
         >
           <div className="module-header">
             <span className="module-glyph">◎</span>
             <span className="module-title">Manifold</span>
-            <span className={`status-indicator ${activePanels["manifold"] ? "live" : ""}`} />
+            <span className={`status-indicator ${activePanels.manifold ? "live" : ""}`} />
           </div>
           <div className="module-controls">
             {/* Visual Surface Selector */}
@@ -285,7 +285,12 @@ export default function ControlPanel(props: IDockviewPanelProps<ProceduralSuiteP
                 max="80"
                 value={bouncingBallsState.count}
                 onChange={(e) =>
-                  handleControlChange("bouncing-balls", "count", parseInt(e.target.value), "int")
+                  handleControlChange(
+                    "bouncing-balls",
+                    "count",
+                    parseInt(e.target.value, 10),
+                    "int",
+                  )
                 }
               />
             </div>
@@ -331,12 +336,12 @@ export default function ControlPanel(props: IDockviewPanelProps<ProceduralSuiteP
 
         {/* Fountain Controls */}
         <div
-          className={`instrument-module module-fountain ${activePanels["fountain"] ? "active" : "inactive"}`}
+          className={`instrument-module module-fountain ${activePanels.fountain ? "active" : "inactive"}`}
         >
           <div className="module-header">
             <span className="module-glyph">≈</span>
             <span className="module-title">Particle Fountain</span>
-            <span className={`status-indicator ${activePanels["fountain"] ? "live" : ""}`} />
+            <span className={`status-indicator ${activePanels.fountain ? "live" : ""}`} />
           </div>
           <div className="module-controls">
             {/* Visual Color Palette Chips */}
@@ -380,7 +385,7 @@ export default function ControlPanel(props: IDockviewPanelProps<ProceduralSuiteP
                 step="1"
                 value={fountainState.sources}
                 onChange={(e) =>
-                  handleControlChange("fountain", "sources", parseInt(e.target.value), "int")
+                  handleControlChange("fountain", "sources", parseInt(e.target.value, 10), "int")
                 }
               />
             </div>
@@ -429,7 +434,7 @@ export default function ControlPanel(props: IDockviewPanelProps<ProceduralSuiteP
                   handleControlChange(
                     "recursive-subdivision",
                     "depth",
-                    parseInt(e.target.value),
+                    parseInt(e.target.value, 10),
                     "int",
                   )
                 }
@@ -449,7 +454,7 @@ export default function ControlPanel(props: IDockviewPanelProps<ProceduralSuiteP
                   handleControlChange(
                     "recursive-subdivision",
                     "variation",
-                    parseInt(e.target.value),
+                    parseInt(e.target.value, 10),
                     "int",
                   )
                 }

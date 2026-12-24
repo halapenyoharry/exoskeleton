@@ -90,9 +90,5 @@ export default function TerminalPanel() {
   }, []);
 
   // Pure content — the host wraps this in PanelRoot via exoPanel().
-  return (
-    <>
-      <div ref={hostRef} className="terminal-host" />
-    </>
-  );
+  return <div ref={hostRef} className="terminal-host" />;
 }

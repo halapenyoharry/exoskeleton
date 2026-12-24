@@ -1,5 +1,5 @@
 // The canonical bundle bus: every loaded src-bundle, and which pane is
-// bound to which bundle. In-process only, like src/data/json-bus.ts: one JS
+// bound to which bundle. In-process only: one JS
 // heap, synchronous fan-out, each subscriber in its own try/catch so one
 // failing panel never stops the others.
 //

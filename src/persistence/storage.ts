@@ -17,7 +17,7 @@ import type { SerializedDockview } from "dockview-react";
 //   4 — added piano + scope panels (the OSC demo pair). migrateLayout
 //       auto-adds them for existing users on next launch.
 //   5 — added the seven json-* panels (json-edit + six viewers wired via
-//       json-bus). migrateLayout auto-adds them for existing users.
+//       the bundle bus). migrateLayout auto-adds them for existing users.
 //   6 — added dyadicProjection: the first viewer in the json-* group that
 //       renders edges per their i2t:edge_category rather than as uniform
 //       connector lines. migrateLayout auto-adds it for existing users.
@@ -27,7 +27,7 @@ import type { SerializedDockview } from "dockview-react";
 //   8 — multi-workspace support. Saved layout is encapsulated within named
 //       `workspaces` objects; `activeWorkspaceId` selects the active grid.
 //   9 — topology-extract panel: ingestion furnace for the info2topo
-//       pipeline. Pushes normalized-dyadic topology JSON to json-bus.
+//       pipeline. Pushes extracted bundles onto the bundle bus.
 //  10 — procedural-visuals suite: OSC-controlled generative canvases and
 //       3D topological manifolds.
 //  11 — json-graph3d-inspect: text-sprite 3D graph with category colors

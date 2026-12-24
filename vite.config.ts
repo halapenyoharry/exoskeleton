@@ -115,6 +115,9 @@ export default defineConfig(async () => ({
     // Serve on all interfaces by default so the page is reachable over LAN and Tailscale
     // (Harold, 2026-10-22). TAURI_DEV_HOST still wins when Tauri sets it.
     host: host || true,
+    // Allow mDNS (.local) and Tailscale MagicDNS (.ts.net) hostnames so phones and
+    // laptops on Wi-Fi or Tailscale are not blocked with a 403 host error.
+    allowedHosts: [".local", ".ts.net"],
     hmr: host
       ? {
           protocol: "ws",

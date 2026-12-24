@@ -342,7 +342,7 @@ export function dropUnknownPanels(
   ) =>
     groups
       ?.map((g) => {
-        if (!g.data || !g.data.views.some((v) => removed.has(v))) return g;
+        if (!g.data?.views.some((v) => removed.has(v))) return g;
         const views = g.data.views.filter((v) => !removed.has(v));
         const activeView =
           g.data.activeView && views.includes(g.data.activeView) ? g.data.activeView : views[0];
@@ -364,7 +364,7 @@ export function dropUnknownPanels(
       out.edgeGroups as Record<string, EdgeGroupEntry | undefined>,
     )) {
       if (!entry) continue;
-      if (!entry.group || !entry.group.views.some((v) => removed.has(v))) {
+      if (!entry.group?.views.some((v) => removed.has(v))) {
         nextEdges[pos] = entry;
         continue;
       }

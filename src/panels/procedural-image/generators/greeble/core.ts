@@ -18,7 +18,7 @@
 // varied for its site.
 
 export type GreebleMethod = "scatter" | "graph" | "fill";
-export type FillOrigin = "corner" | "centre" | "point";
+export type FillOrigin = "corner" | "centre" | "point" | "everywhere";
 
 export interface InputGraph {
   nodes: Array<{ id: string | number }>;
@@ -42,6 +42,8 @@ export interface GreebleParams {
   fill: number;
   /** Fill method: where the packing starts. The corner and the point come from the seed. */
   origin: FillOrigin;
+  /** Scatter method: 0..1, the share of its parts that are placed. Absent means all of them. */
+  keep?: number;
   /** Optional graph to lay on the surface (graph method). Generated when absent. */
   graph?: InputGraph;
   /** Surface width / depth ratio (default 1). Area stays constant at SURFACE^2. */
@@ -419,6 +421,12 @@ function crown(ctx: Ctx, host: PlacedPart, fam: PartFamily, level: number) {
 
 function scatter(ctx: Ctx, panels: Panel[]) {
   const { rand, families, p } = ctx;
+  // `keep` thins the result. Every occupied cell draws a rank from a stream of
+  // its own, so thinning changes nothing about what the cells hold, a part and
+  // whatever stands on it stay or go together, and raising `keep` only adds.
+  const keep = p.keep === undefined ? 1 : clamp01(p.keep);
+  const rank = stream(p.seed, "keep");
+  const groups: Array<{ from: number; to: number; rank: number }> = [];
   for (const panel of panels) {
     if (panel.activity === 0) continue;
     const nx = Math.floor((panel.w - CELL * 0.3) / CELL);
@@ -438,6 +446,7 @@ function scatter(ctx: Ctx, panels: Panel[]) {
         const chance = clamp01(p.density * 1.25) * panel.activity * (onEdge ? 1 : 0.5);
         if (rand() > chance) continue;
         const fam = rand() < lean ? house : families[Math.floor(rand() * families.length)];
+        const from = ctx.parts.length;
         const cx = ox + (ix + 0.5) * CELL,
           cz = oz + (iz + 0.5) * CELL;
 
@@ -471,8 +480,17 @@ function scatter(ctx: Ctx, panels: Panel[]) {
             if (rand() < 0.62) place(ctx, fam, cx + dx, panel.h, cz + dz, CELL * 0.4, 3);
           }
         }
+        groups.push({ from, to: ctx.parts.length, rank: rank() });
       }
     }
+  }
+  if (keep < 1) {
+    const kept: PlacedPart[] = [];
+    for (const g of groups) {
+      if (g.rank < keep) for (let i = g.from; i < g.to; i++) kept.push(ctx.parts[i]);
+    }
+    ctx.parts.length = 0;
+    for (const part of kept) ctx.parts.push(part);
   }
 }
 
@@ -766,7 +784,9 @@ function fillPack(ctx: Ctx, panels: Panel[]) {
   });
 
   // Every cell on the surface, nearest the origin first. `rest` roughens the
-  // growing edge; it never leaves a hole behind it.
+  // growing edge; it never leaves a hole behind it. With origin "everywhere"
+  // there is no origin: the cells are taken in a random order, so each part
+  // lands anywhere on the surface and Fill thickens the whole of it at once.
   const ragged = CELL * (0.3 + clamp01(p.rest) * 5);
   const cells: Array<{ g: number; ix: number; iz: number; dist: number }> = [];
   grids.forEach((grid, g) => {
@@ -775,7 +795,9 @@ function fillPack(ctx: Ctx, panels: Panel[]) {
       for (let ix = 0; ix < nx; ix++) {
         const x = panel.x - (nx * cw) / 2 + (ix + 0.5) * cw;
         const z = panel.z - (nz * cd) / 2 + (iz + 0.5) * cd;
-        cells.push({ g, ix, iz, dist: Math.hypot(x - ox, z - oz) + rand() * ragged });
+        const dist =
+          p.origin === "everywhere" ? rand() : Math.hypot(x - ox, z - oz) + rand() * ragged;
+        cells.push({ g, ix, iz, dist });
       }
     }
   });

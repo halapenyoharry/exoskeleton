@@ -163,3 +163,13 @@ Ask "would a panel mounting right now be wrong to not know this?" — not "is th
  
 **Decision:** `~/Projects/exoskeleton-component-library/` was **abandoned**. All panel development, refactoring, and integration happens directly inside `exoskeleton` at `src/panels/`. Do not open, edit, or install from the component library. The single source of truth is `/Users/harold/Projects/exoskeleton`.
 
+---
+
+## Controls described over OSC
+
+Panels publish OSCQuery-shaped control descriptions ([src/osc/describe.ts](../src/osc/describe.ts), [src/osc/described.ts](../src/osc/described.ts)) rooted at `/exo/panel/<encoded-panel-id>/...` (segments replace anything outside `[A-Za-z0-9._~-]` with `-`).
+
+- **Discovery:** send `/exo/describe` (no args) to receive `/exo/description` carrying a JSON-encoded `OscNode` tree of every mounted panel's live controls, types, ranges, labels, and current values.
+- **Host + panel merge:** descriptions are keyed by `(panelId, part)` where `part` is `"host"` (declared `PanelPane` cells published automatically by `src/PanelPanes.tsx`) or `"panel"` (internal controls published by a panel itself, such as `ProceduralImagePanel.tsx`). `describeAll()` deep-merges both parts under the same `/exo/panel/<id>` node so callers see one unified tree.
+- **Control addresses:** host pane param cells sit at `/exo/panel/<id>/<param>` and action cells at `/exo/panel/<id>/action/<action>`. Procedural-image surface controls sit at `/exo/panel/<id>/surface/<control>` and layer controls/dials at `/exo/panel/<id>/layer/<layerKey>/<control>`. Incoming values pass through `argsToValue` (and `conform` for generator dials) before updating the same state setters as the UI.
+

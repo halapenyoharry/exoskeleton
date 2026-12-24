@@ -104,17 +104,32 @@ export default function PianoPanel(_props: IDockviewPanelProps<PianoParams>) {
   const whiteCount = whites.length;
 
   return (
-    <>
-      <div className="piano-body">
-        <div className="piano-hint">
-          click + hold a key — sends OSC <code>/exoskeleton/piano/note-on [midi, velocity]</code> on
-          press, <code>note-off [midi]</code> on release. velocity = mouse-Y in key.
-        </div>
-        <div className="piano-keyboard">
-          {whites.map((key) => (
+    <div className="piano-body">
+      <div className="piano-hint">
+        click + hold a key — sends OSC <code>/exoskeleton/piano/note-on [midi, velocity]</code> on
+        press, <code>note-off [midi]</code> on release. velocity = mouse-Y in key.
+      </div>
+      <div className="piano-keyboard">
+        {whites.map((key) => (
+          <button
+            key={key.midi}
+            className="piano-key piano-key--white"
+            onPointerDown={(e) => onPress(key.midi, e)}
+            onPointerUp={(e) => onRelease(key.midi, e)}
+            onPointerCancel={(e) => onRelease(key.midi, e)}
+            type="button"
+          >
+            <span className="piano-key__label">{key.name}</span>
+          </button>
+        ))}
+        {blacks.map((key) => {
+          const col = BLACK_LEFT_COL[key.midi] ?? 0;
+          const left = `calc(${(col / whiteCount) * 100}% - var(--piano-black-half))`;
+          return (
             <button
               key={key.midi}
-              className="piano-key piano-key--white"
+              className="piano-key piano-key--black"
+              style={{ left }}
               onPointerDown={(e) => onPress(key.midi, e)}
               onPointerUp={(e) => onRelease(key.midi, e)}
               onPointerCancel={(e) => onRelease(key.midi, e)}
@@ -122,26 +137,9 @@ export default function PianoPanel(_props: IDockviewPanelProps<PianoParams>) {
             >
               <span className="piano-key__label">{key.name}</span>
             </button>
-          ))}
-          {blacks.map((key) => {
-            const col = BLACK_LEFT_COL[key.midi] ?? 0;
-            const left = `calc(${(col / whiteCount) * 100}% - var(--piano-black-half))`;
-            return (
-              <button
-                key={key.midi}
-                className="piano-key piano-key--black"
-                style={{ left }}
-                onPointerDown={(e) => onPress(key.midi, e)}
-                onPointerUp={(e) => onRelease(key.midi, e)}
-                onPointerCancel={(e) => onRelease(key.midi, e)}
-                type="button"
-              >
-                <span className="piano-key__label">{key.name}</span>
-              </button>
-            );
-          })}
-        </div>
+          );
+        })}
       </div>
-    </>
+    </div>
   );
 }

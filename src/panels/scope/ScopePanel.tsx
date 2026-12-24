@@ -277,53 +277,51 @@ export default function ScopePanel(props: IDockviewPanelProps<ScopeParams>) {
   }, []);
 
   return (
-    <>
-      <div className="scope-body">
-        <div className="scope-toolbar">
-          <button
-            type="button"
-            className="scope-toolbar__toggle"
-            onClick={() => setLogVisible((v) => !v)}
-            title={logVisible ? "hide log" : "show log"}
-          >
-            {logVisible ? "▾" : "▸"} log
-          </button>
-          <span className="scope-toolbar__hint">
-            {logVisible
-              ? "last 24 notes — name, midi #, velocity bar"
-              : "log hidden — click ▸ to show"}
-          </span>
-          <span
-            className={`scope-toolbar__clock${clockPulse ? " scope-toolbar__clock--pulse" : ""}`}
-            title="tempo-clock beats (/exoskeleton/clock/beat)"
-          >
-            ♩ {clockBeat ?? "–"}
-          </span>
-        </div>
-        {logVisible && (
-          <div className="scope-log">
-            {log.length === 0 ? (
-              <div className="scope-log__empty">
-                waiting for OSC notes on <code>/exoskeleton/piano/note-on</code> …
-              </div>
-            ) : (
-              log.map((entry) => (
-                <div key={entry.id} className="scope-log__row">
-                  <span className="scope-log__note">{entry.noteName}</span>
-                  <span className="scope-log__midi">midi {entry.midi}</span>
-                  <div className="scope-log__vel" title={`velocity ${entry.velocity} / 127`}>
-                    <div
-                      className="scope-log__vel-bar"
-                      style={{ width: `${(entry.velocity / 127) * 100}%` }}
-                    />
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        )}
-        <canvas ref={canvasRef} className="scope-canvas" />
+    <div className="scope-body">
+      <div className="scope-toolbar">
+        <button
+          type="button"
+          className="scope-toolbar__toggle"
+          onClick={() => setLogVisible((v) => !v)}
+          title={logVisible ? "hide log" : "show log"}
+        >
+          {logVisible ? "▾" : "▸"} log
+        </button>
+        <span className="scope-toolbar__hint">
+          {logVisible
+            ? "last 24 notes — name, midi #, velocity bar"
+            : "log hidden — click ▸ to show"}
+        </span>
+        <span
+          className={`scope-toolbar__clock${clockPulse ? " scope-toolbar__clock--pulse" : ""}`}
+          title="tempo-clock beats (/exoskeleton/clock/beat)"
+        >
+          ♩ {clockBeat ?? "–"}
+        </span>
       </div>
-    </>
+      {logVisible && (
+        <div className="scope-log">
+          {log.length === 0 ? (
+            <div className="scope-log__empty">
+              waiting for OSC notes on <code>/exoskeleton/piano/note-on</code> …
+            </div>
+          ) : (
+            log.map((entry) => (
+              <div key={entry.id} className="scope-log__row">
+                <span className="scope-log__note">{entry.noteName}</span>
+                <span className="scope-log__midi">midi {entry.midi}</span>
+                <div className="scope-log__vel" title={`velocity ${entry.velocity} / 127`}>
+                  <div
+                    className="scope-log__vel-bar"
+                    style={{ width: `${(entry.velocity / 127) * 100}%` }}
+                  />
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+      <canvas ref={canvasRef} className="scope-canvas" />
+    </div>
   );
 }

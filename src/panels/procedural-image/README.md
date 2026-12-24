@@ -22,7 +22,7 @@ Picture patterns without their own `setJoins` hook have a narrow symmetric band 
 
 ## The panes
 
-Inside the panel is a small Dockview with four panes: view, surface (the surface, its clock, and the layers), pattern (the selected layer's pattern and dials) and save. They can be dragged, stacked as tabs and resized within the panel; the arrangement is kept in the pane's params.
+Inside the panel is a small Dockview with four panes: view, surface (the surface, its clock, and the layers), pattern (the selected layer's pattern and dials) and save. They can be dragged, stacked as tabs and resized within the panel; the arrangement is kept in the pane's params. Surface and layer controls (including pattern dials) are also described and controllable over OSC under `/exo/panel/<id>/surface/*` and `/exo/panel/<id>/layer/<layerKey>/*`.
 
 ## The recipe
 

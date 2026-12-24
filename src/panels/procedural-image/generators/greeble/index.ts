@@ -47,6 +47,8 @@ export function greebleParams(
     fill: Number(v.fill ?? 55) / 100,
     origin: (v.origin as FillOrigin) ?? "corner",
     graph: readGraph(v.graph),
+    // scatter's Fill dial; a recipe saved before the dial existed draws all its parts
+    ...(method === "scatter" ? { keep: Number(v.fill ?? 100) / 100 } : {}),
   };
 }
 
@@ -61,7 +63,8 @@ export const greebleKinds: GreebleKind[] = [
   {
     method: "fill",
     title: "Greeble fill",
-    summary: "Parts packed edge to edge, growing outward from one place until Fill says stop.",
+    summary:
+      "Parts packed edge to edge, growing outward from one place, or landing anywhere at random, until Fill says stop.",
     dials: [
       ...shared,
       percent("fill", "Fill", 55),
@@ -74,6 +77,7 @@ export const greebleKinds: GreebleKind[] = [
           { value: "corner", label: "A corner" },
           { value: "centre", label: "The centre" },
           { value: "point", label: "A point picked by the seed" },
+          { value: "everywhere", label: "Everywhere at once" },
         ],
       },
     ],
@@ -96,7 +100,8 @@ export const greebleKinds: GreebleKind[] = [
   {
     method: "scatter",
     title: "Greeble scatter",
-    summary: "Parts placed panel by panel by density, with whole panels left empty.",
-    dials: shared,
+    summary:
+      "Parts placed panel by panel by density, with whole panels left empty. Fill says how many of them are there.",
+    dials: [...shared, percent("fill", "Fill", 100)],
   },
 ];

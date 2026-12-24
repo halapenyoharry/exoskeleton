@@ -27,7 +27,7 @@ const CATEGORIES: ReadonlySet<string> = new Set([
 export function slug(label: string, maxWords: number): string {
   const words = label.trim().split(/\s+/).filter(Boolean);
   if (words.length <= maxWords) return words.join(" ");
-  return words.slice(0, maxWords).join(" ") + "…";
+  return `${words.slice(0, maxWords).join(" ")}…`;
 }
 
 /** A row that stands for a relation rather than an entity: the dyadic
@@ -181,7 +181,6 @@ export function linkColor(
     case "layer":
       if (link.layer) return colorForLayer(link.layer);
       break;
-    case "category":
     default:
       break;
   }

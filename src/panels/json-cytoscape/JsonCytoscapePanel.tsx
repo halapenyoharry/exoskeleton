@@ -88,7 +88,7 @@ function formatAttrs(
     .slice(0, maxAttrs)
     .map(([k, v]) => {
       const val = typeof v === "object" ? JSON.stringify(v) : String(v);
-      const truncated = val.length > maxLen ? val.slice(0, maxLen - 3) + "..." : val;
+      const truncated = val.length > maxLen ? `${val.slice(0, maxLen - 3)}...` : val;
       return [k, truncated];
     });
 }

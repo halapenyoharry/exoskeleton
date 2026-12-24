@@ -419,7 +419,7 @@ export default function JsonGraphPanel(props: IDockviewPanelProps<JsonGraphParam
       .text((d) => {
         const label = d.label || d.id;
         return label.length > params.nodeLabelMaxLength
-          ? label.slice(0, params.nodeLabelMaxLength - 2) + "..."
+          ? `${label.slice(0, params.nodeLabelMaxLength - 2)}...`
           : label;
       });
 

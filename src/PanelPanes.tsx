@@ -28,6 +28,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -61,6 +62,16 @@ import {
   type RuntimeOption,
 } from "./chrome/runtime-options";
 import { emitPanelMenu } from "./panel-menu";
+import {
+  argsToValue,
+  describePaneCells,
+  encodeSegment,
+  findNode,
+  panelBase,
+  type OscNode,
+} from "./osc/describe";
+import { publishDescription, withdrawDescription } from "./osc/described";
+import { subscribeOsc, type OscArg } from "./osc/index";
 import type { PaneCell, PanelPane } from "./panel-manifest";
 import pkg from "../package.json";
 import "./PanelPanes.css";
@@ -719,6 +730,118 @@ export function PanelPanes({
   const [params, write] = useParams(api, panelParams);
   const unregisterRef = useRef<(() => void) | null>(null);
   useEffect(() => () => unregisterRef.current?.(), []);
+
+  // Publish declared pane cells over OSCQuery-shaped descriptions and apply incoming OSC writes.
+  const { hasDeclaredPanes, optionsFromKeys, paramMap, actionMap } = useMemo(() => {
+    const keys = new Set<string>();
+    const pMap = new Map<string, string>();
+    const aMap = new Map<string, string>();
+    let hasPanes = false;
+    for (const pane of panes) {
+      if (pane.kind !== "pane" || !pane.body?.cells) continue;
+      if (pane.body.cells.length > 0) hasPanes = true;
+      for (const cell of pane.body.cells) {
+        if (cell.type === "text" || cell.type === "menu") continue;
+        if (cell.type === "action") {
+          if (cell.action) aMap.set(encodeSegment(cell.action), cell.action);
+          continue;
+        }
+        if (cell.param) pMap.set(encodeSegment(cell.param), cell.param);
+        if (cell.optionsFrom) keys.add(cell.optionsFrom);
+      }
+    }
+    return {
+      hasDeclaredPanes: hasPanes,
+      optionsFromKeys: [...keys],
+      paramMap: pMap,
+      actionMap: aMap,
+    };
+  }, [panes]);
+
+  const [runtimeOpts, setRuntimeOpts] = useState<
+    Record<string, { value: string; label?: string }[]>
+  >(() => {
+    const init: Record<string, { value: string; label?: string }[]> = {};
+    for (const key of optionsFromKeys) {
+      const opts = getOptions(panelId, key);
+      if (opts.length > 0) init[key] = opts.map((o) => ({ value: o.value, label: o.label }));
+    }
+    return init;
+  });
+  useEffect(() => {
+    if (optionsFromKeys.length === 0) return;
+    const sync = () => {
+      const next: Record<string, { value: string; label?: string }[]> = {};
+      for (const key of optionsFromKeys) {
+        const opts = getOptions(panelId, key);
+        if (opts.length > 0) next[key] = opts.map((o) => ({ value: o.value, label: o.label }));
+      }
+      setRuntimeOpts(next);
+    };
+    sync();
+    const unsubs = optionsFromKeys.map((key) => onOptions(panelId, key, sync));
+    return () => {
+      for (const unsub of unsubs) unsub();
+    };
+  }, [panelId, optionsFromKeys]);
+
+  const hostNodeRef = useRef<OscNode | null>(null);
+  const paramsRef = useRef(params);
+  paramsRef.current = params;
+  const paramMapRef = useRef(paramMap);
+  paramMapRef.current = paramMap;
+  const actionMapRef = useRef(actionMap);
+  actionMapRef.current = actionMap;
+
+  useEffect(() => {
+    if (!hasDeclaredPanes) {
+      hostNodeRef.current = null;
+      return;
+    }
+    const node = describePaneCells(panelBase(panelId), panes, params, runtimeOpts);
+    hostNodeRef.current = node;
+    publishDescription(panelId, "host", node);
+  }, [panelId, hasDeclaredPanes, panes, params, runtimeOpts]);
+
+  useEffect(() => {
+    if (!hasDeclaredPanes) return;
+    const base = panelBase(panelId);
+    const handle = (address: string, args: OscArg[]) => {
+      const root = hostNodeRef.current;
+      if (!root) return;
+      const target = findNode(root, address);
+      if (!target) return;
+      if (target.TYPE === "N") {
+        const actionPrefix = `${base}/action/`;
+        if (address.startsWith(actionPrefix)) {
+          const actionName = actionMapRef.current.get(address.slice(actionPrefix.length));
+          if (actionName) emitPanelMenu(panelId, actionName);
+        }
+        return;
+      }
+      const paramPrefix = `${base}/`;
+      if (!address.startsWith(paramPrefix)) return;
+      const paramName = paramMapRef.current.get(address.slice(paramPrefix.length));
+      if (!paramName) return;
+      const decoded = argsToValue(target, args);
+      if (decoded === undefined) return;
+      let next: unknown = decoded;
+      const cur = paramsRef.current[paramName];
+      if (typeof decoded === "string" && typeof cur === "number") {
+        const asNum = Number(decoded);
+        if (decoded.trim() !== "" && Number.isFinite(asNum)) next = asNum;
+      }
+      write({ [paramName]: next });
+    };
+    const u1 = subscribeOsc(`${base}/*`, handle);
+    const u2 = subscribeOsc(`${base}/action/*`, handle);
+    return () => {
+      u1();
+      u2();
+      withdrawDescription(panelId, "host");
+    };
+  }, [panelId, hasDeclaredPanes, write]);
+
   const bridge = useRef<{ nestedApi: DockviewApi | null; onChange: () => void }>({
     nestedApi: null,
     onChange: () => {},
