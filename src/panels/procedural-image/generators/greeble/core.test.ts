@@ -242,3 +242,22 @@ test("fill from everywhere spreads parts over the whole surface instead of growi
   const kept = less.filter((q) => more.has(key(q))).length;
   assert.ok(kept > less.length * 0.6, `${kept} of ${less.length} kept`);
 });
+
+test("scatter's keep thins the parts without moving any, and absent means all of them", () => {
+  const key = (q: { x: number; y: number; z: number }) => `${q.x},${q.y},${q.z}`;
+  const at = (keep?: number) =>
+    generate({ seed: 21, method: "scatter", ...(keep === undefined ? {} : { keep }) }).parts;
+  const all = at();
+  assert.deepEqual(at(1), all);
+  const half = at(0.5);
+  const third = at(0.3);
+  assert.ok(
+    half.length > all.length * 0.3 && half.length < all.length * 0.7,
+    `${half.length} of ${all.length}`,
+  );
+  const inAll = new Set(all.map(key));
+  const inHalf = new Set(half.map(key));
+  assert.ok(half.every((q) => inAll.has(key(q))));
+  assert.ok(third.every((q) => inHalf.has(key(q))));
+  assert.equal(at(0).length, 0);
+});
