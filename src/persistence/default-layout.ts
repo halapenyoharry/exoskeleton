@@ -26,6 +26,7 @@ import { CURRENT_VERSION } from "./storage.ts";
 import { ensureInitialBundle } from "../bundle/sample-bundles.ts";
 import { leaves, pruneRoot, type GridNode, type LeafData } from "./deck.ts";
 import {
+  DOCUMENT_EDGE_ID,
   DOCUMENT_PANEL_ID,
   ensureDocumentEdge,
   ensureEdgeTabs,
@@ -489,8 +490,25 @@ const EDGE_RESIDENTS = new Set(["status-bar", "settings", "menu", DOCUMENT_PANEL
 
 /** First panel living in the main grid — the anchor for position
  *  fallbacks when a registry reference panel doesn't exist. */
+const NON_GRID_ANCHOR_IDS = new Set([
+  DOCUMENT_PANEL_ID,
+  "bundle-drawer",
+  "settings",
+  "menu",
+  "status-bar-panel",
+  "status-bar",
+]);
+
+function isMainGridAnchor(p: IDockviewPanel | undefined): p is IDockviewPanel {
+  if (!p) return false;
+  if (p.api.location.type !== "grid") return false;
+  if (p.api.group?.id === DOCUMENT_EDGE_ID) return false;
+  if (NON_GRID_ANCHOR_IDS.has(p.id)) return false;
+  return true;
+}
+
 function mainGridAnchor(api: DockviewApi): IDockviewPanel | undefined {
-  return api.panels.find((p) => p.api.location.type === "grid");
+  return api.panels.find((p) => isMainGridAnchor(p));
 }
 
 /**
@@ -609,7 +627,12 @@ export function ensureCompanions(api: DockviewApi, id: string) {
 export function spawnPanelInstance(
   api: DockviewApi,
   componentId: string,
-  opts?: { bundleId?: string; params?: Record<string, unknown>; referenceGroup?: string },
+  opts?: {
+    bundleId?: string;
+    params?: Record<string, unknown>;
+    referenceGroup?: string;
+    newGroup?: boolean;
+  },
 ): IDockviewPanel | undefined {
   if (componentId === DOCUMENT_PANEL_ID) {
     openDocument(api, isPhoneWidth());
@@ -631,9 +654,18 @@ export function spawnPanelInstance(
     ...(opts?.bundleId !== undefined ? { bundleId: opts.bundleId } : {}),
   };
   const hasExtra = Object.keys(extraParams).length > 0;
-  const customPosition: AddPanelPositionOptions | undefined = opts?.referenceGroup
+  const inDeck = typeof document !== "undefined" && !!document.querySelector(".exo-deck");
+  const wantNewGroup =
+    Boolean(opts?.newGroup) && !opts?.referenceGroup && !isPhoneWidth() && !inDeck;
+
+  let customPosition: AddPanelPositionOptions | undefined = opts?.referenceGroup
     ? { referenceGroup: opts.referenceGroup }
     : undefined;
+  if (wantNewGroup) {
+    const active = api.activePanel;
+    const ref = isMainGridAnchor(active) ? active : mainGridAnchor(api);
+    customPosition = ref ? { referencePanel: ref.id, direction: "right" } : { direction: "right" };
+  }
 
   const existing = api.getPanel(componentId);
   if (!existing) {

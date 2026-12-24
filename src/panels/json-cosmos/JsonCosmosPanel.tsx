@@ -53,7 +53,7 @@ export default function JsonCosmosPanel(props: IDockviewPanelProps<JsonCosmosPar
 
   const { bundle, bundleId, dyadic } = useBundleView(props.api, params, {
     component: "json-cosmos",
-    title: props.api.title || "cosmos",
+    title: "cosmos",
   });
   const stats = dyadic ? graphStats(dyadic) : null;
   const isGraph = (stats?.nodeCount ?? 0) > 0;

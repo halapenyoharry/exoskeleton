@@ -32,6 +32,14 @@ export interface BundleDrawerDriver {
   openFolder(): Promise<void>;
   openSample(slug: string): Promise<void>;
   /**
+   * Add a dropped folder (entries keyed relative to that folder) as a bundle
+   * via the same loader as Open folder.
+   */
+  addFolder(
+    folderName: string,
+    entries: Map<string, () => Promise<Uint8Array>>,
+  ): Promise<{ ok: true; title: string } | { ok: false; reason: string }>;
+  /**
    * Add dropped or pasted JSON text as an in-memory bundle. Nothing is put on
    * the bus unless the text is a graph; otherwise `reason` is a sentence for
    * the status line.

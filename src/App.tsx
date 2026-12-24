@@ -788,7 +788,11 @@ export default function App() {
     activeWorkspaceId: appState?.activeWorkspaceId ?? "",
     isPanelOpen: (id) => !!mainApiRef.current?.getPanel(id),
     addPanel: (id) => {
-      if (mainApiRef.current) spawnPanelInstance(mainApiRef.current, id);
+      if (mainApiRef.current) {
+        spawnPanelInstance(mainApiRef.current, id, {
+          newGroup: !deckModeRef.current && !isPhoneWidth(),
+        });
+      }
       closeMenu();
     },
     switchWorkspace: handleSwitchWorkspace,

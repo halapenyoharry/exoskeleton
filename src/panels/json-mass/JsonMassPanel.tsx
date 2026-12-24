@@ -146,7 +146,7 @@ export default function JsonMassPanel(props: IDockviewPanelProps<JsonMassParams>
 
   const { bundle, bundleId, dyadic } = useBundleView(props.api, params, {
     component: "json-mass",
-    title: props.api.title || "mass",
+    title: "mass",
   });
   const bundleIdRef = useRef<string | undefined>(bundleId);
   bundleIdRef.current = bundleId;

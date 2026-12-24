@@ -102,7 +102,7 @@ export default function JsonAttentionPanel(props: IDockviewPanelProps<JsonAttent
   // ─── bundle binding ───
   const { bundle, bundleId, dyadic } = useBundleView(props.api, params, {
     component: "json-attention",
-    title: props.api.title || "attention",
+    title: "attention",
   });
   const [bypassPerf, setBypassPerf] = useState(false);
   const stats = dyadic ? graphStats(dyadic) : null;

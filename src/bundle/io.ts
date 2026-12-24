@@ -477,8 +477,12 @@ export interface BundleEnvelope {
 
 /** Build the portable `.src-bundle.json` envelope object for `bundle`. */
 export function buildBundleEnvelope(bundle: LoadedBundle): BundleEnvelope {
+  const manifest =
+    typeof bundle.manifest.slug === "string" && bundle.manifest.slug.trim() !== ""
+      ? bundle.manifest
+      : { ...bundle.manifest, slug: bundle.slug };
   return {
-    manifest: bundle.manifest,
+    manifest,
     hypergraph: bundle.hypergraph,
     text: typeof bundle.inlineText === "string" ? bundle.inlineText : null,
     projections: bundle.projectionsData ?? {},

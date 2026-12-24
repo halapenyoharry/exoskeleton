@@ -8,6 +8,8 @@ import {
   useState,
 } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
+import { panelAccent, panelGlyph } from "../../ColoredTab";
+import { collectDroppedEntries, type DropEntry, type DropFile } from "../../bundle/drop-entries";
 import { BundleDrawerContext } from "./context";
 import {
   buildDrillDown,
@@ -84,6 +86,17 @@ function DrawerBody({ driver }: { driver: BundleDrawerDriver }) {
     setStatusOk(ok);
   };
 
+  const reportBatch = (added: string[], problems: string[], total: number) => {
+    if (problems.length > 0) {
+      const lead = added.length > 0 ? `Added ${added.length} of ${total}. ` : "";
+      say(`${lead}${problems.join(" ")}`, false);
+    } else if (added.length === 1) {
+      say(`Added "${added[0]}".`, true);
+    } else if (added.length > 1) {
+      say(`Added ${added.length} bundles.`, true);
+    }
+  };
+
   /** Each piece of JSON text becomes a bundle, or says why not. */
   const addTexts = (items: { text: string; name?: string }[], skipped: string[] = []) => {
     const added: string[] = [];
@@ -93,15 +106,7 @@ function DrawerBody({ driver }: { driver: BundleDrawerDriver }) {
       if (r.ok) added.push(r.title);
       else problems.push(r.reason);
     }
-    if (problems.length > 0) {
-      const lead =
-        added.length > 0 ? `Added ${added.length} of ${items.length + skipped.length}. ` : "";
-      say(`${lead}${problems.join(" ")}`, false);
-    } else if (added.length === 1) {
-      say(`Added "${added[0]}".`, true);
-    } else if (added.length > 1) {
-      say(`Added ${added.length} graphs.`, true);
-    }
+    reportBatch(added, problems, items.length + skipped.length);
   };
 
   const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
@@ -121,23 +126,58 @@ function DrawerBody({ driver }: { driver: BundleDrawerDriver }) {
     if (!hasFiles(e)) return;
     e.preventDefault();
     setDragging(false);
-    const files = Array.from(e.dataTransfer.files);
-    if (files.length === 0) return;
+
+    // Collect FileSystemEntry handles synchronously before any await; the
+    // DataTransferItemList clears once the drop event returns.
+    const dtItems = Array.from(e.dataTransfer.items ?? []);
+    const rawEntries: DropEntry[] = [];
+    let sawItemsApi = false;
+    for (const item of dtItems) {
+      if (typeof item.webkitGetAsEntry === "function") {
+        sawItemsApi = true;
+        const entry = item.webkitGetAsEntry() as unknown as DropEntry | null;
+        if (entry) rawEntries.push(entry);
+      }
+    }
+    const fallbackFiles = Array.from(e.dataTransfer.files ?? []);
+    if (rawEntries.length === 0 && fallbackFiles.length === 0) return;
+
     void (async () => {
-      const items: { text: string; name?: string }[] = [];
-      const skipped: string[] = [];
+      const added: string[] = [];
+      const problems: string[] = [];
+      let total = 0;
+
+      let files: DropFile[] = fallbackFiles;
+      if (sawItemsApi && rawEntries.length > 0) {
+        const collected = await collectDroppedEntries(rawEntries);
+        problems.push(...collected.errors);
+        total += collected.errors.length;
+        for (const folder of collected.folders) {
+          total++;
+          const r = await driver.addFolder(folder.name, folder.entries);
+          if (r.ok) added.push(r.title);
+          else problems.push(r.reason);
+        }
+        files = collected.files;
+      }
+
       for (const file of files) {
+        total++;
         if (!/\.json$/i.test(file.name)) {
-          skipped.push(`${file.name} is not a .json file.`);
+          problems.push(`${file.name} is not a .src-bundle folder or a .json file.`);
           continue;
         }
         try {
-          items.push({ text: await file.text(), name: file.name });
+          const text = await file.text();
+          const r = driver.addJsonText(text, file.name);
+          if (r.ok) added.push(r.title);
+          else problems.push(r.reason);
         } catch {
-          skipped.push(`${file.name} could not be read.`);
+          problems.push(`${file.name} could not be read.`);
         }
       }
-      addTexts(items, skipped);
+
+      reportBatch(added, problems, total);
     })();
   };
 
@@ -247,7 +287,7 @@ function TopViewList({
         <p className="bundle-drawer__empty">No bundles loaded. Open a folder or load a sample.</p>
       )}
       <p className="bundle-drawer__hint">
-        Drop .json graph files here, or click here and paste graph JSON.
+        Drop .src-bundle folders or graph .json files here, or click here and paste graph JSON.
       </p>
 
       {view.cards.map((card) => (
@@ -289,40 +329,57 @@ function PaneList({
   if (panes.length === 0) {
     return <p className="bundle-drawer__muted">No panes on this bundle.</p>;
   }
+  const seen = new Map<string, number>();
+  const rows = panes.map((pane) => {
+    const bundle = bundles.find((b) => b.id === pane.bundleId);
+    const kindTitle = pane.title || pane.panelId;
+    const base = bundle
+      ? `${kindTitle}: ${bundle.title || bundle.slug || bundle.id}`
+      : `${kindTitle}:`;
+    const count = (seen.get(base) ?? 0) + 1;
+    seen.set(base, count);
+    const label = count > 1 ? `${base} · ${count}` : base;
+    const colorKey = pane.component || pane.panelId;
+    return { pane, bound: bundle !== undefined, label, colorKey };
+  });
   return (
     <ul className="bundle-drawer__list">
-      {panes.map((pane) => {
-        const bound = bundles.some((b) => b.id === pane.bundleId);
-        return (
-          <li key={pane.panelId} className="bundle-drawer__pane">
-            <span className="bundle-drawer__pane-name" title={pane.panelId}>
-              {pane.title || pane.panelId}
-            </span>
-            <select
-              className="bundle-drawer__select"
-              aria-label={`Bundle for ${pane.title || pane.panelId}`}
-              value={bound ? pane.bundleId : ""}
-              onChange={(e) => {
-                if (e.target.value) driver.rewirePane(pane.panelId, e.target.value);
-              }}
+      {rows.map(({ pane, bound, label, colorKey }) => (
+        <li key={pane.panelId} className="bundle-drawer__pane">
+          <span className="bundle-drawer__pane-name" title={pane.panelId}>
+            <span
+              className="bundle-drawer__pane-glyph"
+              aria-hidden="true"
+              style={{ color: panelAccent(colorKey) }}
             >
-              {!bound && <option value="">Choose bundle…</option>}
-              {bundles.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.title || b.slug || b.id}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              className="bundle-drawer__button"
-              onClick={() => driver.focusPane(pane.panelId)}
-            >
-              Focus
-            </button>
-          </li>
-        );
-      })}
+              {panelGlyph(colorKey)}
+            </span>{" "}
+            {label}
+          </span>
+          <select
+            className="bundle-drawer__select"
+            aria-label={`Bundle for ${label}`}
+            value={bound ? pane.bundleId : ""}
+            onChange={(e) => {
+              if (e.target.value) driver.rewirePane(pane.panelId, e.target.value);
+            }}
+          >
+            {!bound && <option value="">Choose bundle…</option>}
+            {bundles.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.title || b.slug || b.id}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="bundle-drawer__button"
+            onClick={() => driver.focusPane(pane.panelId)}
+          >
+            Focus
+          </button>
+        </li>
+      ))}
     </ul>
   );
 }
