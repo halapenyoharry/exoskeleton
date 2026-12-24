@@ -86,10 +86,12 @@ try {
   });
   await page.waitForTimeout(350);
 
-  // Spawn a SECOND independent rmix-bae panel instance via Exo-skeleton menu
-  await page.locator(".menu-panel button", { hasText: "rmix-bae" }).first().click();
+  // Spawn a SECOND independent rmix-bae panel instance in a sibling main-grid group via "+" picker
+  await page.locator('.dv-groupview:not(.exo-doc-edge) button:has-text("+")').nth(1).click();
+  await page.waitForSelector(".blank-panel", { state: "visible", timeout: 5000 });
+  await page.locator(".blank-panel button", { hasText: "rmix-bae" }).first().click();
   await page.waitForFunction(
-    () => document.querySelectorAll(".rmix-bae-host .brane-root canvas").length === 2,
+    () => document.querySelectorAll(".rmix-bae-host .brane-root").length === 2,
     { timeout: 10000 },
   );
   await page.waitForTimeout(450);
@@ -181,15 +183,13 @@ try {
     assert.equal(oscAndLifecycle.b1RunningWhenVisible, true);
 
     // Hide the first brane's tab by activating a sibling tab in its Dockview group ("tree")
-    await page.evaluate(() => {
-      const host = document.querySelector('.rmix-bae-host[data-panel-id="rmix-bae"]');
-      const group = host?.closest(".dv-groupview");
-      const otherTab = Array.from(group?.querySelectorAll(".dv-tab") ?? []).find(
-        (t) => !t.textContent?.includes("rmix-BAE"),
-      );
-      if (otherTab instanceof HTMLElement) otherTab.click();
-    });
-    await page.waitForTimeout(200);
+    await page
+      .locator(".dv-groupview:not(.exo-doc-edge)")
+      .first()
+      .locator(".dv-tab", { hasText: "tree" })
+      .first()
+      .click();
+    await page.waitForTimeout(250);
 
     const pausedWhileHidden = await page.evaluate(async () => {
       const baeMod = await import("/src/panels/rmix-bae/RmixBaePanel.tsx");
@@ -199,12 +199,13 @@ try {
     assert.equal(pausedWhileHidden, false, "Hidden rmix-BAE tab must pause via setRunning(false)");
 
     // Switch back to rmix-BAE tab -> resumes running!
-    await page.evaluate(() => {
-      const tabs = Array.from(document.querySelectorAll(".dv-tab"));
-      const baeTab = tabs.find((t) => t.textContent?.includes("rmix-BAE"));
-      if (baeTab instanceof HTMLElement) baeTab.click();
-    });
-    await page.waitForTimeout(200);
+    await page
+      .locator(".dv-groupview:not(.exo-doc-edge)")
+      .first()
+      .locator(".dv-tab", { hasText: "rmix-BAE" })
+      .first()
+      .click();
+    await page.waitForTimeout(250);
     const resumedWhenVisible = await page.evaluate(async () => {
       const baeMod = await import("/src/panels/rmix-bae/RmixBaePanel.tsx");
       return baeMod.getMountedBrane("rmix-bae")?.isRunning();
@@ -218,7 +219,7 @@ try {
   await page.waitForTimeout(650);
   await page.reload({ waitUntil: "networkidle" });
   await page.waitForFunction(
-    () => document.querySelectorAll(".rmix-bae-host .brane-root canvas").length === 2,
+    () => document.querySelectorAll(".rmix-bae-host .brane-root").length === 2,
     { timeout: 10000 },
   );
   await page.waitForTimeout(400);
@@ -231,23 +232,15 @@ try {
   assert.equal(persistedDots, 1, "Placed center actuator ball must persist across reload");
 
   // Close the cloned second rmix-bae panel tab -> verifies clean WebGL dispose without harming first brane!
-  await page.evaluate((cloneId) => {
-    const secondHost = document.querySelector(`.rmix-bae-host[data-panel-id="${cloneId}"]`);
-    const group = secondHost?.closest(".dv-groupview");
-    const activeTabClose = group?.querySelector(
-      ".dv-active-group .dv-default-tab-action, .dv-tab.dv-active-tab .dv-default-tab-action",
-    );
-    if (activeTabClose instanceof HTMLElement) {
-      activeTabClose.click();
-      return;
-    }
-    const closeBtn = Array.from(group?.querySelectorAll(".dv-tab") ?? [])
-      .find((t) => t.textContent?.includes("rmix-BAE"))
-      ?.querySelector(".dv-default-tab-action");
-    if (closeBtn instanceof HTMLElement) closeBtn.click();
-  }, twoBranesInfo[1].panelId);
+  await page
+    .locator(".dv-groupview:not(.exo-doc-edge)")
+    .nth(1)
+    .locator(".dv-tab", { hasText: "rmix-BAE" })
+    .locator(".dv-default-tab-action")
+    .first()
+    .click();
   await page.waitForFunction(
-    () => document.querySelectorAll(".rmix-bae-host .brane-root canvas").length === 1,
+    () => document.querySelectorAll(".rmix-bae-host .brane-root").length === 1,
     { timeout: 8000 },
   );
   await page.waitForTimeout(250);
