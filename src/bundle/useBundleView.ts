@@ -82,6 +82,24 @@ export function useBundleView(
     };
   }, [api, bundleId]);
 
+  // Keep the tab title set to the bound bundle's slug regardless of visibility
+  // so hidden tabs also reflect their source bundle; fall back to the panel
+  // kind title when no bundle is loaded for it.
+  useEffect(() => {
+    const applyTitle = (b: LoadedBundle | undefined) => {
+      const nextTitle = b ? b.slug || b.id : meta.title;
+      if (typeof api.setTitle === "function" && api.title !== nextTitle) {
+        api.setTitle(nextTitle);
+      }
+    };
+    if (!bundleId) {
+      applyTitle(undefined);
+      return;
+    }
+    applyTitle(getBundle(bundleId));
+    return onBundleChange(bundleId, applyTitle);
+  }, [api, bundleId, meta.title]);
+
   // The drawer asks this pane to show another bundle.
   useEffect(
     () => onPaneBundleRequest(api.id, (id) => api.updateParameters({ bundleId: id })),

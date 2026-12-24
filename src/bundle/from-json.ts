@@ -24,10 +24,17 @@ function isObject(v: unknown): v is Obj {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
+/** Strip known graph/bundle JSON suffixes from a filename. */
+export function stripGraphExtensions(name: string): string {
+  return name.replace(
+    /\.(?:(?:src-bundle|hypergraph\.topothink|normalized-dyadic|dyadic)\.)?json$/i,
+    "",
+  );
+}
+
 /** "Berry Thief.json" -> "berry-thief"; empty when nothing usable is left. */
 export function slugFromName(name: string): string {
-  return name
-    .replace(/\.[a-z0-9.]*json$/i, "")
+  return stripGraphExtensions(name)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
@@ -142,7 +149,7 @@ export function bundleFromJsonText(
       (typeof manifest["i2t:library"] === "string" && manifest["i2t:library"].trim() !== ""
         ? manifest["i2t:library"].trim()
         : undefined);
-    const fileTitle = fileName ? fileName.replace(/\.[a-z0-9.]*json$/i, "").trim() : "";
+    const fileTitle = fileName ? stripGraphExtensions(fileName).trim() : "";
     const finalTitle =
       (typeof manifest.title === "string" && manifest.title.trim() !== ""
         ? manifest.title.trim()
@@ -190,7 +197,7 @@ export function bundleFromJsonText(
     hypergraph = dyadicToCanonical(parsed);
   }
 
-  const fileTitle = fileName ? fileName.replace(/\.[a-z0-9.]*json$/i, "").trim() : "";
+  const fileTitle = fileName ? stripGraphExtensions(fileName).trim() : "";
   const finalTitle =
     titleOf(hypergraph.metadata) ?? titleOf(parsed.metadata) ?? (fileTitle || "Pasted graph");
   const base = `added-${slugFromName(finalTitle) || "graph"}`;

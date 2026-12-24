@@ -194,7 +194,7 @@ export default function JsonGraph3DPanel(props: IDockviewPanelProps<JsonGraph3DP
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const { bundle, bundleId, dyadic } = useBundleView(props.api, params, {
     component: "json-graph3d",
-    title: props.api.title || "3d",
+    title: "3d",
   });
 
   // Perf gate BEFORE rendering; bypass stays session-only.

@@ -16,7 +16,7 @@ import {
 } from "./bundle-bus.ts";
 import { bundleFromJsonText } from "./from-json.ts";
 import { listContainmentEdges } from "./groupings.ts";
-import { exportBundleDownload, openBundleDirectory } from "./io.ts";
+import { exportBundleDownload, loadBundleFromFiles, openBundleDirectory } from "./io.ts";
 import { openSampleBundle, sampleBundles } from "./sample-bundles.ts";
 import {
   isPanelSupported,
@@ -57,6 +57,18 @@ export function createBundleDrawerDriver(getApi: () => DockviewApi | null): Bund
       const bundle = await openSampleBundle(slug);
       putBundle(bundle);
     },
+    addFolder: async (folderName, entries) => {
+      try {
+        const bundle = await loadBundleFromFiles(entries, folderName);
+        putBundle(bundle);
+        return { ok: true, title: bundle.title };
+      } catch (err) {
+        return {
+          ok: false,
+          reason: `${folderName}: ${err instanceof Error ? err.message : String(err)}`,
+        };
+      }
+    },
     addJsonText: (text, fileName) => {
       const r = bundleFromJsonText(text, fileName, (id) => getBundle(id) !== undefined);
       if (!r.ok) return r;
@@ -75,7 +87,7 @@ export function createBundleDrawerDriver(getApi: () => DockviewApi | null): Bund
     spawnView: (component, bundleId) => {
       const api = getApi();
       if (!api) return;
-      spawnPanelInstance(api, component, { bundleId });
+      spawnPanelInstance(api, component, { bundleId, newGroup: true });
     },
     viewComponents: () =>
       panelRegistry

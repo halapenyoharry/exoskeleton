@@ -425,7 +425,7 @@ export default function JsonDyadicPanel(props: IDockviewPanelProps<JsonDyadicPar
 
   const { bundle, bundleId, dyadic } = useBundleView(props.api, params, {
     component: "json-dyadic",
-    title: props.api.title || "dyadic",
+    title: "dyadic",
   });
 
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
