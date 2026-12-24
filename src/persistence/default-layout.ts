@@ -281,6 +281,14 @@ export const panelRegistry: RegistryEntry[] = [
   // scatter, recursive subdivision, manifold, bouncing balls, fountain), with
   // its dials beside the picture. Not auto-added: reach it via the ⊞ menu,
   // the + picker, or the Everything preset.
+  // json-containment: one bundle as tiles, each container a blob round what
+  // it holds. Not auto-added: reach it via the menu or the + picker.
+  {
+    id: "json-containment",
+    component: "json-containment",
+    title: "containment",
+    introducedAt: 12,
+  },
   {
     id: "procedural-image",
     component: "procedural-image",
