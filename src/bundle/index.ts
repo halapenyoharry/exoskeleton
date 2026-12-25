@@ -17,3 +17,4 @@ export * from "./sample-bundles.ts";
 export * from "./drawer-driver.ts";
 export * from "./from-json.ts";
 export * from "./projections.ts";
+export * from "./combine.ts";

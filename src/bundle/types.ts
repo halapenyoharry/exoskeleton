@@ -68,7 +68,10 @@ export type DetectedGraph = Pick<NormalizedDyadicGraph, "nodes" | "links">;
 export type BundleRights = "public-domain" | "harold" | "copyrighted";
 
 export interface BundleProjectionEntry {
-  file: string;
+  file?: string;
+  folder?: string;
+  files?: Record<string, string>;
+  state?: string;
   made_by?: string;
   made_from?: string;
   made_from_sha256?: string;
