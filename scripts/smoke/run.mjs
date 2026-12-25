@@ -9,6 +9,7 @@ const scripts = [
   "smoke-bundles-editor-phone.mjs",
   "smoke-procedural-webview.mjs",
   "smoke-rmix-bae.mjs",
+  "smoke-wheelz-rmix.mjs",
 ];
 
 function runOne(script) {

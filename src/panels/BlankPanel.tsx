@@ -32,7 +32,7 @@ export default function BlankPanel(props: IDockviewPanelProps) {
       params: entry?.params,
       position: { referencePanel: blankId, direction: "within" },
     });
-    ensureCompanions(api, component);
+    ensureCompanions(api, component, newId);
     props.api.close();
   }
 

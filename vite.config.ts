@@ -98,9 +98,165 @@ function ollamaRelay(): Plugin {
   };
 }
 
+// Dev-server relay for wheelz (spoken-ipod / audiobook server on :2002).
+// Exposes /__wheelz/__status (always HTTP 200 JSON { online: boolean } so
+// mount-time probing when :2002 is offline never produces a 502 console
+// error in Chromium) and proxies /__wheelz/* to EXO_WHEELZ_URL (default
+// http://127.0.0.1:2002), forwarding Range and streaming media/JSON cleanly.
+const DEFAULT_WHEELZ_URL = "http://127.0.0.1:2002";
+
+function wheelzRelay(): Plugin {
+  return {
+    name: "exo-wheelz-relay",
+    configureServer(server) {
+      server.middlewares.use("/__wheelz", async (req, res) => {
+        const target = (process.env.EXO_WHEELZ_URL?.trim() || DEFAULT_WHEELZ_URL).replace(
+          /\/+$/,
+          "",
+        );
+        const rawUrl = req.url ?? "/";
+        const pathname = rawUrl.split("?")[0] || "/";
+
+        if (!isLocalNetworkTarget(target)) {
+          if (pathname === "/__status") {
+            res.statusCode = 200;
+            res.setHeader("content-type", "application/json");
+            res.end(JSON.stringify({ online: false, error: "target not on local network" }));
+            return;
+          }
+          res.statusCode = 400;
+          res.setHeader("content-type", "application/json");
+          res.end(
+            JSON.stringify({ error: `wheelz relay: "${target}" is not a local-network address` }),
+          );
+          return;
+        }
+
+        if (pathname === "/__status" && (req.method === "GET" || req.method === "HEAD")) {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 1500);
+          res.on("close", () => controller.abort());
+          try {
+            const health = await fetch(`${target}/api/health`, {
+              method: "GET",
+              signal: controller.signal,
+            });
+            clearTimeout(timer);
+            if (!health.ok) {
+              res.statusCode = 200;
+              res.setHeader("content-type", "application/json");
+              res.end(JSON.stringify({ online: false, target }));
+              return;
+            }
+            let bookCount: number | undefined;
+            try {
+              const data = (await health.json()) as { bookCount?: unknown };
+              if (typeof data.bookCount === "number") bookCount = data.bookCount;
+            } catch {
+              /* ignore non-JSON health body */
+            }
+            res.statusCode = 200;
+            res.setHeader("content-type", "application/json");
+            if (req.method === "HEAD") {
+              res.end();
+              return;
+            }
+            res.end(
+              JSON.stringify({
+                online: true,
+                target,
+                ...(bookCount !== undefined ? { bookCount } : {}),
+              }),
+            );
+            return;
+          } catch {
+            clearTimeout(timer);
+            if (res.writableEnded) return;
+            res.statusCode = 200;
+            res.setHeader("content-type", "application/json");
+            if (req.method === "HEAD") {
+              res.end();
+              return;
+            }
+            res.end(JSON.stringify({ online: false, target }));
+            return;
+          }
+        }
+
+        if (req.method === "OPTIONS") {
+          res.statusCode = 204;
+          res.end();
+          return;
+        }
+
+        const controller = new AbortController();
+        res.on("close", () => controller.abort());
+        try {
+          const body =
+            req.method === "GET" || req.method === "HEAD" ? undefined : await readBody(req);
+          const forwardHeaders: Record<string, string> = {};
+          for (const h of [
+            "range",
+            "content-type",
+            "accept",
+            "x-wheelz",
+            "x-filename",
+            "x-rights",
+            "x-voice",
+          ]) {
+            const v = req.headers[h];
+            if (typeof v === "string" && v) forwardHeaders[h] = v;
+          }
+          const upstream = await fetch(`${target}${rawUrl}`, {
+            method: req.method,
+            headers: forwardHeaders,
+            body,
+            signal: controller.signal,
+          });
+          res.statusCode = upstream.status;
+          for (const h of [
+            "content-type",
+            "content-length",
+            "content-range",
+            "accept-ranges",
+            "cache-control",
+            "etag",
+            "last-modified",
+          ]) {
+            const v = upstream.headers.get(h);
+            if (v) res.setHeader(h, v);
+          }
+          if (req.method === "HEAD" || !upstream.body) {
+            res.end();
+            return;
+          }
+          const reader = upstream.body.getReader();
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            res.write(value);
+          }
+          res.end();
+        } catch (err) {
+          if (controller.signal.aborted) return;
+          if (!res.headersSent) {
+            res.statusCode = 502;
+            res.setHeader("content-type", "application/json");
+          }
+          res.end(
+            JSON.stringify({
+              error: `wheelz relay could not reach ${target}: ${err instanceof Error ? err.message : String(err)}`,
+            }),
+          );
+        }
+      });
+    },
+  };
+}
+
 // https://vite.dev/config/
 export default defineConfig(async () => ({
-  plugins: [react(), ollamaRelay()],
+  plugins: [react(), ollamaRelay(), wheelzRelay()],
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //
