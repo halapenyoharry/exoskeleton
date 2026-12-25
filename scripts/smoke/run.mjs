@@ -10,6 +10,7 @@ const scripts = [
   "smoke-procedural-webview.mjs",
   "smoke-rmix-bae.mjs",
   "smoke-wheelz-rmix.mjs",
+  "smoke-pipeline-graph.mjs",
 ];
 
 function runOne(script) {

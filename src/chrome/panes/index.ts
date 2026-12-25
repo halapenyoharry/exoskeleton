@@ -11,4 +11,5 @@ import "./json-cosmos.panes.ts";
 import "./editor.panes.ts";
 import "./text-viewer.panes.ts";
 import "./textual-graph.panes.ts";
+import "./pipeline-graph.panes.ts";
 import "./wheelz.panes.ts";

@@ -16,7 +16,10 @@ export type {
   PaneBinding,
 } from "../../bundle/types.ts";
 
+import type { ServedBundleEntry } from "../../bundle/served-bundles.ts";
 import type { ContainmentGroup, LoadedBundle, PaneBinding } from "../../bundle/types.ts";
+
+export type { ServedBundleEntry } from "../../bundle/served-bundles.ts";
 
 /**
  * Everything the drawer asks of the rest of the app. The drawer never reaches
@@ -49,6 +52,8 @@ export interface BundleDrawerDriver {
     fileName?: string,
   ): { ok: true; title: string } | { ok: false; reason: string };
   sampleSlugs(): { slug: string; title: string }[];
+  servedBundles?(): ServedBundleEntry[];
+  openServedBundle?(manifestUrl: string): Promise<void>;
   rewirePane(panelId: string, bundleId: string): void;
   disconnectPane(panelId: string): void;
   focusPane(panelId: string): void;

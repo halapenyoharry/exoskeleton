@@ -306,6 +306,16 @@ export const panelRegistry: RegistryEntry[] = [
     position: { referencePanel: "json-tree", direction: "within" },
     introducedAt: 12,
   },
+  // pipeline-graph: draws a src-bundle's ordered steps (precedes / feeds_into),
+  // containment phases (front doors, shared middle, bundle writer), and actors
+  // directly from the bundle on the canonical bundle bus.
+  {
+    id: "pipeline-graph",
+    component: "pipeline-graph",
+    title: "pipeline graph",
+    position: { referencePanel: "json-tree", direction: "within" },
+    introducedAt: 12,
+  },
   // rmix-bae: 2D wave-equation membrane audio and visual environment hosted
   // directly as an ES module (one brane per panel instance, shared Web Audio
   // context + input bus, OSCQuery-described controls, paused while hidden).

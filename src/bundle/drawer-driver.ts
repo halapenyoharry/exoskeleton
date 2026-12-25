@@ -17,8 +17,18 @@ import {
 import { combineBundles as mergeBundles } from "./combine.ts";
 import { bundleFromJsonText } from "./from-json.ts";
 import { listContainmentEdges } from "./groupings.ts";
-import { exportBundleDownload, loadBundleFromFiles, openBundleDirectory } from "./io.ts";
+import {
+  exportBundleDownload,
+  loadBundleFromFiles,
+  openBundleDirectory,
+  openBundleFromUrl,
+} from "./io.ts";
 import { openSampleBundle, sampleBundles } from "./sample-bundles.ts";
+import {
+  fetchServedBundles,
+  shouldAutoProbeServedBundles,
+  type ServedBundleEntry,
+} from "./served-bundles.ts";
 import {
   isPanelSupported,
   panelRegistry,
@@ -39,12 +49,42 @@ const BUNDLE_VIEW_COMPONENT_IDS = new Set([
   "json-cosmos",
   "json-containment",
   "textual-graph",
+  "pipeline-graph",
 ]);
 
 export function createBundleDrawerDriver(getApi: () => DockviewApi | null): BundleDrawerDriver {
+  let served: ServedBundleEntry[] = [];
+  let servedStarted = false;
+  const catalogSubs = new Set<() => void>();
+
+  const ensureServedCatalog = () => {
+    if (servedStarted) return;
+    servedStarted = true;
+    if (!shouldAutoProbeServedBundles()) return;
+    void fetchServedBundles().then((entries) => {
+      if (entries.length === 0) return;
+      served = entries;
+      for (const fn of [...catalogSubs]) {
+        try {
+          fn();
+        } catch {
+          // Ignore listener failure.
+        }
+      }
+    });
+  };
+
   return {
     listBundles: () => listBundles(),
-    onBundleListChange: (fn) => onBundleListChange(fn),
+    onBundleListChange: (fn) => {
+      ensureServedCatalog();
+      catalogSubs.add(fn);
+      const off = onBundleListChange(fn);
+      return () => {
+        catalogSubs.delete(fn);
+        off();
+      };
+    },
     listPaneBindings: () => listPaneBindings(),
     onPaneBindingsChange: (fn) => onPaneBindingsChange(fn),
     listContainmentGroups: (bundleId) => {
@@ -78,6 +118,14 @@ export function createBundleDrawerDriver(getApi: () => DockviewApi | null): Bund
       return { ok: true, title: r.bundle.title };
     },
     sampleSlugs: () => sampleBundles.map(({ slug, title }) => ({ slug, title })),
+    servedBundles: () => {
+      ensureServedCatalog();
+      return served;
+    },
+    openServedBundle: async (manifestUrl) => {
+      const bundle = await openBundleFromUrl(manifestUrl);
+      putBundle(bundle);
+    },
     rewirePane: (panelId, bundleId) => {
       const panel = getApi()?.getPanel(panelId);
       panel?.api.updateParameters({ bundleId, closedEdges: undefined });
