@@ -524,7 +524,12 @@ export default function PipelineGraphPanel(props: IDockviewPanelProps<PipelineGr
     [layout.nodes],
   );
   const doorCount = useMemo(
-    () => layout.nodes.filter((n) => n.stepKind === "front_door").length,
+    () =>
+      layout.nodes.filter(
+        (n) =>
+          n.role === "step" &&
+          (n.stepKind === "front_door" || n.stepKind === "input_step" || Boolean(n.inputKind)),
+      ).length,
     [layout.nodes],
   );
 

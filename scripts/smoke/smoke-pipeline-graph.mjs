@@ -118,7 +118,10 @@ try {
       const steps = Array.from(
         document.querySelectorAll('.pipeline-graph-card[data-node-role="step"]'),
       );
-      const doors = steps.filter((el) => el.getAttribute("data-step-kind") === "front_door");
+      const doors = steps.filter((el) => {
+        const sk = el.getAttribute("data-step-kind");
+        return sk === "front_door" || sk === "input_step";
+      });
       const actors = Array.from(
         document.querySelectorAll('.pipeline-graph-card[data-node-role="actor"]'),
       ).map((el) => el.getAttribute("data-node-id"));
