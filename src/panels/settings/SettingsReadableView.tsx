@@ -1,10 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { appStorage } from "../../persistence/app-storage";
-import type { AppStateV8 } from "../../persistence/storage";
+import {
+  isStatusBarEnabled,
+  normalizeTextSizePx,
+  TEXT_SIZE_OPTIONS,
+  type AppStateV8,
+} from "../../persistence/storage";
 import { inTauri } from "../../utils/file-io";
 import { useMenuActions } from "../menu-context";
 import { preferencesWords, workspacesWords } from "./settings-words";
+
+const KNOWN_PREF_KEYS = new Set(["onePaneAtATime", "statusBarVisible", "textSizePx"]);
 
 /** App saves 400ms after the last change; read again once that has settled. */
 const SETTLE_MS = 450;
@@ -23,6 +30,7 @@ export default function SettingsReadableView(
   const m = useMenuActions();
   const [saved, setSaved] = useState<AppStateV8 | null | undefined>(undefined);
   const [now, setNow] = useState(() => Date.now());
+  const [confirmReset, setConfirmReset] = useState(false);
   const seq = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -92,7 +100,20 @@ export default function SettingsReadableView(
   if (saved === undefined) return <div className="settings-readable" />;
 
   const words = saved ? workspacesWords(saved, now, m?.activeWorkspaceId) : [];
-  const prefs = saved ? preferencesWords(saved.preferences) : [];
+  const activePrefs = m?.preferences ?? saved?.preferences;
+  const onePaneAtATime =
+    typeof activePrefs?.onePaneAtATime === "boolean"
+      ? activePrefs.onePaneAtATime
+      : (m?.deckOptIn ?? false);
+  const statusBarVisible = isStatusBarEnabled(activePrefs);
+  const textSizePx = normalizeTextSizePx(activePrefs?.textSizePx);
+  const extraPrefsRaw =
+    saved?.preferences && typeof saved.preferences === "object"
+      ? Object.fromEntries(
+          Object.entries(saved.preferences).filter(([k]) => !KNOWN_PREF_KEYS.has(k)),
+        )
+      : undefined;
+  const prefs = saved ? preferencesWords(m ? extraPrefsRaw : saved.preferences) : [];
   const tauri = inTauri();
 
   return (
@@ -215,11 +236,102 @@ export default function SettingsReadableView(
         )}
       </section>
 
-      <section className="settings-readable__section">
+      <section className="settings-readable__section" aria-label="Preferences">
         <h3 className="settings-readable__heading">Preferences</h3>
-        {prefs.length === 0 ? (
-          <p className="settings-readable__note">None yet.</p>
-        ) : (
+        {m ? (
+          <div className="settings-prefs">
+            <div className="settings-pref-row">
+              <div className="settings-pref-label">
+                <span className="settings-pref-title">One pane at a time</span>
+                <span className="settings-pref-hint">Phone deck mode</span>
+              </div>
+              <button
+                type="button"
+                className={`settings-btn settings-pref-toggle${onePaneAtATime ? " settings-pref-toggle--on" : ""}`}
+                data-pref="one-pane-at-a-time"
+                aria-pressed={onePaneAtATime}
+                onClick={() => m.updatePreferences({ onePaneAtATime: !onePaneAtATime })}
+              >
+                {onePaneAtATime ? "On" : "Off"}
+              </button>
+            </div>
+
+            <div className="settings-pref-row">
+              <div className="settings-pref-label">
+                <span className="settings-pref-title">Status bar</span>
+                <span className="settings-pref-hint">Bottom bar on desktop</span>
+              </div>
+              <button
+                type="button"
+                className={`settings-btn settings-pref-toggle${statusBarVisible ? " settings-pref-toggle--on" : ""}`}
+                data-pref="status-bar"
+                aria-pressed={statusBarVisible}
+                onClick={() => m.updatePreferences({ statusBarVisible: !statusBarVisible })}
+              >
+                {statusBarVisible ? "Shown" : "Hidden"}
+              </button>
+            </div>
+
+            <div className="settings-pref-row settings-pref-row--stack">
+              <div className="settings-pref-label">
+                <span className="settings-pref-title">Text size</span>
+                <span className="settings-pref-hint">Base interface font</span>
+              </div>
+              <fieldset className="settings-pref-sizes" aria-label="Text size">
+                {TEXT_SIZE_OPTIONS.map((px) => (
+                  <button
+                    key={px}
+                    type="button"
+                    className={`settings-btn settings-pref-size${textSizePx === px ? " settings-pref-size--active" : ""}`}
+                    data-pref-size={px}
+                    aria-pressed={textSizePx === px}
+                    onClick={() => m.updatePreferences({ textSizePx: px })}
+                  >
+                    {px}px
+                  </button>
+                ))}
+              </fieldset>
+            </div>
+
+            <div className="settings-pref-reset">
+              {!confirmReset ? (
+                <button
+                  type="button"
+                  className="settings-btn settings-btn--danger"
+                  data-pref="reset-all"
+                  onClick={() => setConfirmReset(true)}
+                >
+                  Reset all settings
+                </button>
+              ) : (
+                <div className="settings-pref-confirm" role="alert">
+                  <span className="settings-pref-confirm__text">
+                    Clear all saved workspaces and preferences?
+                  </span>
+                  <div className="settings-pref-confirm__actions">
+                    <button
+                      type="button"
+                      className="settings-btn settings-btn--danger"
+                      data-pref="confirm-reset-all"
+                      onClick={() => void m.resetAllSettings()}
+                    >
+                      Confirm reset
+                    </button>
+                    <button
+                      type="button"
+                      className="settings-btn"
+                      data-pref="cancel-reset-all"
+                      onClick={() => setConfirmReset(false)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        ) : null}
+        {prefs.length > 0 ? (
           <dl className="settings-readable__prefs">
             {prefs.map(([k, v]) => (
               <div key={k}>
@@ -228,6 +340,8 @@ export default function SettingsReadableView(
               </div>
             ))}
           </dl>
+        ) : (
+          !m && <p className="settings-readable__note">None yet.</p>
         )}
       </section>
 
