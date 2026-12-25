@@ -11,6 +11,7 @@ const scripts = [
   "smoke-rmix-bae.mjs",
   "smoke-wheelz-rmix.mjs",
   "smoke-pipeline-graph.mjs",
+  "smoke-settings-preferences.mjs",
 ];
 
 function runOne(script) {

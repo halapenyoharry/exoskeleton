@@ -24,7 +24,8 @@ import BlankPanel from "./panels/BlankPanel";
 import MenuPanel from "./panels/MenuPanel";
 import { MenuContext, type MenuActions } from "./panels/menu-context";
 import { stripTransientPanels } from "./persistence/strip-transient";
-import { loadDeckOptIn, saveDeckOptIn } from "./chrome-settings";
+import { clearChromeSettings, loadDeckOptIn, saveDeckOptIn } from "./chrome-settings";
+import { performResetAllSettings } from "./persistence/reset-settings";
 import { DECK_QUERY, buildDeckLayout, reconcileLayouts } from "./persistence/deck";
 import { exoPanel } from "./PanelRoot";
 import {
@@ -42,12 +43,15 @@ import {
   deleteWorkspace,
   getActiveWorkspace,
   isCompatible,
+  isStatusBarEnabled,
   listWorkspaces,
   migrateToV8,
+  normalizeTextSizePx,
   renameWorkspace,
   switchWorkspace,
   updateActiveWorkspaceLayout,
   type AppStateV8,
+  type Preferences,
   type Workspace,
 } from "./persistence/storage";
 import {
@@ -212,23 +216,43 @@ export default function App() {
   // The ⊞ menu (add panel / workspaces) and settings are tabs in the
   // document edge (left), beside the bundles drawer; see ensureEdgeTabs.
 
-  // Preferences state. Currently empty (see Preferences interface in
-  // storage.ts); included in the save so future fields persist automatically.
-  const prefsRef = useRef<AppStateV8["preferences"]>({});
+  // Preferences state. Persisted in AppStateV8.preferences and synced to DOM /
+  // chrome settings immediately on load and change.
+  const prefsRef = useRef<Preferences>({});
+  const resettingRef = useRef(false);
+
+  function applyTextSizePreference(prefs: Preferences | undefined) {
+    if (typeof document === "undefined") return;
+    const px = normalizeTextSizePx(prefs?.textSizePx);
+    document.documentElement.style.setProperty("--exo-font-size", `${px}px`);
+  }
+
+  function syncPreferencesOnLoad(prefs: Preferences | undefined) {
+    const resolved = prefs ?? {};
+    prefsRef.current = resolved;
+    applyTextSizePreference(resolved);
+    if (typeof resolved.onePaneAtATime === "boolean") {
+      deckOptInRef.current = resolved.onePaneAtATime;
+      setDeckOptInState(resolved.onePaneAtATime);
+      saveDeckOptIn(resolved.onePaneAtATime);
+    }
+  }
 
   // Writes the screen's layout into the open workspace and saves it. Reads
   // the live api ref + current AppStateV8 each time; refs only, so the first
   // render's copy is always right.
   function commitLive(): AppStateV8 | null {
+    if (resettingRef.current) return null;
     const next = captureLiveLayout(
       appStateRef.current,
       mainApiRef.current?.toJSON(),
       deckModeRef.current,
     );
     if (!next) return null;
-    appStateRef.current = next;
-    storage.save(next);
-    return next;
+    const withPrefs: AppStateV8 = { ...next, preferences: prefsRef.current };
+    appStateRef.current = withPrefs;
+    storage.save(withPrefs);
+    return withPrefs;
   }
 
   // Single debounced save.
@@ -277,6 +301,7 @@ export default function App() {
   useEffect(() => {
     storage.load().then((loaded) => {
       if (loaded) {
+        syncPreferencesOnLoad(loaded.preferences);
         const searchParams = new URLSearchParams(window.location.search);
         const wsParam = searchParams.get("workspace");
         if (wsParam && loaded.workspaces?.[wsParam]) {
@@ -286,6 +311,8 @@ export default function App() {
           });
           return;
         }
+      } else {
+        applyTextSizePreference({});
       }
       setAppState(loaded);
     });
@@ -298,11 +325,12 @@ export default function App() {
       if (detail && isCompatible(detail)) {
         const v8 = migrateToV8(detail);
         save.cancel(); // a pending save is of the state being replaced
+        syncPreferencesOnLoad(v8.preferences);
         appStateRef.current = v8;
         setAppState(v8);
         const activeWs = getActiveWorkspace(v8);
         if (mainApiRef.current && activeWs) {
-          applyWs(mainApiRef.current, activeWs, v8.version);
+          applyWs(mainApiRef.current, activeWs, v8.version, v8.preferences);
         }
       }
     };
@@ -317,22 +345,35 @@ export default function App() {
     setDeckModeState(on);
   }
 
-  function hideStatusBarInDeck(api: DockviewApi) {
-    if (deckStatusWantedRef.current) return;
+  function removeStatusBar(api: DockviewApi) {
     const sb = api.getPanel("status-bar");
     if (sb) api.removePanel(sb);
     if (api.getEdgeGroup("bottom") && !api.getPanel("status-bar")) api.removeEdgeGroup("bottom");
     setIsStatusBarVisible(!!api.getPanel("status-bar"));
   }
 
+  function hideStatusBarInDeck(api: DockviewApi) {
+    if (deckStatusWantedRef.current) return;
+    removeStatusBar(api);
+  }
+
   /** Apply a workspace to the dock in whichever mode we are in. */
-  function applyWs(api: DockviewApi, ws: Workspace, version: number) {
+  function applyWs(
+    api: DockviewApi,
+    ws: Workspace,
+    version: number,
+    prefs: Preferences = prefsRef.current,
+  ) {
     if (deckModeRef.current) {
       applyWorkspaceState(api, deckLayoutFor(ws), version);
       hideStatusBarInDeck(api);
     } else {
       applyWorkspaceState(api, ws.layout, version);
-      ensureStatusBarChrome(api);
+      if (isStatusBarEnabled(prefs)) {
+        ensureStatusBarChrome(api);
+      } else {
+        removeStatusBar(api);
+      }
     }
   }
 
@@ -365,7 +406,11 @@ export default function App() {
       setAppState(next);
       setDeckMode(false);
       applyWorkspaceState(api, grid, next.version);
-      ensureStatusBarChrome(api);
+      if (isStatusBarEnabled(prefsRef.current)) {
+        ensureStatusBarChrome(api);
+      } else {
+        removeStatusBar(api);
+      }
     }
   }
 
@@ -443,12 +488,65 @@ export default function App() {
     return () => window.removeEventListener("popstate", onPop);
   }, [phone]);
 
+  function updatePreferences(patch: Partial<Preferences>) {
+    const prev = prefsRef.current ?? {};
+    const nextPrefs: Preferences = { ...prev, ...patch };
+    if ("textSizePx" in patch && patch.textSizePx !== undefined) {
+      nextPrefs.textSizePx = normalizeTextSizePx(patch.textSizePx);
+    }
+    prefsRef.current = nextPrefs;
+
+    if ("textSizePx" in patch) {
+      applyTextSizePreference(nextPrefs);
+    }
+    if ("onePaneAtATime" in patch && typeof patch.onePaneAtATime === "boolean") {
+      const on = patch.onePaneAtATime;
+      deckOptInRef.current = on;
+      setDeckOptInState(on);
+      saveDeckOptIn(on);
+      swapMode(on && isPhoneWidth());
+    }
+    if ("statusBarVisible" in patch && typeof patch.statusBarVisible === "boolean") {
+      const visible = patch.statusBarVisible;
+      const api = mainApiRef.current;
+      if (api) {
+        if (visible) {
+          deckStatusWantedRef.current = true;
+          mountStatusBar(api);
+        } else {
+          deckStatusWantedRef.current = false;
+          removeStatusBar(api);
+        }
+      }
+    }
+
+    const base = liveState() ?? appStateRef.current;
+    if (base) {
+      const nextState: AppStateV8 = { ...base, preferences: nextPrefs };
+      appStateRef.current = nextState;
+      setAppState(nextState);
+      void storage.save(nextState);
+    }
+  }
+
   function toggleDeckOptIn() {
-    const on = !deckOptInRef.current;
-    deckOptInRef.current = on;
-    setDeckOptInState(on);
-    saveDeckOptIn(on);
-    swapMode(on && isPhoneWidth());
+    updatePreferences({ onePaneAtATime: !deckOptInRef.current });
+  }
+
+  async function resetAllSettings() {
+    await performResetAllSettings({
+      cancelSave: () => {
+        resettingRef.current = true;
+        save.cancel();
+      },
+      clearLiveState: () => {
+        appStateRef.current = null;
+        prefsRef.current = {};
+      },
+      clearChromeSettings,
+      storage,
+      reload: () => window.location.reload(),
+    });
   }
 
   function mountStatusBar(api: DockviewApi) {
@@ -514,7 +612,7 @@ export default function App() {
     if (appState) {
       const activeWs = getActiveWorkspace(appState);
       // Restore preferences so the first auto-save round-trips them.
-      if (appState.preferences) prefsRef.current = appState.preferences;
+      syncPreferencesOnLoad(appState.preferences);
       try {
         const layout = migrateSavedLayout(
           startInDeck ? deckLayoutFor(activeWs) : activeWs.layout,
@@ -548,6 +646,8 @@ export default function App() {
       // version (CURRENT_VERSION, now 11). The two were conflated before
       // this session; consequence: autoAdd panels re-add on every launch
       // even if closed. Tracked in SESSIONS.md, not fixed here.
+      const freshPrefs: Preferences = loadDeckOptIn() ? { onePaneAtATime: true } : {};
+      syncPreferencesOnLoad(freshPrefs);
       const fresh: AppStateV8 = {
         version: 8,
         activeWorkspaceId: "default",
@@ -559,7 +659,7 @@ export default function App() {
             updatedAt: Date.now(),
           },
         },
-        preferences: {},
+        preferences: freshPrefs,
       };
       appStateRef.current = fresh;
       setAppState(fresh);
@@ -601,10 +701,12 @@ export default function App() {
     // repaired arrangement is persisted by the next debounced save.
     repairLayout(event.api);
 
-    // Check if status bar is in the restored panel list; if not, mount it.
+    // Check if status bar is in the restored panel list and honored by preferences.
     const statusBarPanel = event.api.getPanel("status-bar");
     if (startInDeck) {
       hideStatusBarInDeck(event.api);
+    } else if (!isStatusBarEnabled(prefsRef.current)) {
+      removeStatusBar(event.api);
     } else if (!statusBarPanel) {
       mountStatusBar(event.api);
     } else {
@@ -864,8 +966,10 @@ export default function App() {
           appStateRef.current = clean;
           setAppState(clean);
           applyWs(api, clean.workspaces[ws.id], clean.version);
-        } else {
+        } else if (isStatusBarEnabled(prefsRef.current)) {
           ensureStatusBarChrome(api);
+        } else {
+          removeStatusBar(api);
         }
         closeMenu();
       }
@@ -901,6 +1005,9 @@ export default function App() {
       openDocument(api, isPhoneWidth());
       save();
     },
+    preferences: appState?.preferences ?? prefsRef.current,
+    updatePreferences,
+    resetAllSettings,
   };
 
   return (
@@ -922,7 +1029,7 @@ export default function App() {
             <button
               type="button"
               className="status-bar-summoner-btn"
-              onClick={() => mountStatusBar(mainApiRef.current!)}
+              onClick={() => updatePreferences({ statusBarVisible: true })}
               title="Summon Astromech Status Bar"
             >
               ⌬
