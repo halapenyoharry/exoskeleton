@@ -42,6 +42,7 @@ const accents: Record<string, string> = {
   "procedural-image": "var(--accent-procedural-image)",
   "json-containment": "var(--accent-json-containment)",
   "textual-graph": "var(--accent-textual-graph)",
+  "pipeline-graph": "var(--accent-pipeline-graph)",
   "rmix-bae": "var(--accent-rmix-bae)",
   wheelz: "var(--accent-wheelz)",
 };
@@ -76,6 +77,7 @@ const glyphs: Record<string, string> = {
   "procedural-image": '"▚"',
   "json-containment": '"◍"',
   "textual-graph": '"¶"',
+  "pipeline-graph": '"⇢"',
   "rmix-bae": '"≋"',
   wheelz: '"◎"',
 };

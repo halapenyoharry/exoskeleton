@@ -292,6 +292,7 @@ function PatchbayViewPanel({
   };
 
   const samples = driver.sampleSlugs();
+  const served = driver.servedBundles?.() ?? [];
   const views = driver.viewComponents();
 
   return (
@@ -304,14 +305,22 @@ function PatchbayViewPanel({
         >
           Open folder…
         </button>
-        {samples.length > 0 && (
+        {(samples.length > 0 || served.length > 0) && (
           <select
             className="bundle-drawer__select bundle-drawer__toolbar-select"
             aria-label="Load sample"
             value=""
             onChange={(e) => {
-              const slug = e.target.value;
-              if (slug) void run("Load sample", () => driver.openSample(slug));
+              const choice = e.target.value;
+              if (!choice) return;
+              if (choice.startsWith("url:")) {
+                const url = choice.slice(4);
+                void run("Open bundle", async () => {
+                  await driver.openServedBundle?.(url);
+                });
+              } else {
+                void run("Load sample", () => driver.openSample(choice));
+              }
             }}
           >
             <option value="">Load sample…</option>
@@ -320,6 +329,15 @@ function PatchbayViewPanel({
                 {s.title}
               </option>
             ))}
+            {served.length > 0 && (
+              <optgroup label="Local src-bundles">
+                {served.map((b) => (
+                  <option key={b.manifestUrl} value={`url:${b.manifestUrl}`}>
+                    {b.title}
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
         )}
         {activeSelected.length >= 2 && (

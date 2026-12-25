@@ -15,6 +15,7 @@ import LanWebview from "./panels/LanWebview";
 import SettingsPanel from "./panels/settings/SettingsPanel";
 import BundleDrawerPanel, { BundleDrawerContext } from "./panels/bundle-drawer/BundleDrawerPanel";
 import { createBundleDrawerDriver } from "./bundle/drawer-driver";
+import { openBundleFromSearch } from "./bundle/served-bundles";
 import JsonTreePanel from "./panels/json-tree/JsonTreePanel";
 import JsonCirclesPanel from "./panels/json-circles/JsonCirclesPanel";
 import JsonGraphPanel from "./panels/json-graph/JsonGraphPanel";
@@ -96,6 +97,7 @@ const ProceduralImagePanel = lazy(() => import("./panels/procedural-image/Proced
 const JsonContainmentPanel = lazy(() => import("./panels/json-containment/JsonContainmentPanel"));
 const JsonCosmosPanel = lazy(() => import("./panels/json-cosmos/JsonCosmosPanel"));
 const TextualGraphPanel = lazy(() => import("./panels/textual-graph/TextualGraphPanel"));
+const PipelineGraphPanel = lazy(() => import("./panels/pipeline-graph/PipelineGraphPanel"));
 const TerminalPanel = lazy(() => import("./panels/TerminalPanel"));
 const TempoClockPanel = lazy(() => import("./panels/tempo-clock/TempoClockPanel"));
 const PianoPanel = lazy(() => import("./panels/piano/PianoPanel"));
@@ -157,6 +159,7 @@ const components = {
   // its full-width chrome and doesn't take the accent-stripe convention.
   "status-bar-panel": StatusBarPanel,
   "textual-graph": lazyPanel(TextualGraphPanel, "var(--accent-textual-graph)"),
+  "pipeline-graph": lazyPanel(PipelineGraphPanel, "var(--accent-pipeline-graph)"),
   "rmix-bae": lazyPanel(RmixBaePanel, "var(--accent-rmix-bae)"),
   wheelz: lazyPanel(WheelzPanel, "var(--accent-wheelz)"),
 };
@@ -607,6 +610,37 @@ export default function App() {
     } else {
       statusBarPanel.group.header.hidden = true;
       setIsStatusBarVisible(true);
+    }
+
+    // Optional URL deep-link: ?bundle=<slug-or-path>&view=<panel-id> opens the
+    // requested bundle on the canonical bundle bus and focuses/spawns the view.
+    if (typeof window !== "undefined" && window.location.search) {
+      const searchParams = new URLSearchParams(window.location.search);
+      const bundleQuery = searchParams.get("bundle");
+      const viewQuery = searchParams.get("view")?.trim();
+      if (bundleQuery || viewQuery) {
+        void (async () => {
+          const loaded = bundleQuery
+            ? await openBundleFromSearch(window.location.search).catch((err) => {
+                console.warn("[exoskeleton] ?bundle= could not be loaded:", err);
+                return null;
+              })
+            : null;
+          if (viewQuery && viewQuery in components) {
+            const existing = event.api.getPanel(viewQuery);
+            if (existing) {
+              if (loaded) existing.api.updateParameters({ bundleId: loaded.id });
+              existing.api.setActive();
+            } else {
+              spawnPanelInstance(
+                event.api,
+                viewQuery,
+                loaded ? { bundleId: loaded.id } : undefined,
+              );
+            }
+          }
+        })();
+      }
     }
 
     event.api.onDidLayoutChange(() => {
