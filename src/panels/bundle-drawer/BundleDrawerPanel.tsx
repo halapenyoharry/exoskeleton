@@ -427,6 +427,7 @@ function PatchbayPaneList({
       {panes.map((row) => {
         const linked = row.bound && row.bundleId === highlightedBundleId;
         const accent = panelAccent(row.colorKey);
+        const portColor = accent !== "inherit" ? accent : undefined;
         return (
           <li
             key={row.panelId}
@@ -445,7 +446,11 @@ function PatchbayPaneList({
               <span
                 className={`bundle-drawer__port${row.bound ? " bundle-drawer__port--bound" : ""}`}
                 aria-hidden="true"
-                style={row.bound ? { background: accent, borderColor: accent } : undefined}
+                style={
+                  row.bound && portColor
+                    ? { background: portColor, borderColor: portColor }
+                    : undefined
+                }
               />
               <span
                 className="bundle-drawer__pane-glyph"

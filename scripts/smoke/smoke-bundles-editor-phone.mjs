@@ -46,7 +46,7 @@ try {
   await page.waitForSelector(".bundle-drawer", { timeout: 10000 });
   await page.waitForTimeout(1200);
 
-  // 0. Patch bay verification: two-column layout, connect/unplug 3D-Inspect, tab title sync
+  // 0a. Patch bay verification: two-column layout on desktop
   const patchbayCols = await page.evaluate(() => {
     const b = document.querySelector(".bundle-drawer__col--bundles")?.getBoundingClientRect();
     const p = document.querySelector(".bundle-drawer__col--panes")?.getBoundingClientRect();
@@ -57,47 +57,6 @@ try {
     patchbayCols.b.right <= patchbayCols.p.left + 1,
     `Expected Bundles and Panes side-by-side on desktop, got ${JSON.stringify(patchbayCols)}`,
   );
-
-  const inspectRow = page.locator('.bundle-drawer__pane[data-panel-id="json-graph3d-inspect"]');
-  await inspectRow.waitFor({ state: "visible", timeout: 5000 });
-  const initialInspectLabel = (
-    await inspectRow.locator(".bundle-drawer__pane-label").textContent()
-  )?.trim();
-  console.log("PATCHBAY_INSPECT_INITIAL:", initialInspectLabel);
-  assert.equal(initialInspectLabel, "3D-Inspect: Berry Thief");
-  assert.equal(await inspectRow.getAttribute("data-bound"), "true");
-
-  // Unplug 3D-Inspect -> row shows "3D-Inspect:" and its Dockview tab title becomes "3D-Inspect"
-  await inspectRow.locator("button", { hasText: "Unplug" }).click();
-  await page.waitForTimeout(300);
-  const unpluggedLabel = (
-    await inspectRow.locator(".bundle-drawer__pane-label").textContent()
-  )?.trim();
-  console.log("PATCHBAY_INSPECT_UNPLUGGED:", unpluggedLabel);
-  assert.equal(unpluggedLabel, "3D-Inspect:");
-  assert.equal(await inspectRow.getAttribute("data-bound"), "false");
-  const tabTitleUnbound = await page.evaluate(() => {
-    return Array.from(document.querySelectorAll(".dv-default-tab-content")).some(
-      (el) => el.textContent?.trim() === "3D-Inspect",
-    );
-  });
-  assert.equal(
-    tabTitleUnbound,
-    true,
-    "Unbound 3D-Inspect Dockview tab title must show '3D-Inspect'",
-  );
-
-  await page.screenshot({ path: `${OUT}/desktop-patchbay-unbound-${PORT}.png` });
-
-  // Reconnect 3D-Inspect to Berry Thief via patchbay select -> shows "3D-Inspect: Berry Thief"
-  await inspectRow.locator("select").selectOption("berry-thief");
-  await page.waitForTimeout(300);
-  const reconnectedLabel = (
-    await inspectRow.locator(".bundle-drawer__pane-label").textContent()
-  )?.trim();
-  console.log("PATCHBAY_INSPECT_RECONNECTED:", reconnectedLabel);
-  assert.equal(reconnectedLabel, "3D-Inspect: Berry Thief");
-  assert.equal(await inspectRow.getAttribute("data-bound"), "true");
 
   // A. Spawn textual-graph on Berry Thief via bundles drawer "New view…"
   const newViewBerry = page.locator('select[aria-label="New view of Berry Thief"]');
@@ -196,9 +155,49 @@ try {
 
   await page.screenshot({ path: `${OUT}/desktop-textual-graph-${PORT}.png` });
 
-  // B. Verify json-tree OSC sync + cluster/tidy layouts & RL/TB/BT directions + mass real attributes
+  // B. Patch bay unplug/reconnect 3D-Inspect + json-tree OSC sync + cluster/tidy
   await page.locator("button", { hasText: "← All bundles" }).click();
   await page.waitForTimeout(250);
+
+  await newViewBerry.selectOption("json-graph3d-inspect");
+  const inspectRow = page.locator('.bundle-drawer__pane[data-panel-id="json-graph3d-inspect"]');
+  await inspectRow.waitFor({ state: "visible", timeout: 8000 });
+  await page.waitForTimeout(300);
+  const initialInspectLabel = (
+    await inspectRow.locator(".bundle-drawer__pane-label").textContent()
+  )?.trim();
+  console.log("PATCHBAY_INSPECT_INITIAL:", initialInspectLabel);
+  assert.equal(initialInspectLabel, "3D-Inspect: Berry Thief");
+  assert.equal(await inspectRow.getAttribute("data-bound"), "true");
+
+  await inspectRow.locator("button", { hasText: "Unplug" }).click();
+  await page.waitForTimeout(300);
+  const unpluggedLabel = (
+    await inspectRow.locator(".bundle-drawer__pane-label").textContent()
+  )?.trim();
+  console.log("PATCHBAY_INSPECT_UNPLUGGED:", unpluggedLabel);
+  assert.equal(unpluggedLabel, "3D-Inspect:");
+  assert.equal(await inspectRow.getAttribute("data-bound"), "false");
+  const tabTitleUnbound = await page.evaluate(() => {
+    return Array.from(document.querySelectorAll(".dv-default-tab-content")).some(
+      (el) => el.textContent?.trim() === "3D-Inspect",
+    );
+  });
+  assert.equal(
+    tabTitleUnbound,
+    true,
+    "Unbound 3D-Inspect Dockview tab title must show '3D-Inspect'",
+  );
+  await page.screenshot({ path: `${OUT}/desktop-patchbay-unbound-${PORT}.png` });
+
+  await inspectRow.locator("select").selectOption("berry-thief");
+  await page.waitForTimeout(300);
+  const reconnectedLabel = (
+    await inspectRow.locator(".bundle-drawer__pane-label").textContent()
+  )?.trim();
+  console.log("PATCHBAY_INSPECT_RECONNECTED:", reconnectedLabel);
+  assert.equal(reconnectedLabel, "3D-Inspect: Berry Thief");
+  assert.equal(await inspectRow.getAttribute("data-bound"), "true");
 
   // Paste a custom dyadic graph with explicit mass attributes into the bundle drawer!
   const massGraphJson = JSON.stringify({
