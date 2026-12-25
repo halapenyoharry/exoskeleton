@@ -525,57 +525,59 @@ export default function JsonDyadicPanel(props: IDockviewPanelProps<JsonDyadicPar
 
   return (
     <DyadicSyncContext.Provider value={sync}>
-      <div className="dp-doc">{bundle?.title ?? bundleId ?? "no bundle"}</div>
-      {params.showCategoryLegend && <CategoryLegend />}
+      <div className="dp-root">
+        <div className="dp-doc">{bundle?.title ?? bundleId ?? "no bundle"}</div>
+        {params.showCategoryLegend && <CategoryLegend />}
 
-      <div className="panel-body dp-body" ref={bodyRef}>
-        {bundle === undefined && <p className="dp-hint">Waiting for bundle…</p>}
+        <div className="dp-body" ref={bodyRef}>
+          {bundle === undefined && <p className="dp-hint">Waiting for bundle…</p>}
 
-        {topology.warnings.length > 0 && bundle !== undefined && !hasLayers && (
-          <div className="dp-error">
-            <p>This bundle has no projected dyadic layers.</p>
-            <ul>
-              {topology.warnings.slice(0, 5).map((w, i) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: static list of parse warning messages
-                <li key={i}>{w}</li>
-              ))}
-            </ul>
-          </div>
-        )}
+          {topology.warnings.length > 0 && bundle !== undefined && !hasLayers && (
+            <div className="dp-error">
+              <p>This bundle has no projected dyadic layers.</p>
+              <ul>
+                {topology.warnings.slice(0, 5).map((w, i) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: static list of parse warning messages
+                  <li key={i}>{w}</li>
+                ))}
+              </ul>
+            </div>
+          )}
 
-        {perfBlocked && (
-          <div className="dp-empty">
-            <p>
-              <strong>{docNodeCount.toLocaleString()}</strong> projected elements (threshold{" "}
-              {PARSE_THRESHOLD.toLocaleString()}).
-            </p>
-            <button type="button" onClick={() => setBypassPerf(true)}>
-              Parse anyway
-            </button>
-          </div>
-        )}
+          {perfBlocked && (
+            <div className="dp-empty">
+              <p>
+                <strong>{docNodeCount.toLocaleString()}</strong> projected elements (threshold{" "}
+                {PARSE_THRESHOLD.toLocaleString()}).
+              </p>
+              <button type="button" onClick={() => setBypassPerf(true)}>
+                Parse anyway
+              </button>
+            </div>
+          )}
 
-        {hasLayers && !selected && (
-          <div className="dp-empty">
-            <p>Pick a layer to start.</p>
-            <p className="dp-empty-sub">
-              {layerOrder.length} layers · {topology.nodesById.size} nodes ·{" "}
-              {topology.reificationsById.size} reified relations
-            </p>
-          </div>
-        )}
+          {hasLayers && !selected && (
+            <div className="dp-empty">
+              <p>Pick a layer to start.</p>
+              <p className="dp-empty-sub">
+                {layerOrder.length} layers · {topology.nodesById.size} nodes ·{" "}
+                {topology.reificationsById.size} reified relations
+              </p>
+            </div>
+          )}
 
-        {selected && <LayerView layer={selected} topology={topology} primary />}
-        {overlays.map((overlay) => (
-          <LayerView key={overlay.layer} layer={overlay} topology={topology} primary={false} />
-        ))}
+          {selected && <LayerView layer={selected} topology={topology} primary />}
+          {overlays.map((overlay) => (
+            <LayerView key={overlay.layer} layer={overlay} topology={topology} primary={false} />
+          ))}
 
-        {params.showMetadata && topology.metadata && (
-          <details className="dp-metadata">
-            <summary>document metadata</summary>
-            <pre>{JSON.stringify(topology.metadata, null, 2)}</pre>
-          </details>
-        )}
+          {params.showMetadata && topology.metadata && (
+            <details className="dp-metadata">
+              <summary>document metadata</summary>
+              <pre>{JSON.stringify(topology.metadata, null, 2)}</pre>
+            </details>
+          )}
+        </div>
       </div>
     </DyadicSyncContext.Provider>
   );

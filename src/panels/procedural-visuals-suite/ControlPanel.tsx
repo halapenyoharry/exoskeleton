@@ -171,316 +171,320 @@ export default function ControlPanel(props: IDockviewPanelProps<ProceduralSuiteP
         </div>
       </div>
 
-      <div className="instrument-rack">
-        {/* Manifold Controls */}
-        <div
-          className={`instrument-module module-manifold ${activePanels.manifold ? "active" : "inactive"}`}
-        >
-          <div className="module-header">
-            <span className="module-glyph">◎</span>
-            <span className="module-title">Manifold</span>
-            <span className={`status-indicator ${activePanels.manifold ? "live" : ""}`} />
-          </div>
-          <div className="module-controls">
-            {/* Visual Surface Selector */}
-            <div className="visual-selector-row">
-              {TOPO_SURFACES.map((s) => (
-                <button
-                  type="button"
-                  key={s.id}
-                  className={`visual-chip-btn ${manifoldState.surface === s.id ? "selected" : ""}`}
-                  title={s.title}
-                  onClick={() => handleControlChange("manifold", "surface", s.id, "string")}
-                >
-                  <span className="chip-icon">{s.glyph}</span>
-                </button>
-              ))}
+      <div className="procedural-suite-control-scroll">
+        <div className="instrument-rack">
+          {/* Manifold Controls */}
+          <div
+            className={`instrument-module module-manifold ${activePanels.manifold ? "active" : "inactive"}`}
+          >
+            <div className="module-header">
+              <span className="module-glyph">◎</span>
+              <span className="module-title">Manifold</span>
+              <span className={`status-indicator ${activePanels.manifold ? "live" : ""}`} />
             </div>
-
-            {/* Visual Shader Selector */}
-            <div className="visual-selector-row">
-              {TOPO_SHADERS.map((s) => (
-                <button
-                  type="button"
-                  key={s.id}
-                  className={`visual-chip-btn ${manifoldState.shaderMode === s.id ? "selected" : ""}`}
-                  title={s.title}
-                  onClick={() => handleControlChange("manifold", "shaderMode", s.id, "int")}
-                >
-                  <span className="chip-icon">{s.glyph}</span>
-                </button>
-              ))}
-            </div>
-
-            {/* Visual Color Palette Chips */}
-            <div className="palette-chip-row">
-              {TOPO_PALETTES.map((p) => (
-                <button
-                  type="button"
-                  key={p.id}
-                  className={`palette-chip ${manifoldState.colorPalette === p.id ? "selected" : ""}`}
-                  style={{ background: p.gradient }}
-                  onClick={() => handleControlChange("manifold", "colorPalette", p.id, "int")}
-                />
-              ))}
-            </div>
-
-            {/* Sliders */}
-            <div className="control-slider-group">
-              <div className="slider-meta">
-                <span>Speed</span>
-                <span className="slider-val">{manifoldState.speed.toFixed(2)}</span>
+            <div className="module-controls">
+              {/* Visual Surface Selector */}
+              <div className="visual-selector-row">
+                {TOPO_SURFACES.map((s) => (
+                  <button
+                    type="button"
+                    key={s.id}
+                    className={`visual-chip-btn ${manifoldState.surface === s.id ? "selected" : ""}`}
+                    title={s.title}
+                    onClick={() => handleControlChange("manifold", "surface", s.id, "string")}
+                  >
+                    <span className="chip-icon">{s.glyph}</span>
+                  </button>
+                ))}
               </div>
-              <input
-                type="range"
-                min="0"
-                max="3"
-                step="0.05"
-                value={manifoldState.speed}
-                onChange={(e) =>
-                  handleControlChange("manifold", "speed", parseFloat(e.target.value))
-                }
+
+              {/* Visual Shader Selector */}
+              <div className="visual-selector-row">
+                {TOPO_SHADERS.map((s) => (
+                  <button
+                    type="button"
+                    key={s.id}
+                    className={`visual-chip-btn ${manifoldState.shaderMode === s.id ? "selected" : ""}`}
+                    title={s.title}
+                    onClick={() => handleControlChange("manifold", "shaderMode", s.id, "int")}
+                  >
+                    <span className="chip-icon">{s.glyph}</span>
+                  </button>
+                ))}
+              </div>
+
+              {/* Visual Color Palette Chips */}
+              <div className="palette-chip-row">
+                {TOPO_PALETTES.map((p) => (
+                  <button
+                    type="button"
+                    key={p.id}
+                    className={`palette-chip ${manifoldState.colorPalette === p.id ? "selected" : ""}`}
+                    style={{ background: p.gradient }}
+                    onClick={() => handleControlChange("manifold", "colorPalette", p.id, "int")}
+                  />
+                ))}
+              </div>
+
+              {/* Sliders */}
+              <div className="control-slider-group">
+                <div className="slider-meta">
+                  <span>Speed</span>
+                  <span className="slider-val">{manifoldState.speed.toFixed(2)}</span>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="3"
+                  step="0.05"
+                  value={manifoldState.speed}
+                  onChange={(e) =>
+                    handleControlChange("manifold", "speed", parseFloat(e.target.value))
+                  }
+                />
+              </div>
+
+              <div className="module-actions-row">
+                <button
+                  type="button"
+                  className={`toggle-chip-btn ${manifoldState.wireframe ? "active" : ""}`}
+                  onClick={() =>
+                    handleControlChange("manifold", "wireframe", !manifoldState.wireframe, "bool")
+                  }
+                >
+                  Wireframe
+                </button>
+                <button
+                  type="button"
+                  className="bang-action-btn"
+                  onClick={() => handleTrigger("manifold", "resetCamera")}
+                >
+                  ↺ Reset View
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Bouncing Balls Controls */}
+          <div
+            className={`instrument-module module-balls ${activePanels["bouncing-balls"] ? "active" : "inactive"}`}
+          >
+            <div className="module-header">
+              <span className="module-glyph">○</span>
+              <span className="module-title">Bouncing Balls</span>
+              <span
+                className={`status-indicator ${activePanels["bouncing-balls"] ? "live" : ""}`}
               />
             </div>
-
-            <div className="module-actions-row">
-              <button
-                type="button"
-                className={`toggle-chip-btn ${manifoldState.wireframe ? "active" : ""}`}
-                onClick={() =>
-                  handleControlChange("manifold", "wireframe", !manifoldState.wireframe, "bool")
-                }
-              >
-                Wireframe
-              </button>
+            <div className="module-controls">
+              <div className="control-slider-group">
+                <div className="slider-meta">
+                  <span>Count</span>
+                  <span className="slider-val">{bouncingBallsState.count}</span>
+                </div>
+                <input
+                  type="range"
+                  min="1"
+                  max="80"
+                  value={bouncingBallsState.count}
+                  onChange={(e) =>
+                    handleControlChange(
+                      "bouncing-balls",
+                      "count",
+                      parseInt(e.target.value, 10),
+                      "int",
+                    )
+                  }
+                />
+              </div>
+              <div className="control-slider-group">
+                <div className="slider-meta">
+                  <span>Gravity</span>
+                  <span className="slider-val">{bouncingBallsState.gravity}</span>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="40"
+                  value={bouncingBallsState.gravity}
+                  onChange={(e) =>
+                    handleControlChange("bouncing-balls", "gravity", parseFloat(e.target.value))
+                  }
+                />
+              </div>
+              <div className="control-slider-group">
+                <div className="slider-meta">
+                  <span>Elasticity</span>
+                  <span className="slider-val">{bouncingBallsState.restitution}%</span>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  value={bouncingBallsState.restitution}
+                  onChange={(e) =>
+                    handleControlChange("bouncing-balls", "restitution", parseFloat(e.target.value))
+                  }
+                />
+              </div>
               <button
                 type="button"
                 className="bang-action-btn"
-                onClick={() => handleTrigger("manifold", "resetCamera")}
+                onClick={() => handleTrigger("bouncing-balls", "reset")}
               >
-                ↺ Reset View
+                Scatter Balls
               </button>
             </div>
           </div>
-        </div>
 
-        {/* Bouncing Balls Controls */}
-        <div
-          className={`instrument-module module-balls ${activePanels["bouncing-balls"] ? "active" : "inactive"}`}
-        >
-          <div className="module-header">
-            <span className="module-glyph">○</span>
-            <span className="module-title">Bouncing Balls</span>
-            <span className={`status-indicator ${activePanels["bouncing-balls"] ? "live" : ""}`} />
-          </div>
-          <div className="module-controls">
-            <div className="control-slider-group">
-              <div className="slider-meta">
-                <span>Count</span>
-                <span className="slider-val">{bouncingBallsState.count}</span>
-              </div>
-              <input
-                type="range"
-                min="1"
-                max="80"
-                value={bouncingBallsState.count}
-                onChange={(e) =>
-                  handleControlChange(
-                    "bouncing-balls",
-                    "count",
-                    parseInt(e.target.value, 10),
-                    "int",
-                  )
-                }
-              />
+          {/* Fountain Controls */}
+          <div
+            className={`instrument-module module-fountain ${activePanels.fountain ? "active" : "inactive"}`}
+          >
+            <div className="module-header">
+              <span className="module-glyph">≈</span>
+              <span className="module-title">Particle Fountain</span>
+              <span className={`status-indicator ${activePanels.fountain ? "live" : ""}`} />
             </div>
-            <div className="control-slider-group">
-              <div className="slider-meta">
-                <span>Gravity</span>
-                <span className="slider-val">{bouncingBallsState.gravity}</span>
+            <div className="module-controls">
+              {/* Visual Color Palette Chips */}
+              <div className="palette-chip-row">
+                {FOUNTAIN_PALETTES.map((p) => (
+                  <button
+                    type="button"
+                    key={p.id}
+                    className={`palette-chip ${fountainState.colorScheme === p.id ? "selected" : ""}`}
+                    style={{ background: p.gradient }}
+                    onClick={() => handleControlChange("fountain", "colorScheme", p.id, "string")}
+                  />
+                ))}
               </div>
-              <input
-                type="range"
-                min="0"
-                max="40"
-                value={bouncingBallsState.gravity}
-                onChange={(e) =>
-                  handleControlChange("bouncing-balls", "gravity", parseFloat(e.target.value))
-                }
-              />
-            </div>
-            <div className="control-slider-group">
-              <div className="slider-meta">
-                <span>Elasticity</span>
-                <span className="slider-val">{bouncingBallsState.restitution}%</span>
-              </div>
-              <input
-                type="range"
-                min="0"
-                max="100"
-                value={bouncingBallsState.restitution}
-                onChange={(e) =>
-                  handleControlChange("bouncing-balls", "restitution", parseFloat(e.target.value))
-                }
-              />
-            </div>
-            <button
-              type="button"
-              className="bang-action-btn"
-              onClick={() => handleTrigger("bouncing-balls", "reset")}
-            >
-              Scatter Balls
-            </button>
-          </div>
-        </div>
 
-        {/* Fountain Controls */}
-        <div
-          className={`instrument-module module-fountain ${activePanels.fountain ? "active" : "inactive"}`}
-        >
-          <div className="module-header">
-            <span className="module-glyph">≈</span>
-            <span className="module-title">Particle Fountain</span>
-            <span className={`status-indicator ${activePanels.fountain ? "live" : ""}`} />
-          </div>
-          <div className="module-controls">
-            {/* Visual Color Palette Chips */}
-            <div className="palette-chip-row">
-              {FOUNTAIN_PALETTES.map((p) => (
-                <button
-                  type="button"
-                  key={p.id}
-                  className={`palette-chip ${fountainState.colorScheme === p.id ? "selected" : ""}`}
-                  style={{ background: p.gradient }}
-                  onClick={() => handleControlChange("fountain", "colorScheme", p.id, "string")}
-                />
-              ))}
-            </div>
-
-            <div className="control-slider-group">
-              <div className="slider-meta">
-                <span>Trail Fade</span>
-                <span className="slider-val">{fountainState.trailFade.toFixed(2)}</span>
-              </div>
-              <input
-                type="range"
-                min="0.05"
-                max="1.0"
-                step="0.05"
-                value={fountainState.trailFade}
-                onChange={(e) =>
-                  handleControlChange("fountain", "trailFade", parseFloat(e.target.value))
-                }
-              />
-            </div>
-            <div className="control-slider-group">
-              <div className="slider-meta">
-                <span>Sources</span>
-                <span className="slider-val">{fountainState.sources}</span>
-              </div>
-              <input
-                type="range"
-                min="1"
-                max="5"
-                step="1"
-                value={fountainState.sources}
-                onChange={(e) =>
-                  handleControlChange("fountain", "sources", parseInt(e.target.value, 10), "int")
-                }
-              />
-            </div>
-            <div className="control-slider-group">
-              <div className="slider-meta">
-                <span>Speed</span>
-                <span className="slider-val">{fountainState.animSpeed.toFixed(1)}x</span>
-              </div>
-              <input
-                type="range"
-                min="0.2"
-                max="2.0"
-                step="0.1"
-                value={fountainState.animSpeed}
-                onChange={(e) =>
-                  handleControlChange("fountain", "animSpeed", parseFloat(e.target.value))
-                }
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* Recursive Subdivision Controls */}
-        <div
-          className={`instrument-module module-recursive ${activePanels["recursive-subdivision"] ? "active" : "inactive"}`}
-        >
-          <div className="module-header">
-            <span className="module-glyph">▣</span>
-            <span className="module-title">Recursive Subdivision</span>
-            <span
-              className={`status-indicator ${activePanels["recursive-subdivision"] ? "live" : ""}`}
-            />
-          </div>
-          <div className="module-controls">
-            <div className="control-slider-group">
-              <div className="slider-meta">
-                <span>Depth</span>
-                <span className="slider-val">{recursiveState.depth}</span>
-              </div>
-              <input
-                type="range"
-                min="1"
-                max="7"
-                value={recursiveState.depth}
-                onChange={(e) =>
-                  handleControlChange(
-                    "recursive-subdivision",
-                    "depth",
-                    parseInt(e.target.value, 10),
-                    "int",
-                  )
-                }
-              />
-            </div>
-            <div className="control-slider-group">
-              <div className="slider-meta">
-                <span>Variation</span>
-                <span className="slider-val">{recursiveState.variation}%</span>
-              </div>
-              <input
-                type="range"
-                min="0"
-                max="100"
-                value={recursiveState.variation}
-                onChange={(e) =>
-                  handleControlChange(
-                    "recursive-subdivision",
-                    "variation",
-                    parseInt(e.target.value, 10),
-                    "int",
-                  )
-                }
-              />
-            </div>
-            <div className="color-swatch-row">
-              <span className="slider-meta">Base Hue</span>
-              <div className="swatch-wrap">
+              <div className="control-slider-group">
+                <div className="slider-meta">
+                  <span>Trail Fade</span>
+                  <span className="slider-val">{fountainState.trailFade.toFixed(2)}</span>
+                </div>
                 <input
-                  type="color"
-                  className="native-color-picker"
-                  value={recursiveState.hue}
+                  type="range"
+                  min="0.05"
+                  max="1.0"
+                  step="0.05"
+                  value={fountainState.trailFade}
                   onChange={(e) =>
-                    handleControlChange("recursive-subdivision", "hue", e.target.value, "string")
+                    handleControlChange("fountain", "trailFade", parseFloat(e.target.value))
                   }
                 />
-                <span className="color-preview" style={{ background: recursiveState.hue }} />
+              </div>
+              <div className="control-slider-group">
+                <div className="slider-meta">
+                  <span>Sources</span>
+                  <span className="slider-val">{fountainState.sources}</span>
+                </div>
+                <input
+                  type="range"
+                  min="1"
+                  max="5"
+                  step="1"
+                  value={fountainState.sources}
+                  onChange={(e) =>
+                    handleControlChange("fountain", "sources", parseInt(e.target.value, 10), "int")
+                  }
+                />
+              </div>
+              <div className="control-slider-group">
+                <div className="slider-meta">
+                  <span>Speed</span>
+                  <span className="slider-val">{fountainState.animSpeed.toFixed(1)}x</span>
+                </div>
+                <input
+                  type="range"
+                  min="0.2"
+                  max="2.0"
+                  step="0.1"
+                  value={fountainState.animSpeed}
+                  onChange={(e) =>
+                    handleControlChange("fountain", "animSpeed", parseFloat(e.target.value))
+                  }
+                />
               </div>
             </div>
-            <button
-              type="button"
-              className="bang-action-btn"
-              onClick={() => handleTrigger("recursive-subdivision", "new-seed")}
-            >
-              New Seed
-            </button>
+          </div>
+
+          {/* Recursive Subdivision Controls */}
+          <div
+            className={`instrument-module module-recursive ${activePanels["recursive-subdivision"] ? "active" : "inactive"}`}
+          >
+            <div className="module-header">
+              <span className="module-glyph">▣</span>
+              <span className="module-title">Recursive Subdivision</span>
+              <span
+                className={`status-indicator ${activePanels["recursive-subdivision"] ? "live" : ""}`}
+              />
+            </div>
+            <div className="module-controls">
+              <div className="control-slider-group">
+                <div className="slider-meta">
+                  <span>Depth</span>
+                  <span className="slider-val">{recursiveState.depth}</span>
+                </div>
+                <input
+                  type="range"
+                  min="1"
+                  max="7"
+                  value={recursiveState.depth}
+                  onChange={(e) =>
+                    handleControlChange(
+                      "recursive-subdivision",
+                      "depth",
+                      parseInt(e.target.value, 10),
+                      "int",
+                    )
+                  }
+                />
+              </div>
+              <div className="control-slider-group">
+                <div className="slider-meta">
+                  <span>Variation</span>
+                  <span className="slider-val">{recursiveState.variation}%</span>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  value={recursiveState.variation}
+                  onChange={(e) =>
+                    handleControlChange(
+                      "recursive-subdivision",
+                      "variation",
+                      parseInt(e.target.value, 10),
+                      "int",
+                    )
+                  }
+                />
+              </div>
+              <div className="color-swatch-row">
+                <span className="slider-meta">Base Hue</span>
+                <div className="swatch-wrap">
+                  <input
+                    type="color"
+                    className="native-color-picker"
+                    value={recursiveState.hue}
+                    onChange={(e) =>
+                      handleControlChange("recursive-subdivision", "hue", e.target.value, "string")
+                    }
+                  />
+                  <span className="color-preview" style={{ background: recursiveState.hue }} />
+                </div>
+              </div>
+              <button
+                type="button"
+                className="bang-action-btn"
+                onClick={() => handleTrigger("recursive-subdivision", "new-seed")}
+              >
+                New Seed
+              </button>
+            </div>
           </div>
         </div>
       </div>

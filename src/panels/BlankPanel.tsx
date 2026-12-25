@@ -38,8 +38,10 @@ export default function BlankPanel(props: IDockviewPanelProps) {
 
   return (
     <div className="blank-panel">
-      <div className="blank-panel-hint">open a component here</div>
-      <PanelPicker variant="list" onPick={pick} />
+      <div className="blank-panel__scroll">
+        <div className="blank-panel-hint">open a component here</div>
+        <PanelPicker variant="list" onPick={pick} />
+      </div>
     </div>
   );
 }
