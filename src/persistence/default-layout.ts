@@ -317,6 +317,16 @@ export const panelRegistry: RegistryEntry[] = [
     introducedAt: 12,
     capabilities: ["persistence"],
   },
+  // wheelz: 1st-gen wireframe scroll-wheel and compact audio player feeding
+  // rmix-BAE over the shared host Web Audio bus and OSC.
+  {
+    id: "wheelz",
+    component: "wheelz",
+    title: "wheelz",
+    companions: ["rmix-bae"],
+    introducedAt: 12,
+    capabilities: ["persistence"],
+  },
 ];
 
 /** Components mounted by the shell that are not in `panelRegistry`. */
@@ -615,10 +625,47 @@ export function addRegistryPanel(
 
 /** Add any missing companion panels declared by the registry entry for
  *  `id` (e.g. topology-extract pulls in json-dyadic, a viewer for the bundle it puts on the bundle bus). */
-export function ensureCompanions(api: DockviewApi, id: string) {
+export function ensureCompanions(api: DockviewApi, id: string, sourcePanelId?: string) {
+  const sourcePanel =
+    (sourcePanelId ? api.getPanel(sourcePanelId) : undefined) ??
+    api.getPanel(id) ??
+    api.panels.find((p) => p.view.contentComponent === id);
+
   for (const cid of getRegistryEntry(id)?.companions ?? []) {
     const centry = getRegistryEntry(cid);
-    if (centry && isPanelSupported(centry)) addRegistryPanel(api, centry);
+    if (!centry || !isPanelSupported(centry)) continue;
+
+    // For wheelz -> rmix-bae, keep rmix-bae visible side-by-side (right on desktop,
+    // below on phone) rather than hidden in a tab behind wheelz, and seed a center
+    // actuator when opening fresh so incoming audio immediately excites the membrane.
+    if (id === "wheelz" && cid === "rmix-bae") {
+      const existingCompanion =
+        api.getPanel(cid) ?? api.panels.find((p) => p.view.contentComponent === cid);
+      if (existingCompanion) {
+        if (existingCompanion.group?.id !== sourcePanel?.group?.id) {
+          existingCompanion.api.setActive();
+        }
+        continue;
+      }
+      const inDeck = typeof document !== "undefined" && !!document.querySelector(".exo-deck");
+      const companionPosition: AddPanelPositionOptions | undefined =
+        sourcePanel && !inDeck
+          ? {
+              referencePanel: sourcePanel.id,
+              direction: isPhoneWidth() ? "below" : "right",
+            }
+          : undefined;
+      const companionPanel = addRegistryPanel(
+        api,
+        centry,
+        { actuators: [{ x: 0, y: 0, channel: "mono" }] },
+        companionPosition,
+      );
+      companionPanel?.api.setActive();
+      continue;
+    }
+
+    addRegistryPanel(api, centry);
   }
 }
 
@@ -679,7 +726,7 @@ export function spawnPanelInstance(
   if (!existing) {
     if (!entry) return undefined;
     const panel = addRegistryPanel(api, entry, hasExtra ? extraParams : undefined, customPosition);
-    ensureCompanions(api, componentId);
+    ensureCompanions(api, componentId, panel?.id);
     panel?.api.setActive();
     return panel;
   }
@@ -710,7 +757,7 @@ export function spawnPanelInstance(
       position,
       ...(mergedParams ? { params: mergedParams } : {}),
     });
-    ensureCompanions(api, componentId);
+    ensureCompanions(api, componentId, panel?.id);
     panel?.api.setActive();
     return panel;
   } catch (e) {
