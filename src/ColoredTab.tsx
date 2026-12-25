@@ -40,6 +40,7 @@ const accents: Record<string, string> = {
   "json-attention": "var(--accent-json-attention)",
   "json-cosmos": "var(--accent-json-cosmos)",
   "procedural-image": "var(--accent-procedural-image)",
+  "json-containment": "var(--accent-json-containment)",
   "textual-graph": "var(--accent-textual-graph)",
   "rmix-bae": "var(--accent-rmix-bae)",
 };
@@ -72,6 +73,7 @@ const glyphs: Record<string, string> = {
   "json-attention": '"◉"',
   "json-cosmos": '"⁂"',
   "procedural-image": '"▚"',
+  "json-containment": '"◍"',
   "textual-graph": '"¶"',
   "rmix-bae": '"≋"',
 };
