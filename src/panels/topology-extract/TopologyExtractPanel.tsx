@@ -599,350 +599,355 @@ export default function TopologyExtractPanel(props: IDockviewPanelProps<Topology
         )}
       </div>
 
-      {/* ── API key row ──────────────────────────────── */}
-      {p.provider === "openrouter" && (
-        <div className="topo-extract-key-row">
-          {/* biome-ignore lint/a11y/noLabelWithoutControl: visual caption beside input; panel may be mounted multiple times */}
-          <label style={{ fontSize: 11, color: "#7e879b", whiteSpace: "nowrap" }}>API Key</label>
-          <input
-            className="topo-extract-key-input"
-            type={showKey ? "text" : "password"}
-            value={p.apiKey}
-            onChange={(e) => set("apiKey", e.target.value)}
-            placeholder="sk-or-v1-..."
-            spellCheck={false}
-            autoComplete="off"
-          />
-          <button
-            type="button"
-            className="topo-extract-key-toggle"
-            onClick={() => setShowKey(!showKey)}
-            title={showKey ? "Hide key" : "Show key"}
-          >
-            {showKey ? "🙈" : "👁"}
-          </button>
-        </div>
-      )}
-
-      {/* ── Depth: parts and passes ───────────────────── */}
-      {p.provider !== "local-cli" && (
-        <div className="topo-extract-depth-row">
-          <label title="After the first pass, each part gets focused follow-up passes (modes, changes and causes, speech, identity), then 'anything missed' sweeps that repeat until one finds nothing new.">
-            Follow-up passes
+      <div className="topo-extract-scroll">
+        {/* ── API key row ──────────────────────────────── */}
+        {p.provider === "openrouter" && (
+          <div className="topo-extract-key-row">
+            {/* biome-ignore lint/a11y/noLabelWithoutControl: visual caption beside input; panel may be mounted multiple times */}
+            <label style={{ fontSize: 11, color: "#7e879b", whiteSpace: "nowrap" }}>API Key</label>
             <input
-              type="number"
-              min={0}
-              max={12}
-              value={followUps}
-              onChange={(e) =>
-                set(
-                  p.provider === "ollama" ? "ollamaFollowUps" : "openrouterFollowUps",
-                  Math.max(0, Math.min(12, Number(e.target.value) || 0)),
-                )
-              }
-              disabled={extracting}
+              className="topo-extract-key-input"
+              type={showKey ? "text" : "password"}
+              value={p.apiKey}
+              onChange={(e) => set("apiKey", e.target.value)}
+              placeholder="sk-or-v1-..."
+              spellCheck={false}
+              autoComplete="off"
             />
-          </label>
-          <label title="Long sources are split at their own scene breaks and headings into parts of at most this many characters. 0 sends the whole source at once.">
-            Part size
-            <input
-              type="number"
-              min={0}
-              step={1000}
-              value={chunkChars}
-              onChange={(e) =>
-                set(
-                  p.provider === "ollama" ? "ollamaChunkChars" : "openrouterChunkChars",
-                  Math.max(0, Number(e.target.value) || 0),
-                )
-              }
-              disabled={extracting}
-            />
-          </label>
-          {p.provider === "ollama" && (
-            <label title="Context window (num_ctx). Larger fits longer parts but uses more GPU memory.">
-              Context
-              <select
-                value={p.numCtx}
-                onChange={(e) => set("numCtx", Number(e.target.value))}
-                disabled={extracting}
-              >
-                {CONTEXT_SIZES.map((n) => (
-                  <option key={n} value={n}>
-                    {n / 1024}k
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          {partCount > 0 && (
-            <span className="topo-extract-depth-plan">
-              {partCount} part{partCount !== 1 ? "s" : ""} × {1 + followUps} pass
-              {1 + followUps !== 1 ? "es" : ""} max
-            </span>
-          )}
-        </div>
-      )}
-
-      {/* ── Source input ─────────────────────────────── */}
-      <div className="topo-extract-source">
-        <textarea
-          className="topo-extract-textarea"
-          value={sourceText}
-          onChange={(e) => {
-            setSourceText(e.target.value);
-            setSourceFile(null); // Revert to text mode if typing
-          }}
-          disabled={(sourceFile !== null && p.provider === "local-cli") || extracting}
-          placeholder="Paste source text here (⌘V), or load a file — then Extract Topology."
-        />
-        <div className="topo-extract-source-actions">
-          <button
-            type="button"
-            className="topo-extract-source-btn"
-            onClick={handleLoadFile}
-            disabled={extracting}
-          >
-            📂 Load File
-          </button>
-          <button
-            type="button"
-            className="topo-extract-source-btn"
-            onClick={handlePaste}
-            disabled={extracting}
-          >
-            📋 From Clipboard
-          </button>
-          <span className="topo-extract-token-estimate">
-            {sourceText.length > 0
-              ? `~${tokenEstimate.toLocaleString()} tokens · ${sourceText.length.toLocaleString()} chars`
-              : ""}
-          </span>
-        </div>
-      </div>
-
-      {/* ── Advanced: prompt editor ──────────────────── */}
-      <button
-        type="button"
-        className="topo-extract-advanced-toggle"
-        onClick={() => setShowAdvanced(!showAdvanced)}
-      >
-        {showAdvanced ? "▾ Hide system prompt" : "▸ Edit system prompt"}
-      </button>
-      {showAdvanced && (
-        <div className="topo-extract-prompt-editor">
-          <textarea
-            className="topo-extract-prompt-textarea"
-            value={systemPrompt}
-            onChange={(e) =>
-              set("systemPrompt", e.target.value === DEFAULT_SYSTEM_PROMPT ? "" : e.target.value)
-            }
-          />
-          {p.systemPrompt !== "" && (
             <button
               type="button"
-              className="topo-extract-prompt-reset"
-              onClick={() => set("systemPrompt", "")}
+              className="topo-extract-key-toggle"
+              onClick={() => setShowKey(!showKey)}
+              title={showKey ? "Hide key" : "Show key"}
             >
-              ↺ Reset to default prompt
+              {showKey ? "🙈" : "👁"}
             </button>
-          )}
-        </div>
-      )}
+          </div>
+        )}
 
-      {/* ── Extract trigger ──────────────────────────── */}
-      <div className="topo-extract-trigger">
+        {/* ── Depth: parts and passes ───────────────────── */}
+        {p.provider !== "local-cli" && (
+          <div className="topo-extract-depth-row">
+            <label title="After the first pass, each part gets focused follow-up passes (modes, changes and causes, speech, identity), then 'anything missed' sweeps that repeat until one finds nothing new.">
+              Follow-up passes
+              <input
+                type="number"
+                min={0}
+                max={12}
+                value={followUps}
+                onChange={(e) =>
+                  set(
+                    p.provider === "ollama" ? "ollamaFollowUps" : "openrouterFollowUps",
+                    Math.max(0, Math.min(12, Number(e.target.value) || 0)),
+                  )
+                }
+                disabled={extracting}
+              />
+            </label>
+            <label title="Long sources are split at their own scene breaks and headings into parts of at most this many characters. 0 sends the whole source at once.">
+              Part size
+              <input
+                type="number"
+                min={0}
+                step={1000}
+                value={chunkChars}
+                onChange={(e) =>
+                  set(
+                    p.provider === "ollama" ? "ollamaChunkChars" : "openrouterChunkChars",
+                    Math.max(0, Number(e.target.value) || 0),
+                  )
+                }
+                disabled={extracting}
+              />
+            </label>
+            {p.provider === "ollama" && (
+              <label title="Context window (num_ctx). Larger fits longer parts but uses more GPU memory.">
+                Context
+                <select
+                  value={p.numCtx}
+                  onChange={(e) => set("numCtx", Number(e.target.value))}
+                  disabled={extracting}
+                >
+                  {CONTEXT_SIZES.map((n) => (
+                    <option key={n} value={n}>
+                      {n / 1024}k
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {partCount > 0 && (
+              <span className="topo-extract-depth-plan">
+                {partCount} part{partCount !== 1 ? "s" : ""} × {1 + followUps} pass
+                {1 + followUps !== 1 ? "es" : ""} max
+              </span>
+            )}
+          </div>
+        )}
+
+        {/* ── Source input ─────────────────────────────── */}
+        <div className="topo-extract-source">
+          <textarea
+            className="topo-extract-textarea"
+            value={sourceText}
+            onChange={(e) => {
+              setSourceText(e.target.value);
+              setSourceFile(null); // Revert to text mode if typing
+            }}
+            disabled={(sourceFile !== null && p.provider === "local-cli") || extracting}
+            placeholder="Paste source text here (⌘V), or load a file — then Extract Topology."
+          />
+          <div className="topo-extract-source-actions">
+            <button
+              type="button"
+              className="topo-extract-source-btn"
+              onClick={handleLoadFile}
+              disabled={extracting}
+            >
+              📂 Load File
+            </button>
+            <button
+              type="button"
+              className="topo-extract-source-btn"
+              onClick={handlePaste}
+              disabled={extracting}
+            >
+              📋 From Clipboard
+            </button>
+            <span className="topo-extract-token-estimate">
+              {sourceText.length > 0
+                ? `~${tokenEstimate.toLocaleString()} tokens · ${sourceText.length.toLocaleString()} chars`
+                : ""}
+            </span>
+          </div>
+        </div>
+
+        {/* ── Advanced: prompt editor ──────────────────── */}
         <button
           type="button"
-          className={`topo-extract-btn ${extracting ? "topo-extract-btn--cancel" : ""}`}
-          disabled={!canExtract && !extracting}
-          onClick={handleExtract}
+          className="topo-extract-advanced-toggle"
+          onClick={() => setShowAdvanced(!showAdvanced)}
         >
-          {extracting ? (
-            <>
-              <span className="topo-extract-spinner" />
-              Cancel
-            </>
-          ) : (
-            "▶ Extract Topology"
-          )}
+          {showAdvanced ? "▾ Hide system prompt" : "▸ Edit system prompt"}
         </button>
+        {showAdvanced && (
+          <div className="topo-extract-prompt-editor">
+            <textarea
+              className="topo-extract-prompt-textarea"
+              value={systemPrompt}
+              onChange={(e) =>
+                set("systemPrompt", e.target.value === DEFAULT_SYSTEM_PROMPT ? "" : e.target.value)
+              }
+            />
+            {p.systemPrompt !== "" && (
+              <button
+                type="button"
+                className="topo-extract-prompt-reset"
+                onClick={() => set("systemPrompt", "")}
+              >
+                ↺ Reset to default prompt
+              </button>
+            )}
+          </div>
+        )}
 
-        <label className="topo-extract-auto-push">
-          <input
-            type="checkbox"
-            checked={p.autoPush}
-            onChange={(e) => set("autoPush", e.target.checked)}
-          />
-          Add to bundle bus when done
-        </label>
-      </div>
+        {/* ── Extract trigger ──────────────────────────── */}
+        <div className="topo-extract-trigger">
+          <button
+            type="button"
+            className={`topo-extract-btn ${extracting ? "topo-extract-btn--cancel" : ""}`}
+            disabled={!canExtract && !extracting}
+            onClick={handleExtract}
+          >
+            {extracting ? (
+              <>
+                <span className="topo-extract-spinner" />
+                Cancel
+              </>
+            ) : (
+              "▶ Extract Topology"
+            )}
+          </button>
 
-      {/* ── Live progress ─────────────────────────────── */}
-      {(extracting || log.length > 0) && (
-        <div className="topo-extract-progress">
-          {extracting && (
-            <div className="topo-extract-progress-now">
-              <span className="topo-extract-progress-clock">
-                {startedAt !== null ? clock(now - startedAt) : "0:00"}
-              </span>
-              {progress ? (
-                <span>
-                  {progress.chunkCount > 1
-                    ? `Part ${progress.chunk + 1} of ${progress.chunkCount} · `
-                    : ""}
-                  pass {progress.pass + 1} of {progress.passCount} ({progress.passLabel})
-                  {progress.tokens > 0
-                    ? ` · ${progress.tokens.toLocaleString()} tokens`
-                    : " · waiting for the model…"}
-                  {" · "}
-                  {progress.totalNodes} nodes, {progress.totalRelations} relations so far
+          <label className="topo-extract-auto-push">
+            <input
+              type="checkbox"
+              checked={p.autoPush}
+              onChange={(e) => set("autoPush", e.target.checked)}
+            />
+            Add to bundle bus when done
+          </label>
+        </div>
+
+        {/* ── Live progress ─────────────────────────────── */}
+        {(extracting || log.length > 0) && (
+          <div className="topo-extract-progress">
+            {extracting && (
+              <div className="topo-extract-progress-now">
+                <span className="topo-extract-progress-clock">
+                  {startedAt !== null ? clock(now - startedAt) : "0:00"}
                 </span>
-              ) : (
-                <span>{p.provider === "local-cli" ? "Running the CLI…" : "Starting…"}</span>
-              )}
+                {progress ? (
+                  <span>
+                    {progress.chunkCount > 1
+                      ? `Part ${progress.chunk + 1} of ${progress.chunkCount} · `
+                      : ""}
+                    pass {progress.pass + 1} of {progress.passCount} ({progress.passLabel})
+                    {progress.tokens > 0
+                      ? ` · ${progress.tokens.toLocaleString()} tokens`
+                      : " · waiting for the model…"}
+                    {" · "}
+                    {progress.totalNodes} nodes, {progress.totalRelations} relations so far
+                  </span>
+                ) : (
+                  <span>{p.provider === "local-cli" ? "Running the CLI…" : "Starting…"}</span>
+                )}
+              </div>
+            )}
+            {log.length > 0 && (
+              <details className="topo-extract-progress-log" open={extracting}>
+                <summary>Pass log ({log.length})</summary>
+                {log.map((line, i) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: append-only log lines may contain duplicate text
+                  <div key={i} className={line.includes("✗") ? "topo-extract-log-error" : ""}>
+                    {line}
+                  </div>
+                ))}
+              </details>
+            )}
+          </div>
+        )}
+
+        {/* ── Error display ────────────────────────────── */}
+        {error && <div className="topo-extract-error">{error}</div>}
+
+        {/* ── Result area ──────────────────────────────── */}
+        <div className="topo-extract-result">
+          {!result && !error && !extracting && (
+            <div className="topo-extract-result-empty">
+              No extraction yet. Paste source text and click Extract.
             </div>
           )}
-          {log.length > 0 && (
-            <details className="topo-extract-progress-log" open={extracting}>
-              <summary>Pass log ({log.length})</summary>
-              {log.map((line, i) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: append-only log lines may contain duplicate text
-                <div key={i} className={line.includes("✗") ? "topo-extract-log-error" : ""}>
-                  {line}
+          {result && (
+            <div className="topo-extract-result-summary">
+              <div className="topo-extract-result-stats">
+                <span className={partial ? "error-icon" : "success-icon"}>
+                  {partial ? "◐" : "✓"}
+                </span>
+                <span>
+                  {partial ? `Partial (${partial}): ` : ""}
+                  {nodeCount} node{nodeCount !== 1 ? "s" : ""}
+                  {hyperedgeCount > 0 &&
+                    `, ${hyperedgeCount} hyperedge${hyperedgeCount !== 1 ? "s" : ""}`}
+                  , {dyadicLinkCount} edge
+                  {dyadicLinkCount !== 1 ? "s" : ""}
+                  {result.outcome && ` · ${result.outcome.passes.length} passes`}
+                  {startedAt !== null && ` · ${clock(Date.now() - startedAt)}`}
+                </span>
+              </div>
+
+              {categories && (
+                <div className="topo-extract-categories">
+                  {categories.containment > 0 && (
+                    <span className="topo-extract-cat-pill topo-extract-cat-pill--containment">
+                      ◯ {categories.containment} containment
+                    </span>
+                  )}
+                  {categories.state_change > 0 && (
+                    <span className="topo-extract-cat-pill topo-extract-cat-pill--state_change">
+                      → {categories.state_change} state_change
+                    </span>
+                  )}
+                  {categories.interactivity > 0 && (
+                    <span className="topo-extract-cat-pill topo-extract-cat-pill--interactivity">
+                      ⟷ {categories.interactivity} interactivity
+                    </span>
+                  )}
+                  {categories.reference > 0 && (
+                    <span className="topo-extract-cat-pill topo-extract-cat-pill--reference">
+                      ↗ {categories.reference} reference
+                    </span>
+                  )}
+                  {categories.unknown > 0 && (
+                    <span className="topo-extract-cat-pill topo-extract-cat-pill--unknown">
+                      ? {categories.unknown} uncategorized
+                    </span>
+                  )}
                 </div>
-              ))}
-            </details>
+              )}
+
+              {(unverified > 0 || warnings.length > 0) && (
+                <div className="topo-extract-quality">
+                  {unverified > 0 &&
+                    `${unverified} relation${unverified !== 1 ? "s" : ""} cite evidence not found verbatim in the source. `}
+                  {warnings.length > 0 &&
+                    `${warnings.length} projection warning${warnings.length !== 1 ? "s" : ""} (see metadata).`}
+                </div>
+              )}
+
+              <div className="topo-extract-result-actions">
+                <button
+                  type="button"
+                  className="topo-extract-result-btn topo-extract-result-btn--primary"
+                  onClick={() => void handlePush()}
+                  title="Publish this stamped src-bundle onto the canonical bundle bus"
+                >
+                  {pushedId ? "✓ On bundle bus — update" : "Publish bundle ▸"}
+                </button>
+                <button
+                  type="button"
+                  className="topo-extract-result-btn"
+                  onClick={handleCopyJson}
+                  title="Copy the stamped src-bundle JSON"
+                >
+                  Copy JSON
+                </button>
+                <button
+                  type="button"
+                  className="topo-extract-result-btn"
+                  onClick={handleSaveJson}
+                  title="Export .src-bundle.json"
+                >
+                  {inTauri() ? "Export bundle…" : "Download .src-bundle.json"}
+                </button>
+                {result.outcome?.passes.some((r) => r.usage?.cost) && (
+                  <span className="topo-extract-usage">
+                    $
+                    {result.outcome.passes.reduce((s, r) => s + (r.usage?.cost ?? 0), 0).toFixed(3)}
+                  </span>
+                )}
+              </div>
+
+              {pushedId && (
+                <div className="topo-extract-pushed">
+                  Published on the bundle bus as <code>{pushedId}</code>. Wire panes or spawn views
+                  for it from the left <strong>bundles</strong> drawer.
+                </div>
+              )}
+
+              <details className="topo-extract-json">
+                <summary>JSON ({kb(result.json)})</summary>
+                <textarea
+                  readOnly
+                  className="topo-extract-json-text"
+                  value={result.json}
+                  onFocus={(e) => e.currentTarget.select()}
+                />
+              </details>
+            </div>
+          )}
+          {flash && (
+            // biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: transient status flash dismissed on click
+            <div
+              className={`topo-extract-flash topo-extract-flash--${flash.kind}`}
+              onClick={clear}
+              title="Click to dismiss"
+            >
+              {flash.kind === "error" ? "⚠ " : "✓ "}
+              {flash.text}
+            </div>
           )}
         </div>
-      )}
-
-      {/* ── Error display ────────────────────────────── */}
-      {error && <div className="topo-extract-error">{error}</div>}
-
-      {/* ── Result area ──────────────────────────────── */}
-      <div className="topo-extract-result">
-        {!result && !error && !extracting && (
-          <div className="topo-extract-result-empty">
-            No extraction yet. Paste source text and click Extract.
-          </div>
-        )}
-        {result && (
-          <div className="topo-extract-result-summary">
-            <div className="topo-extract-result-stats">
-              <span className={partial ? "error-icon" : "success-icon"}>{partial ? "◐" : "✓"}</span>
-              <span>
-                {partial ? `Partial (${partial}): ` : ""}
-                {nodeCount} node{nodeCount !== 1 ? "s" : ""}
-                {hyperedgeCount > 0 &&
-                  `, ${hyperedgeCount} hyperedge${hyperedgeCount !== 1 ? "s" : ""}`}
-                , {dyadicLinkCount} edge
-                {dyadicLinkCount !== 1 ? "s" : ""}
-                {result.outcome && ` · ${result.outcome.passes.length} passes`}
-                {startedAt !== null && ` · ${clock(Date.now() - startedAt)}`}
-              </span>
-            </div>
-
-            {categories && (
-              <div className="topo-extract-categories">
-                {categories.containment > 0 && (
-                  <span className="topo-extract-cat-pill topo-extract-cat-pill--containment">
-                    ◯ {categories.containment} containment
-                  </span>
-                )}
-                {categories.state_change > 0 && (
-                  <span className="topo-extract-cat-pill topo-extract-cat-pill--state_change">
-                    → {categories.state_change} state_change
-                  </span>
-                )}
-                {categories.interactivity > 0 && (
-                  <span className="topo-extract-cat-pill topo-extract-cat-pill--interactivity">
-                    ⟷ {categories.interactivity} interactivity
-                  </span>
-                )}
-                {categories.reference > 0 && (
-                  <span className="topo-extract-cat-pill topo-extract-cat-pill--reference">
-                    ↗ {categories.reference} reference
-                  </span>
-                )}
-                {categories.unknown > 0 && (
-                  <span className="topo-extract-cat-pill topo-extract-cat-pill--unknown">
-                    ? {categories.unknown} uncategorized
-                  </span>
-                )}
-              </div>
-            )}
-
-            {(unverified > 0 || warnings.length > 0) && (
-              <div className="topo-extract-quality">
-                {unverified > 0 &&
-                  `${unverified} relation${unverified !== 1 ? "s" : ""} cite evidence not found verbatim in the source. `}
-                {warnings.length > 0 &&
-                  `${warnings.length} projection warning${warnings.length !== 1 ? "s" : ""} (see metadata).`}
-              </div>
-            )}
-
-            <div className="topo-extract-result-actions">
-              <button
-                type="button"
-                className="topo-extract-result-btn topo-extract-result-btn--primary"
-                onClick={() => void handlePush()}
-                title="Publish this stamped src-bundle onto the canonical bundle bus"
-              >
-                {pushedId ? "✓ On bundle bus — update" : "Publish bundle ▸"}
-              </button>
-              <button
-                type="button"
-                className="topo-extract-result-btn"
-                onClick={handleCopyJson}
-                title="Copy the stamped src-bundle JSON"
-              >
-                Copy JSON
-              </button>
-              <button
-                type="button"
-                className="topo-extract-result-btn"
-                onClick={handleSaveJson}
-                title="Export .src-bundle.json"
-              >
-                {inTauri() ? "Export bundle…" : "Download .src-bundle.json"}
-              </button>
-              {result.outcome?.passes.some((r) => r.usage?.cost) && (
-                <span className="topo-extract-usage">
-                  ${result.outcome.passes.reduce((s, r) => s + (r.usage?.cost ?? 0), 0).toFixed(3)}
-                </span>
-              )}
-            </div>
-
-            {pushedId && (
-              <div className="topo-extract-pushed">
-                Published on the bundle bus as <code>{pushedId}</code>. Wire panes or spawn views
-                for it from the left <strong>bundles</strong> drawer.
-              </div>
-            )}
-
-            <details className="topo-extract-json">
-              <summary>JSON ({kb(result.json)})</summary>
-              <textarea
-                readOnly
-                className="topo-extract-json-text"
-                value={result.json}
-                onFocus={(e) => e.currentTarget.select()}
-              />
-            </details>
-          </div>
-        )}
-        {flash && (
-          // biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: transient status flash dismissed on click
-          <div
-            className={`topo-extract-flash topo-extract-flash--${flash.kind}`}
-            onClick={clear}
-            title="Click to dismiss"
-          >
-            {flash.kind === "error" ? "⚠ " : "✓ "}
-            {flash.text}
-          </div>
-        )}
       </div>
     </div>
   );

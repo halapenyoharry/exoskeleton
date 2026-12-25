@@ -39,7 +39,9 @@ export default function BundleDrawerPanel(_props: Partial<IDockviewPanelProps> =
   if (!driver) {
     return (
       <div className="bundle-drawer">
-        <p className="bundle-drawer__empty">No bundle bus connected.</p>
+        <div className="bundle-drawer__scroll">
+          <p className="bundle-drawer__empty">No bundle bus connected.</p>
+        </div>
       </div>
     );
   }
@@ -204,33 +206,35 @@ function DrawerBody({ driver }: { driver: BundleDrawerDriver }) {
       onDrop={onDrop}
       onPaste={onPaste}
     >
-      {dragging && <p className="bundle-drawer__drop-note">Drop to add as bundles</p>}
-      {status && (
-        <p
-          className={`bundle-drawer__status${statusOk ? " bundle-drawer__status--ok" : ""}`}
-          role="status"
-        >
-          {status}
-        </p>
-      )}
-      {openBundle ? (
-        <DrillDownView
-          driver={driver}
-          bundle={openBundle}
-          bindings={bindings}
-          onBack={() => setOpenBundleId(null)}
-          run={run}
-        />
-      ) : (
-        <PatchbayViewPanel
-          driver={driver}
-          bundles={bundles}
-          bindings={bindings}
-          onOpen={setOpenBundleId}
-          run={run}
-          say={say}
-        />
-      )}
+      <div className="bundle-drawer__scroll">
+        {dragging && <p className="bundle-drawer__drop-note">Drop to add as bundles</p>}
+        {status && (
+          <p
+            className={`bundle-drawer__status${statusOk ? " bundle-drawer__status--ok" : ""}`}
+            role="status"
+          >
+            {status}
+          </p>
+        )}
+        {openBundle ? (
+          <DrillDownView
+            driver={driver}
+            bundle={openBundle}
+            bindings={bindings}
+            onBack={() => setOpenBundleId(null)}
+            run={run}
+          />
+        ) : (
+          <PatchbayViewPanel
+            driver={driver}
+            bundles={bundles}
+            bindings={bindings}
+            onOpen={setOpenBundleId}
+            run={run}
+            say={say}
+          />
+        )}
+      </div>
     </div>
   );
 }
