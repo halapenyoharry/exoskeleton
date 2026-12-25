@@ -190,3 +190,41 @@ test("driver spawns multiple independent views, rewires panes, focuses, and togg
     ["bundle-b"],
   );
 });
+
+test("driver disconnects panes (clearing closedEdges) and combines bundles onto the bus", () => {
+  const dock = fakeDockview();
+  const driver = createBundleDrawerDriver(() => dock.api);
+
+  putBundle(testBundle("bundle-a", "Bundle A"));
+  putBundle(testBundle("bundle-b", "Bundle B"));
+
+  driver.spawnView("json-graph3d-inspect", "bundle-a");
+  const panel = [...dock.panels.values()][0];
+  registerPaneBinding({
+    panelId: panel.id,
+    component: "json-graph3d-inspect",
+    title: "3D-Inspect",
+    bundleId: "bundle-a",
+    closedEdgeCount: 1,
+  });
+  driver.setPaneClosedEdges(panel.id, ["e:group"]);
+
+  // Disconnect pane -> sets bundleId: "" and clears closedEdges
+  driver.disconnectPane(panel.id);
+  assert.strictEqual(panel.params.bundleId, "");
+  assert.strictEqual(panel.params.closedEdges, undefined);
+  assert.strictEqual(listPaneBindings()[0].bundleId, "");
+  assert.strictEqual(listPaneBindings()[0].closedEdgeCount, 0);
+
+  // Combine < 2 bundles fails gracefully
+  const bad = driver.combineBundles(["bundle-a"]);
+  assert.strictEqual(bad.ok, false);
+
+  // Combine 2 bundles puts merged bundle onto the bus
+  const combined = driver.combineBundles(["bundle-a", "bundle-b"]);
+  assert.strictEqual(combined.ok, true);
+  if (combined.ok) {
+    assert.strictEqual(combined.title, "Bundle A + Bundle B");
+    assert.ok(driver.listBundles().some((b) => b.id === combined.bundleId));
+  }
+});

@@ -50,11 +50,16 @@ export interface BundleDrawerDriver {
   ): { ok: true; title: string } | { ok: false; reason: string };
   sampleSlugs(): { slug: string; title: string }[];
   rewirePane(panelId: string, bundleId: string): void;
+  disconnectPane(panelId: string): void;
   focusPane(panelId: string): void;
   spawnView(component: string, bundleId: string): void;
   viewComponents(): { id: string; title: string }[];
   setPaneClosedEdges(panelId: string, edgeIds: string[]): void;
   getPaneClosedEdges(panelId: string): string[];
+  combineBundles(
+    bundleIds: string[],
+    title?: string,
+  ): { ok: true; bundleId: string; title: string } | { ok: false; reason: string };
   exportBundle(bundleId: string): Promise<void>;
   removeBundle(bundleId: string): void;
 }

@@ -42,6 +42,24 @@ export interface BundleView {
 
 const NONE: string[] = [];
 
+/**
+ * Resolve which bundle id a pane displays:
+ * - `paramBundleId === ""` means explicitly disconnected (unbound): do not fall back to `defaultId`.
+ * - `paramBundleId === undefined` follows `defaultId`.
+ */
+export function resolvePaneBundleId(
+  paramBundleId: string | undefined,
+  defaultId: string | undefined,
+): string | undefined {
+  const raw = paramBundleId === undefined ? defaultId : paramBundleId;
+  return raw && raw !== "" ? raw : undefined;
+}
+
+/** Dockview tab title: bound bundle slug/id when loaded, else the panel's kind title. */
+export function resolvePaneTabTitle(bundle: LoadedBundle | undefined, kindTitle: string): string {
+  return bundle ? bundle.slug || bundle.id : kindTitle;
+}
+
 export function useBundleView(
   api: DockviewPanelApi,
   params: BundleViewParams,
@@ -53,7 +71,7 @@ export function useBundleView(
     setDefaultId(getDefaultBundleId());
     return onBundleListChange(() => setDefaultId(getDefaultBundleId()));
   }, []);
-  const bundleId = params.bundleId ?? defaultId;
+  const bundleId = resolvePaneBundleId(params.bundleId, defaultId);
 
   // The bundle, buffered while the pane is hidden.
   const [bundle, setBundle] = useState<LoadedBundle | undefined>(() =>
@@ -84,10 +102,10 @@ export function useBundleView(
 
   // Keep the tab title set to the bound bundle's slug regardless of visibility
   // so hidden tabs also reflect their source bundle; fall back to the panel
-  // kind title when no bundle is loaded for it.
+  // kind title when unbound or when no bundle is loaded for it.
   useEffect(() => {
     const applyTitle = (b: LoadedBundle | undefined) => {
-      const nextTitle = b ? b.slug || b.id : meta.title;
+      const nextTitle = resolvePaneTabTitle(b, meta.title);
       if (typeof api.setTitle === "function" && api.title !== nextTitle) {
         api.setTitle(nextTitle);
       }
@@ -100,9 +118,13 @@ export function useBundleView(
     return onBundleChange(bundleId, applyTitle);
   }, [api, bundleId, meta.title]);
 
-  // The drawer asks this pane to show another bundle.
+  // The drawer asks this pane to show another bundle (or "" to disconnect),
+  // clearing any closed containment edges from the previous bundle.
   useEffect(
-    () => onPaneBundleRequest(api.id, (id) => api.updateParameters({ bundleId: id })),
+    () =>
+      onPaneBundleRequest(api.id, (id) =>
+        api.updateParameters({ bundleId: id, closedEdges: undefined }),
+      ),
     [api],
   );
 
@@ -121,14 +143,14 @@ export function useBundleView(
     [api],
   );
 
-  // Say which bundle this pane shows; leave the list when it unmounts.
+  // Say which bundle this pane shows (always register, even when unbound so it
+  // appears on the right of the patch bay); leave the list when it unmounts.
   useEffect(() => {
-    if (!bundleId) return;
     registerPaneBinding({
       panelId: api.id,
       component: meta.component,
       title: meta.title,
-      bundleId,
+      bundleId: bundleId ?? "",
       closedEdgeCount: closedEdges.length,
     });
   }, [api, bundleId, meta.component, meta.title, closedEdges.length]);

@@ -14,6 +14,7 @@ import {
   removeBundle,
   updatePaneBundle,
 } from "./bundle-bus.ts";
+import { combineBundles as mergeBundles } from "./combine.ts";
 import { bundleFromJsonText } from "./from-json.ts";
 import { listContainmentEdges } from "./groupings.ts";
 import { exportBundleDownload, loadBundleFromFiles, openBundleDirectory } from "./io.ts";
@@ -82,6 +83,11 @@ export function createBundleDrawerDriver(getApi: () => DockviewApi | null): Bund
       panel?.api.updateParameters({ bundleId, closedEdges: undefined });
       updatePaneBundle(panelId, bundleId);
     },
+    disconnectPane: (panelId) => {
+      const panel = getApi()?.getPanel(panelId);
+      panel?.api.updateParameters({ bundleId: "", closedEdges: undefined });
+      updatePaneBundle(panelId, "");
+    },
     focusPane: (panelId) => {
       getApi()?.getPanel(panelId)?.api.setActive();
     },
@@ -111,6 +117,22 @@ export function createBundleDrawerDriver(getApi: () => DockviewApi | null): Bund
         return params.closedEdges.filter((x): x is string => typeof x === "string");
       }
       return [];
+    },
+    combineBundles: (bundleIds, title) => {
+      const uniqueIds = [...new Set(bundleIds)].filter((id) => id !== "");
+      if (uniqueIds.length < 2) {
+        return { ok: false, reason: "Select at least two bundles to combine." };
+      }
+      const sources = [];
+      for (const id of uniqueIds) {
+        const b = getBundle(id);
+        if (!b) return { ok: false, reason: `Bundle "${id}" is no longer loaded.` };
+        sources.push(b);
+      }
+      const existingIds = new Set(listBundles().map((b) => b.id));
+      const combined = mergeBundles(sources, { title, existingIds });
+      putBundle(combined);
+      return { ok: true, bundleId: combined.id, title: combined.title };
     },
     exportBundle: async (bundleId) => {
       const bundle = getBundle(bundleId);

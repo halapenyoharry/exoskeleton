@@ -46,6 +46,59 @@ try {
   await page.waitForSelector(".bundle-drawer", { timeout: 10000 });
   await page.waitForTimeout(1200);
 
+  // 0. Patch bay verification: two-column layout, connect/unplug 3D-Inspect, tab title sync
+  const patchbayCols = await page.evaluate(() => {
+    const b = document.querySelector(".bundle-drawer__col--bundles")?.getBoundingClientRect();
+    const p = document.querySelector(".bundle-drawer__col--panes")?.getBoundingClientRect();
+    return { b, p };
+  });
+  assert(patchbayCols.b && patchbayCols.p, "Expected both Bundles and Panes columns in patchbay");
+  assert(
+    patchbayCols.b.right <= patchbayCols.p.left + 1,
+    `Expected Bundles and Panes side-by-side on desktop, got ${JSON.stringify(patchbayCols)}`,
+  );
+
+  const inspectRow = page.locator('.bundle-drawer__pane[data-panel-id="json-graph3d-inspect"]');
+  await inspectRow.waitFor({ state: "visible", timeout: 5000 });
+  const initialInspectLabel = (
+    await inspectRow.locator(".bundle-drawer__pane-label").textContent()
+  )?.trim();
+  console.log("PATCHBAY_INSPECT_INITIAL:", initialInspectLabel);
+  assert.equal(initialInspectLabel, "3D-Inspect: Berry Thief");
+  assert.equal(await inspectRow.getAttribute("data-bound"), "true");
+
+  // Unplug 3D-Inspect -> row shows "3D-Inspect:" and its Dockview tab title becomes "3D-Inspect"
+  await inspectRow.locator("button", { hasText: "Unplug" }).click();
+  await page.waitForTimeout(300);
+  const unpluggedLabel = (
+    await inspectRow.locator(".bundle-drawer__pane-label").textContent()
+  )?.trim();
+  console.log("PATCHBAY_INSPECT_UNPLUGGED:", unpluggedLabel);
+  assert.equal(unpluggedLabel, "3D-Inspect:");
+  assert.equal(await inspectRow.getAttribute("data-bound"), "false");
+  const tabTitleUnbound = await page.evaluate(() => {
+    return Array.from(document.querySelectorAll(".dv-default-tab-content")).some(
+      (el) => el.textContent?.trim() === "3D-Inspect",
+    );
+  });
+  assert.equal(
+    tabTitleUnbound,
+    true,
+    "Unbound 3D-Inspect Dockview tab title must show '3D-Inspect'",
+  );
+
+  await page.screenshot({ path: `${OUT}/desktop-patchbay-unbound-${PORT}.png` });
+
+  // Reconnect 3D-Inspect to Berry Thief via patchbay select -> shows "3D-Inspect: Berry Thief"
+  await inspectRow.locator("select").selectOption("berry-thief");
+  await page.waitForTimeout(300);
+  const reconnectedLabel = (
+    await inspectRow.locator(".bundle-drawer__pane-label").textContent()
+  )?.trim();
+  console.log("PATCHBAY_INSPECT_RECONNECTED:", reconnectedLabel);
+  assert.equal(reconnectedLabel, "3D-Inspect: Berry Thief");
+  assert.equal(await inspectRow.getAttribute("data-bound"), "true");
+
   // A. Spawn textual-graph on Berry Thief via bundles drawer "New view…"
   const newViewBerry = page.locator('select[aria-label="New view of Berry Thief"]');
   await newViewBerry.selectOption("textual-graph");
@@ -329,6 +382,21 @@ try {
   }, noteBundleEnvelope);
   await page.waitForTimeout(300);
 
+  // Combine Berry Thief + Second Note in the patchbay left column
+  await page.locator('input[aria-label="Select Berry Thief to combine"]').check();
+  await page.locator('input[aria-label="Select Second Note to combine"]').check();
+  await page.waitForTimeout(150);
+  const combineBtn = page.locator("button", { hasText: "Combine (2)" });
+  await combineBtn.waitFor({ state: "visible", timeout: 3000 });
+  await combineBtn.click();
+  await page.waitForTimeout(300);
+  const combinedCardVisible = await page
+    .locator(".bundle-drawer__card-title", { hasText: "Berry Thief + Second Note" })
+    .isVisible();
+  console.log("PATCHBAY_COMBINED_VISIBLE:", combinedCardVisible);
+  assert.equal(combinedCardVisible, true, "Combined bundle card should appear in left column");
+  await page.screenshot({ path: `${OUT}/desktop-patchbay-combined-${PORT}.png` });
+
   // Type wiki link + tag into CodeMirror editor
   const cmContent = page.locator(".exo-editor .cm-content").first();
   await cmContent.click();
@@ -431,6 +499,21 @@ try {
 
   await pPage.goto(URL, { waitUntil: "networkidle" });
   await pPage.waitForTimeout(1200);
+
+  // Check patch bay on iPhone 15 (0px overflow & visible columns)
+  await pPage.locator(".exo-doc-edge .dv-tab", { hasText: "bundles" }).tap();
+  await pPage.waitForSelector(".bundle-drawer__patchbay", { state: "visible", timeout: 5000 });
+  await pPage.waitForTimeout(300);
+  const patchbayPhoneOverflow = await pPage.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
+  console.log("PHONE_PATCHBAY_OVERFLOW_PX:", patchbayPhoneOverflow);
+  assert.equal(
+    patchbayPhoneOverflow,
+    0,
+    `Expected 0px phone overflow with patchbay open, got ${patchbayPhoneOverflow}`,
+  );
+  await pPage.screenshot({ path: `${OUT}/iphone15-patchbay-${PORT}.png` });
 
   // Expand left edge sheet by tapping the Exo-skeleton menu tab
   await pPage.locator(".exo-doc-edge .dv-tab", { hasText: "Exo-skeleton" }).tap();

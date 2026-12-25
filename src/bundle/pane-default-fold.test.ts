@@ -15,7 +15,13 @@ import {
 } from "./bundle-bus.ts";
 import { createBundleDrawerDriver } from "./drawer-driver.ts";
 import { defaultClosedEdges } from "./groupings.ts";
-import { useBundleView, type BundleView, type BundleViewParams } from "./useBundleView.ts";
+import {
+  resolvePaneBundleId,
+  resolvePaneTabTitle,
+  useBundleView,
+  type BundleView,
+  type BundleViewParams,
+} from "./useBundleView.ts";
 import type { LoadedBundle } from "./types.ts";
 
 const membership = (id: string, member: string, group: string) => ({
@@ -159,4 +165,19 @@ test("a pane's own closedEdges, even an empty list, are kept as they are", () =>
   assert.deepStrictEqual(render(api, { closedEdges: [] }).closedEdges, []);
   const both = render(api, { closedEdges: ["e:m2", "e:m1"] });
   assert.deepStrictEqual(both.closedEdges, ["e:m2", "e:m1"]);
+});
+
+test("explicit bundleId === '' stays disconnected and falls back tab title to meta.title", () => {
+  const { api } = fakePane();
+  // With bundle "b" as bus default, undefined follows "b", while "" stays unbound.
+  assert.strictEqual(resolvePaneBundleId(undefined, "b"), "b");
+  assert.strictEqual(resolvePaneBundleId("", "b"), undefined);
+
+  const unboundView = render(api, { bundleId: "" });
+  assert.strictEqual(unboundView.bundleId, undefined);
+  assert.strictEqual(unboundView.bundle, undefined);
+  assert.strictEqual(unboundView.dyadic, undefined);
+
+  assert.strictEqual(resolvePaneTabTitle(bundle(), "3D-Inspect"), "b");
+  assert.strictEqual(resolvePaneTabTitle(undefined, "3D-Inspect"), "3D-Inspect");
 });
