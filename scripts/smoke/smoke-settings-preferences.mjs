@@ -108,9 +108,12 @@ try {
   console.log("SETTINGS_FONT_SIZE_AFTER_RELOAD:", fontAfterReload);
   assert.equal(fontAfterReload, "15px", "Text size 15px must persist across reload");
 
-  // Switch back to Settings tab and trigger two-step inline Reset all settings
-  await page.locator(".exo-doc-edge .dv-tab", { hasText: "Settings" }).click();
-  await page.waitForSelector('[data-pref="reset-all"]', { timeout: 8000 });
+  // Ensure Settings tab is visible (Dockview restores it open+active; clicking active edge tab toggles collapse)
+  const resetBtn = page.locator('[data-pref="reset-all"]');
+  if (!(await resetBtn.isVisible())) {
+    await page.locator(".exo-doc-edge .dv-tab", { hasText: "Settings" }).click();
+    await resetBtn.waitFor({ state: "visible", timeout: 8000 });
+  }
 
   // Toggle One pane at a time on briefly so exo.chrome.settings is populated before reset
   await page.locator('[data-pref="one-pane-at-a-time"]').click();
