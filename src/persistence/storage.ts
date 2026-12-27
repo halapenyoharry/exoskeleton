@@ -36,9 +36,35 @@ import type { SerializedDockview } from "dockview-react";
 //       passages with manual resize and discrete reveal levels.
 export const CURRENT_VERSION = 12;
 
-// biome-ignore lint/suspicious/noEmptyInterface: reserved preferences contract
+export const TEXT_SIZE_OPTIONS = [12, 13, 14, 15, 16] as const;
+export type TextSizePx = (typeof TEXT_SIZE_OPTIONS)[number];
+export const DEFAULT_TEXT_SIZE_PX: TextSizePx = 13;
+
 export interface Preferences {
-  // Empty for now; reserved for theme, tab-position, etc. when those land.
+  onePaneAtATime?: boolean;
+  statusBarVisible?: boolean;
+  textSizePx?: number;
+}
+
+export function normalizeTextSizePx(value: unknown): TextSizePx {
+  if (typeof value === "number" && (TEXT_SIZE_OPTIONS as readonly number[]).includes(value)) {
+    return value as TextSizePx;
+  }
+  return DEFAULT_TEXT_SIZE_PX;
+}
+
+export function isStatusBarEnabled(prefs: Preferences | undefined): boolean {
+  return prefs?.statusBarVisible !== false;
+}
+
+export function normalizePreferences(prefs: unknown): Preferences {
+  if (!prefs || typeof prefs !== "object") return {};
+  const p = prefs as Record<string, unknown>;
+  const out: Preferences = {};
+  if (typeof p.onePaneAtATime === "boolean") out.onePaneAtATime = p.onePaneAtATime;
+  if (typeof p.statusBarVisible === "boolean") out.statusBarVisible = p.statusBarVisible;
+  if (typeof p.textSizePx === "number") out.textSizePx = normalizeTextSizePx(p.textSizePx);
+  return out;
 }
 
 export interface Workspace {

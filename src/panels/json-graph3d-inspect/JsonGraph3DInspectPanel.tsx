@@ -264,7 +264,7 @@ export default function JsonGraph3DInspectPanel(
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const { bundle, bundleId, dyadic } = useBundleView(props.api, params, {
     component: "json-graph3d-inspect",
-    title: props.api.title || "3D-Inspect",
+    title: "3D-Inspect",
   });
 
   const [bypassPerf, setBypassPerf] = useState(false);

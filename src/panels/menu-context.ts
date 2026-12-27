@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import type { Workspace } from "../persistence/storage";
+import type { Preferences, Workspace } from "../persistence/storage";
 
 /**
  * Actions + state the menu panel needs from App. App owns the workspace
@@ -32,6 +32,9 @@ export interface MenuActions {
   /** The document edge (left): the loaded JSON document, always plugged in. */
   isDocumentOpen: () => boolean;
   toggleDocument: () => void;
+  preferences: Preferences;
+  updatePreferences: (patch: Partial<Preferences>) => void;
+  resetAllSettings: () => Promise<void>;
 }
 
 export const MenuContext = createContext<MenuActions | null>(null);

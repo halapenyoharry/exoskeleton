@@ -142,7 +142,7 @@ export default function TextualGraphPanel(props: IDockviewPanelProps<TextualGrap
 
   const { bundle, bundleId, dyadic } = useBundleView(props.api, params, {
     component: "textual-graph",
-    title: props.api.title || "textual-graph",
+    title: "textual-graph",
   });
 
   // Synchronous baseline blocks + async resolved fulltext (reusing text-viewer's pipeline).

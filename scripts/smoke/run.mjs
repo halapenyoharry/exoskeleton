@@ -5,7 +5,14 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const port = process.env.PORT ?? process.argv[2] ?? "3807";
 
-const scripts = ["smoke-bundles-editor-phone.mjs", "smoke-procedural-webview.mjs"];
+const scripts = [
+  "smoke-bundles-editor-phone.mjs",
+  "smoke-procedural-webview.mjs",
+  "smoke-rmix-bae.mjs",
+  "smoke-wheelz-rmix.mjs",
+  "smoke-pipeline-graph.mjs",
+  "smoke-settings-preferences.mjs",
+];
 
 function runOne(script) {
   return new Promise((resolve) => {

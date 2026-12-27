@@ -200,3 +200,21 @@ test("buildBundleEnvelope includes projections and round-trips through bundleFro
   assert.deepStrictEqual(parsed.bundle.projectionsData, withProj.projectionsData);
   assert.deepStrictEqual((await checkBundle(parsed.bundle)).errors, []);
 });
+
+test("buildBundleEnvelope fills manifest.slug from bundle.slug when missing", async () => {
+  const { entries } = folder({
+    "manifest.json": JSON.stringify({
+      rights: "harold",
+      title: "No Slug",
+    }),
+    "no-slug.hypergraph.topothink.json": JSON.stringify(graph),
+  });
+  const loaded = await loadBundleFromFiles(entries, "no-slug.src-bundle");
+  assert.strictEqual(loaded.manifest.slug, undefined);
+  assert.strictEqual(loaded.slug, "no-slug");
+
+  const envelope = buildBundleEnvelope(loaded);
+  assert.strictEqual(envelope.manifest.slug, "no-slug");
+  // Original manifest object is not mutated.
+  assert.strictEqual(loaded.manifest.slug, undefined);
+});

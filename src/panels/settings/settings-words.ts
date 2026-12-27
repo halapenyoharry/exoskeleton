@@ -6,7 +6,12 @@
 import type { SerializedDockview } from "dockview-react";
 import { leaves, type GridNode, type LeafData } from "../../persistence/deck.ts";
 import { DOCUMENT_PANEL_ID, EDGE_TAB_IDS } from "../../persistence/document-edge.ts";
-import { listWorkspaces, type AppStateV8, type Workspace } from "../../persistence/storage.ts";
+import {
+  listWorkspaces,
+  normalizeTextSizePx,
+  type AppStateV8,
+  type Workspace,
+} from "../../persistence/storage.ts";
 
 /** Panels every workspace carries as chrome: the document (bundles drawer,
  *  and its pre-rename id json-edit), the settings and menu tabs beside it in
@@ -174,11 +179,27 @@ export function workspacesWords(
   return listWorkspaces(saved).map((ws) => workspaceWords(ws, ws.id === open, now));
 }
 
-/** Saved preferences as [name, value in words]; empty while none exist. */
+export const PREFERENCE_LABELS: Readonly<Record<string, string>> = {
+  onePaneAtATime: "One pane at a time",
+  statusBarVisible: "Status bar",
+  textSizePx: "Text size",
+};
+
+/** Saved preferences as [name, value in words]; known keys map to plain labels. */
 export function preferencesWords(prefs: unknown): Array<[string, string]> {
   if (!prefs || typeof prefs !== "object") return [];
-  return Object.entries(prefs as Record<string, unknown>).map(([k, v]) => [
-    k,
-    typeof v === "string" ? v : (JSON.stringify(v) ?? String(v)),
-  ]);
+  const rows: Array<[string, string]> = [];
+  for (const [k, v] of Object.entries(prefs as Record<string, unknown>)) {
+    if (v === undefined) continue;
+    if (k === "onePaneAtATime") {
+      rows.push([PREFERENCE_LABELS.onePaneAtATime, v === true ? "On" : "Off"]);
+    } else if (k === "statusBarVisible") {
+      rows.push([PREFERENCE_LABELS.statusBarVisible, v === false ? "Hidden" : "Shown"]);
+    } else if (k === "textSizePx") {
+      rows.push([PREFERENCE_LABELS.textSizePx, `${normalizeTextSizePx(v)}px`]);
+    } else {
+      rows.push([k, typeof v === "string" ? v : (JSON.stringify(v) ?? String(v))]);
+    }
+  }
+  return rows;
 }

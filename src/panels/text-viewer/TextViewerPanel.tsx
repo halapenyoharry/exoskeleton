@@ -54,7 +54,7 @@ export default function TextViewerPanel(props: IDockviewPanelProps<TextViewerPar
 
   const { bundle, bundleId, dyadic } = useBundleView(props.api, params, {
     component: "text-viewer",
-    title: props.api.title || "text-viewer",
+    title: "text-viewer",
   });
 
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);

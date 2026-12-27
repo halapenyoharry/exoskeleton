@@ -24,3 +24,11 @@ export function saveDeckOptIn(on: boolean): void {
     /* storage unavailable: applies for this session only */
   }
 }
+
+export function clearChromeSettings(): void {
+  try {
+    localStorage.removeItem(KEY);
+  } catch {
+    /* storage unavailable */
+  }
+}

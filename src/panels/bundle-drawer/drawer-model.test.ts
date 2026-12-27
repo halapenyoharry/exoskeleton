@@ -3,6 +3,7 @@ import assert from "node:assert";
 
 import {
   buildDrillDown,
+  buildPatchbayView,
   buildTopView,
   bundleCounts,
   groupContainment,
@@ -290,4 +291,91 @@ test("toggling a containment edge closes an open one and opens a closed one", ()
   const original = ["g1"];
   toggleClosedEdge(original, "g2");
   assert.deepStrictEqual(original, ["g1"], "does not mutate its input");
+});
+
+// --- Patch bay view & v4 projections ----------------------------------------
+
+test("patchbay view formats unbound panes as '<Kind>:', bound panes as '<Kind>: <Bundle>', and numbers duplicates", () => {
+  const b1 = spinoza();
+  const b2 = humans();
+  const patchPanes: PaneBinding[] = [
+    {
+      panelId: "json-graph3d-inspect-b",
+      component: "json-graph3d-inspect",
+      title: "3D-Inspect",
+      bundleId: "spinoza-ethics",
+    },
+    {
+      panelId: "json-graph3d-inspect-a",
+      component: "json-graph3d-inspect",
+      title: "3D-Inspect",
+      bundleId: "spinoza-ethics",
+    },
+    {
+      panelId: "json-graph3d-inspect-unbound",
+      component: "json-graph3d-inspect",
+      title: "3D-Inspect",
+      bundleId: "",
+    },
+    {
+      panelId: "json-tree-1",
+      component: "json-tree",
+      title: "tree",
+      bundleId: "humans-me-you",
+    },
+  ];
+  const view = buildPatchbayView([b1, b2], patchPanes);
+  assert.strictEqual(view.cards.length, 2);
+  assert.deepStrictEqual(
+    view.panes.map((r) => [r.panelId, r.bound, r.label]),
+    [
+      ["json-graph3d-inspect-a", true, "3D-Inspect: Ethics"],
+      ["json-graph3d-inspect-b", true, "3D-Inspect: Ethics · 2"],
+      ["json-graph3d-inspect-unbound", false, "3D-Inspect:"],
+      ["json-tree-1", true, "tree: humans, me, you"],
+    ],
+  );
+});
+
+test("projectionEntries handles v4 folder/files projections and state: 'versioned'", () => {
+  const v4Bundle: LoadedBundle = {
+    id: "pipeline",
+    slug: "pipeline",
+    title: "Pipeline",
+    bundleKind: "content-included",
+    manifest: {
+      slug: "pipeline",
+      projections: {
+        comfyui: {
+          folder: "comfyui",
+          files: {
+            workflow: "comfyui/workflow.json",
+            readme: "comfyui/README.md",
+          },
+          state: "versioned",
+          made_by: "harold",
+        },
+        legacy: {
+          folder: "legacy-dir/",
+        },
+      },
+    },
+    hypergraph: { nodes: [], edges: [], incidences: [] },
+  };
+  assert.deepStrictEqual(projectionEntries(v4Bundle), [
+    {
+      key: "comfyui",
+      file: "comfyui/ (2 files)",
+      madeBy: "harold",
+      madeFrom: null,
+      projectionClass: "versioned",
+    },
+    {
+      key: "legacy",
+      file: "legacy-dir/",
+      madeBy: null,
+      madeFrom: null,
+      projectionClass: "derived",
+    },
+  ]);
 });

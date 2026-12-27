@@ -26,6 +26,7 @@ import { CURRENT_VERSION } from "./storage.ts";
 import { ensureInitialBundle } from "../bundle/sample-bundles.ts";
 import { leaves, pruneRoot, type GridNode, type LeafData } from "./deck.ts";
 import {
+  DOCUMENT_EDGE_ID,
   DOCUMENT_PANEL_ID,
   ensureDocumentEdge,
   ensureEdgeTabs,
@@ -280,6 +281,14 @@ export const panelRegistry: RegistryEntry[] = [
   // scatter, recursive subdivision, manifold, bouncing balls, fountain), with
   // its dials beside the picture. Not auto-added: reach it via the ⊞ menu,
   // the + picker, or the Everything preset.
+  // json-containment: one bundle as tiles, each container a blob round what
+  // it holds. Not auto-added: reach it via the menu or the + picker.
+  {
+    id: "json-containment",
+    component: "json-containment",
+    title: "containment",
+    introducedAt: 12,
+  },
   {
     id: "procedural-image",
     component: "procedural-image",
@@ -296,6 +305,37 @@ export const panelRegistry: RegistryEntry[] = [
     title: "textual-graph",
     position: { referencePanel: "json-tree", direction: "within" },
     introducedAt: 12,
+  },
+  // pipeline-graph: draws a src-bundle's ordered steps (precedes / feeds_into),
+  // containment phases (front doors, shared middle, bundle writer), and actors
+  // directly from the bundle on the canonical bundle bus.
+  {
+    id: "pipeline-graph",
+    component: "pipeline-graph",
+    title: "pipeline graph",
+    position: { referencePanel: "json-tree", direction: "within" },
+    introducedAt: 12,
+  },
+  // rmix-bae: 2D wave-equation membrane audio and visual environment hosted
+  // directly as an ES module (one brane per panel instance, shared Web Audio
+  // context + input bus, OSCQuery-described controls, paused while hidden).
+  {
+    id: "rmix-bae",
+    component: "rmix-bae",
+    title: "rmix-BAE",
+    position: { referencePanel: "scope", direction: "right" },
+    introducedAt: 12,
+    capabilities: ["persistence"],
+  },
+  // wheelz: 1st-gen wireframe scroll-wheel and compact audio player feeding
+  // rmix-BAE over the shared host Web Audio bus and OSC.
+  {
+    id: "wheelz",
+    component: "wheelz",
+    title: "wheelz",
+    companions: ["rmix-bae"],
+    introducedAt: 12,
+    capabilities: ["persistence"],
   },
 ];
 
@@ -478,8 +518,25 @@ const EDGE_RESIDENTS = new Set(["status-bar", "settings", "menu", DOCUMENT_PANEL
 
 /** First panel living in the main grid — the anchor for position
  *  fallbacks when a registry reference panel doesn't exist. */
+const NON_GRID_ANCHOR_IDS = new Set([
+  DOCUMENT_PANEL_ID,
+  "bundle-drawer",
+  "settings",
+  "menu",
+  "status-bar-panel",
+  "status-bar",
+]);
+
+function isMainGridAnchor(p: IDockviewPanel | undefined): p is IDockviewPanel {
+  if (!p) return false;
+  if (p.api.location.type !== "grid") return false;
+  if (p.api.group?.id === DOCUMENT_EDGE_ID) return false;
+  if (NON_GRID_ANCHOR_IDS.has(p.id)) return false;
+  return true;
+}
+
 function mainGridAnchor(api: DockviewApi): IDockviewPanel | undefined {
-  return api.panels.find((p) => p.api.location.type === "grid");
+  return api.panels.find((p) => isMainGridAnchor(p));
 }
 
 /**
@@ -578,10 +635,47 @@ export function addRegistryPanel(
 
 /** Add any missing companion panels declared by the registry entry for
  *  `id` (e.g. topology-extract pulls in json-dyadic, a viewer for the bundle it puts on the bundle bus). */
-export function ensureCompanions(api: DockviewApi, id: string) {
+export function ensureCompanions(api: DockviewApi, id: string, sourcePanelId?: string) {
+  const sourcePanel =
+    (sourcePanelId ? api.getPanel(sourcePanelId) : undefined) ??
+    api.getPanel(id) ??
+    api.panels.find((p) => p.view.contentComponent === id);
+
   for (const cid of getRegistryEntry(id)?.companions ?? []) {
     const centry = getRegistryEntry(cid);
-    if (centry && isPanelSupported(centry)) addRegistryPanel(api, centry);
+    if (!centry || !isPanelSupported(centry)) continue;
+
+    // For wheelz -> rmix-bae, keep rmix-bae visible side-by-side (right on desktop,
+    // below on phone) rather than hidden in a tab behind wheelz, and seed a center
+    // actuator when opening fresh so incoming audio immediately excites the membrane.
+    if (id === "wheelz" && cid === "rmix-bae") {
+      const existingCompanion =
+        api.getPanel(cid) ?? api.panels.find((p) => p.view.contentComponent === cid);
+      if (existingCompanion) {
+        if (existingCompanion.group?.id !== sourcePanel?.group?.id) {
+          existingCompanion.api.setActive();
+        }
+        continue;
+      }
+      const inDeck = typeof document !== "undefined" && !!document.querySelector(".exo-deck");
+      const companionPosition: AddPanelPositionOptions | undefined =
+        sourcePanel && !inDeck
+          ? {
+              referencePanel: sourcePanel.id,
+              direction: isPhoneWidth() ? "below" : "right",
+            }
+          : undefined;
+      const companionPanel = addRegistryPanel(
+        api,
+        centry,
+        { actuators: [{ x: 0, y: 0, channel: "mono" }] },
+        companionPosition,
+      );
+      companionPanel?.api.setActive();
+      continue;
+    }
+
+    addRegistryPanel(api, centry);
   }
 }
 
@@ -598,7 +692,12 @@ export function ensureCompanions(api: DockviewApi, id: string) {
 export function spawnPanelInstance(
   api: DockviewApi,
   componentId: string,
-  opts?: { bundleId?: string; params?: Record<string, unknown>; referenceGroup?: string },
+  opts?: {
+    bundleId?: string;
+    params?: Record<string, unknown>;
+    referenceGroup?: string;
+    newGroup?: boolean;
+  },
 ): IDockviewPanel | undefined {
   if (componentId === DOCUMENT_PANEL_ID) {
     openDocument(api, isPhoneWidth());
@@ -620,15 +719,24 @@ export function spawnPanelInstance(
     ...(opts?.bundleId !== undefined ? { bundleId: opts.bundleId } : {}),
   };
   const hasExtra = Object.keys(extraParams).length > 0;
-  const customPosition: AddPanelPositionOptions | undefined = opts?.referenceGroup
+  const inDeck = typeof document !== "undefined" && !!document.querySelector(".exo-deck");
+  const wantNewGroup =
+    Boolean(opts?.newGroup) && !opts?.referenceGroup && !isPhoneWidth() && !inDeck;
+
+  let customPosition: AddPanelPositionOptions | undefined = opts?.referenceGroup
     ? { referenceGroup: opts.referenceGroup }
     : undefined;
+  if (wantNewGroup) {
+    const active = api.activePanel;
+    const ref = isMainGridAnchor(active) ? active : mainGridAnchor(api);
+    customPosition = ref ? { referencePanel: ref.id, direction: "right" } : { direction: "right" };
+  }
 
   const existing = api.getPanel(componentId);
   if (!existing) {
     if (!entry) return undefined;
     const panel = addRegistryPanel(api, entry, hasExtra ? extraParams : undefined, customPosition);
-    ensureCompanions(api, componentId);
+    ensureCompanions(api, componentId, panel?.id);
     panel?.api.setActive();
     return panel;
   }
@@ -659,7 +767,7 @@ export function spawnPanelInstance(
       position,
       ...(mergedParams ? { params: mergedParams } : {}),
     });
-    ensureCompanions(api, componentId);
+    ensureCompanions(api, componentId, panel?.id);
     panel?.api.setActive();
     return panel;
   } catch (e) {

@@ -247,9 +247,33 @@ test("a workspace with a blank name still reads as something", () => {
   assert.strictEqual(w.name, "Untitled workspace");
 });
 
-test("preferences in words: empty today, any saved value shown as text", () => {
+test("preferences in words: empty today, known keys map to human labels without camelCase", () => {
   assert.deepStrictEqual(preferencesWords({}), []);
   assert.deepStrictEqual(preferencesWords(undefined), []);
+  assert.deepStrictEqual(
+    preferencesWords({
+      onePaneAtATime: true,
+      statusBarVisible: false,
+      textSizePx: 15,
+    }),
+    [
+      ["One pane at a time", "On"],
+      ["Status bar", "Hidden"],
+      ["Text size", "15px"],
+    ],
+  );
+  assert.deepStrictEqual(
+    preferencesWords({
+      onePaneAtATime: false,
+      statusBarVisible: true,
+      textSizePx: 999,
+    }),
+    [
+      ["One pane at a time", "Off"],
+      ["Status bar", "Shown"],
+      ["Text size", "13px"],
+    ],
+  );
   assert.deepStrictEqual(preferencesWords({ theme: "dark", tabs: { position: "top" }, n: 3 }), [
     ["theme", "dark"],
     ["tabs", '{"position":"top"}'],

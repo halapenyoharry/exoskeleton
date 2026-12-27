@@ -98,7 +98,7 @@ export default function JsonGraphPanel(props: IDockviewPanelProps<JsonGraphParam
 
   const { bundle, bundleId, dyadic } = useBundleView(props.api, params, {
     component: "json-graph",
-    title: props.api.title || "graph",
+    title: "graph",
   });
 
   // Perf gate BEFORE rendering: counts come from cached graphStats,

@@ -59,8 +59,9 @@
 /* note log — flex-shrink:0 so it keeps its size; canvas takes remaining */
 .scope-log {
   flex: 0 0 45%;
+  min-height: 0;
   background: #0a0e27;
-  overflow-y: auto;
+  overflow: auto;
   padding: 6px 12px;
   font-size: 11px;
   border-bottom: 1px solid color-mix(in srgb, var(--panel-accent, transparent) 30%, transparent);

@@ -495,8 +495,10 @@ function ControlsTab(props: IDockviewPanelProps<{ paneId: string }>) {
     }
   }
   return (
-    <div className="pp-pane" data-controls-tab={id}>
-      {inner}
+    <div className="pp-pane-scroll">
+      <div className="pp-pane" data-controls-tab={id}>
+        {inner}
+      </div>
     </div>
   );
 }

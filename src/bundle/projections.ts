@@ -51,6 +51,24 @@ export interface JsonGraphProjectionData {
   nodes: Record<string, JsonGraphNodeProjection>;
 }
 
+export const PIPELINE_GRAPH_PROJECTION_KEY = "pipeline-graph";
+export const PIPELINE_GRAPH_PROJECTION_OPTS = {
+  file: "projections/pipeline-graph.projection.json",
+  madeBy: "exoskeleton:pipeline-graph",
+} as const;
+
+export interface PipelineGraphNodeProjection {
+  x: number;
+  y: number;
+  pinned?: boolean;
+}
+
+export interface PipelineGraphProjectionData {
+  kind: "exoskeleton.pipeline-graph.v1";
+  flow?: "wrapped" | "horizontal" | "vertical";
+  nodes: Record<string, PipelineGraphNodeProjection>;
+}
+
 export interface ProjectionWriteOpts {
   file: string;
   madeBy: string;

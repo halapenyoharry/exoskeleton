@@ -121,7 +121,11 @@ export function updatePaneBundle(panelId: string, bundleId: string): void {
   if (!handled) {
     const prev = bindings.get(panelId);
     if (prev && prev.bundleId !== bundleId) {
-      bindings.set(panelId, { ...prev, bundleId });
+      bindings.set(panelId, {
+        ...prev,
+        bundleId,
+        ...(prev.closedEdgeCount !== undefined ? { closedEdgeCount: 0 } : {}),
+      });
       emitBindings();
     }
   }

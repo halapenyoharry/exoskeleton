@@ -1,10 +1,18 @@
 .blank-panel {
   height: 100%;
-  overflow: auto;
-  padding: 12px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
   box-sizing: border-box;
   background: #0d1326;
   color: #6a8a98;
+}
+.blank-panel__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px;
+  box-sizing: border-box;
 }
 .blank-panel-hint {
   font-size: 11px;

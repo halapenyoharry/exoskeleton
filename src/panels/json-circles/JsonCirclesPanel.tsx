@@ -133,7 +133,7 @@ export default function JsonCirclesPanel(props: IDockviewPanelProps<JsonCirclesP
 
   const { bundle, bundleId, dyadic } = useBundleView(props.api, params, {
     component: "json-circles",
-    title: props.api.title || "circles",
+    title: "circles",
   });
   const bundleIdRef = useRef<string | undefined>(bundleId);
   bundleIdRef.current = bundleId;

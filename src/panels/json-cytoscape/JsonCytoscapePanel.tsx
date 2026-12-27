@@ -148,7 +148,7 @@ export default function JsonCytoscapePanel(props: IDockviewPanelProps<JsonCytosc
 
   const { bundle, bundleId, dyadic } = useBundleView(props.api, params, {
     component: "json-cytoscape",
-    title: props.api.title || "cyto",
+    title: "cyto",
   });
 
   // Perf gate BEFORE rendering; bypass stays session-only.

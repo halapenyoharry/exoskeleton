@@ -44,7 +44,7 @@ export default function JsonTreePanel(props: IDockviewPanelProps<JsonTreeParams>
 
   const { bundle, bundleId, dyadic } = useBundleView(props.api, params, {
     component: "json-tree",
-    title: props.api.title || "tree",
+    title: "tree",
   });
   const bundleIdRef = useRef<string | undefined>(bundleId);
   bundleIdRef.current = bundleId;

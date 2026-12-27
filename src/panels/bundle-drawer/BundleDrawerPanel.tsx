@@ -8,13 +8,16 @@ import {
   useState,
 } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
+import { panelAccent, panelGlyph } from "../../ColoredTab";
+import { collectDroppedEntries, type DropEntry, type DropFile } from "../../bundle/drop-entries";
 import { BundleDrawerContext } from "./context";
 import {
   buildDrillDown,
-  buildTopView,
+  buildPatchbayView,
   type BundleCard,
   type BundleCounts,
   type DrillDown,
+  type PatchbayPaneRow,
   toggleClosedEdge,
 } from "./drawer-model";
 import type { BundleDrawerDriver, LoadedBundle, PaneBinding } from "./types";
@@ -23,9 +26,10 @@ import "./BundleDrawerPanel.css";
 export { BundleDrawerContext } from "./context";
 
 /**
- * The bundle drawer: a panel in the left edge group showing every loaded
- * bundle and the panes wired to each (top view), and one bundle's manifest,
- * locks, projections and containment groups (drill-down).
+ * The bundle drawer: a panel in the left edge group showing a two-column
+ * patch bay of loaded bundles (left) and live viewer panes (right) in the
+ * top view, and one bundle's manifest, locks, projections and containment
+ * groups (drill-down).
  *
  * It holds no bundle state of its own. Everything comes from the
  * BundleDrawerDriver in BundleDrawerContext.
@@ -35,7 +39,9 @@ export default function BundleDrawerPanel(_props: Partial<IDockviewPanelProps> =
   if (!driver) {
     return (
       <div className="bundle-drawer">
-        <p className="bundle-drawer__empty">No bundle bus connected.</p>
+        <div className="bundle-drawer__scroll">
+          <p className="bundle-drawer__empty">No bundle bus connected.</p>
+        </div>
       </div>
     );
   }
@@ -84,6 +90,17 @@ function DrawerBody({ driver }: { driver: BundleDrawerDriver }) {
     setStatusOk(ok);
   };
 
+  const reportBatch = (added: string[], problems: string[], total: number) => {
+    if (problems.length > 0) {
+      const lead = added.length > 0 ? `Added ${added.length} of ${total}. ` : "";
+      say(`${lead}${problems.join(" ")}`, false);
+    } else if (added.length === 1) {
+      say(`Added "${added[0]}".`, true);
+    } else if (added.length > 1) {
+      say(`Added ${added.length} bundles.`, true);
+    }
+  };
+
   /** Each piece of JSON text becomes a bundle, or says why not. */
   const addTexts = (items: { text: string; name?: string }[], skipped: string[] = []) => {
     const added: string[] = [];
@@ -93,15 +110,7 @@ function DrawerBody({ driver }: { driver: BundleDrawerDriver }) {
       if (r.ok) added.push(r.title);
       else problems.push(r.reason);
     }
-    if (problems.length > 0) {
-      const lead =
-        added.length > 0 ? `Added ${added.length} of ${items.length + skipped.length}. ` : "";
-      say(`${lead}${problems.join(" ")}`, false);
-    } else if (added.length === 1) {
-      say(`Added "${added[0]}".`, true);
-    } else if (added.length > 1) {
-      say(`Added ${added.length} graphs.`, true);
-    }
+    reportBatch(added, problems, items.length + skipped.length);
   };
 
   const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
@@ -121,23 +130,58 @@ function DrawerBody({ driver }: { driver: BundleDrawerDriver }) {
     if (!hasFiles(e)) return;
     e.preventDefault();
     setDragging(false);
-    const files = Array.from(e.dataTransfer.files);
-    if (files.length === 0) return;
+
+    // Collect FileSystemEntry handles synchronously before any await; the
+    // DataTransferItemList clears once the drop event returns.
+    const dtItems = Array.from(e.dataTransfer.items ?? []);
+    const rawEntries: DropEntry[] = [];
+    let sawItemsApi = false;
+    for (const item of dtItems) {
+      if (typeof item.webkitGetAsEntry === "function") {
+        sawItemsApi = true;
+        const entry = item.webkitGetAsEntry() as unknown as DropEntry | null;
+        if (entry) rawEntries.push(entry);
+      }
+    }
+    const fallbackFiles = Array.from(e.dataTransfer.files ?? []);
+    if (rawEntries.length === 0 && fallbackFiles.length === 0) return;
+
     void (async () => {
-      const items: { text: string; name?: string }[] = [];
-      const skipped: string[] = [];
+      const added: string[] = [];
+      const problems: string[] = [];
+      let total = 0;
+
+      let files: DropFile[] = fallbackFiles;
+      if (sawItemsApi && rawEntries.length > 0) {
+        const collected = await collectDroppedEntries(rawEntries);
+        problems.push(...collected.errors);
+        total += collected.errors.length;
+        for (const folder of collected.folders) {
+          total++;
+          const r = await driver.addFolder(folder.name, folder.entries);
+          if (r.ok) added.push(r.title);
+          else problems.push(r.reason);
+        }
+        files = collected.files;
+      }
+
       for (const file of files) {
+        total++;
         if (!/\.json$/i.test(file.name)) {
-          skipped.push(`${file.name} is not a .json file.`);
+          problems.push(`${file.name} is not a .src-bundle folder or a .json file.`);
           continue;
         }
         try {
-          items.push({ text: await file.text(), name: file.name });
+          const text = await file.text();
+          const r = driver.addJsonText(text, file.name);
+          if (r.ok) added.push(r.title);
+          else problems.push(r.reason);
         } catch {
-          skipped.push(`${file.name} could not be read.`);
+          problems.push(`${file.name} could not be read.`);
         }
       }
-      addTexts(items, skipped);
+
+      reportBatch(added, problems, total);
     })();
   };
 
@@ -162,55 +206,93 @@ function DrawerBody({ driver }: { driver: BundleDrawerDriver }) {
       onDrop={onDrop}
       onPaste={onPaste}
     >
-      {dragging && <p className="bundle-drawer__drop-note">Drop to add as bundles</p>}
-      {status && (
-        <p
-          className={`bundle-drawer__status${statusOk ? " bundle-drawer__status--ok" : ""}`}
-          role="status"
-        >
-          {status}
-        </p>
-      )}
-      {openBundle ? (
-        <DrillDownView
-          driver={driver}
-          bundle={openBundle}
-          bindings={bindings}
-          onBack={() => setOpenBundleId(null)}
-          run={run}
-        />
-      ) : (
-        <TopViewList
-          driver={driver}
-          bundles={bundles}
-          bindings={bindings}
-          onOpen={setOpenBundleId}
-          run={run}
-        />
-      )}
+      <div className="bundle-drawer__scroll">
+        {dragging && <p className="bundle-drawer__drop-note">Drop to add as bundles</p>}
+        {status && (
+          <p
+            className={`bundle-drawer__status${statusOk ? " bundle-drawer__status--ok" : ""}`}
+            role="status"
+          >
+            {status}
+          </p>
+        )}
+        {openBundle ? (
+          <DrillDownView
+            driver={driver}
+            bundle={openBundle}
+            bindings={bindings}
+            onBack={() => setOpenBundleId(null)}
+            run={run}
+          />
+        ) : (
+          <PatchbayViewPanel
+            driver={driver}
+            bundles={bundles}
+            bindings={bindings}
+            onOpen={setOpenBundleId}
+            run={run}
+            say={say}
+          />
+        )}
+      </div>
     </div>
   );
 }
 
 type Run = (what: string, fn: () => Promise<void>) => Promise<void>;
 
-// --- Top view ---------------------------------------------------------------
+// --- Top view: two-column patch bay -----------------------------------------
 
-function TopViewList({
+function PatchbayViewPanel({
   driver,
   bundles,
   bindings,
   onOpen,
   run,
+  say,
 }: {
   driver: BundleDrawerDriver;
   bundles: LoadedBundle[];
   bindings: PaneBinding[];
   onOpen: (bundleId: string) => void;
   run: Run;
+  say: (text: string, ok: boolean) => void;
 }) {
-  const view = useMemo(() => buildTopView(bundles, bindings), [bundles, bindings]);
+  const view = useMemo(() => buildPatchbayView(bundles, bindings), [bundles, bindings]);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [hoveredBundleId, setHoveredBundleId] = useState<string | null>(null);
+
+  const loadedSet = useMemo(() => new Set(bundles.map((b) => b.id)), [bundles]);
+  const activeSelected = useMemo(
+    () => selectedIds.filter((id) => loadedSet.has(id)),
+    [selectedIds, loadedSet],
+  );
+  const selectedSet = useMemo(() => new Set(activeSelected), [activeSelected]);
+  const highlightedBundleId =
+    hoveredBundleId && loadedSet.has(hoveredBundleId)
+      ? hoveredBundleId
+      : activeSelected.length === 1
+        ? activeSelected[0]
+        : null;
+
+  const toggleSelected = (bundleId: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(bundleId) ? prev.filter((id) => id !== bundleId) : [...prev, bundleId],
+    );
+  };
+
+  const onCombine = () => {
+    const res = driver.combineBundles(activeSelected);
+    if (res.ok) {
+      setSelectedIds([]);
+      say(`Combined into "${res.title}".`, true);
+    } else {
+      say(res.reason, false);
+    }
+  };
+
   const samples = driver.sampleSlugs();
+  const served = driver.servedBundles?.() ?? [];
   const views = driver.viewComponents();
 
   return (
@@ -223,14 +305,22 @@ function TopViewList({
         >
           Open folder…
         </button>
-        {samples.length > 0 && (
+        {(samples.length > 0 || served.length > 0) && (
           <select
-            className="bundle-drawer__select"
+            className="bundle-drawer__select bundle-drawer__toolbar-select"
             aria-label="Load sample"
             value=""
             onChange={(e) => {
-              const slug = e.target.value;
-              if (slug) void run("Load sample", () => driver.openSample(slug));
+              const choice = e.target.value;
+              if (!choice) return;
+              if (choice.startsWith("url:")) {
+                const url = choice.slice(4);
+                void run("Open bundle", async () => {
+                  await driver.openServedBundle?.(url);
+                });
+              } else {
+                void run("Load sample", () => driver.openSample(choice));
+              }
             }}
           >
             <option value="">Load sample…</option>
@@ -239,87 +329,194 @@ function TopViewList({
                 {s.title}
               </option>
             ))}
+            {served.length > 0 && (
+              <optgroup label="Local src-bundles">
+                {served.map((b) => (
+                  <option key={b.manifestUrl} value={`url:${b.manifestUrl}`}>
+                    {b.title}
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
+        )}
+        {activeSelected.length >= 2 && (
+          <button
+            type="button"
+            className="bundle-drawer__button bundle-drawer__button--combine"
+            onClick={onCombine}
+            title="Combine selected bundles into one graph"
+          >
+            Combine ({activeSelected.length})
+          </button>
         )}
       </div>
 
-      {view.cards.length === 0 && (
-        <p className="bundle-drawer__empty">No bundles loaded. Open a folder or load a sample.</p>
-      )}
       <p className="bundle-drawer__hint">
-        Drop .json graph files here, or click here and paste graph JSON.
+        Drop .src-bundle folders or graph .json files here, or paste graph JSON.
       </p>
 
-      {view.cards.map((card) => (
-        <section key={card.bundleId} className="bundle-drawer__card">
-          <button
-            type="button"
-            className="bundle-drawer__card-title"
-            onClick={() => onOpen(card.bundleId)}
-            title="Show this bundle"
-          >
-            <span className="bundle-drawer__title-text">{card.title}</span>
-            <span className="bundle-drawer__badge">{card.kindBadge}</span>
-          </button>
-          <p className="bundle-drawer__counts">{countsText(card.counts)}</p>
-          <PaneList driver={driver} panes={card.panes} bundles={bundles} />
-          {views.length > 0 && <NewViewSelect driver={driver} card={card} views={views} />}
-        </section>
-      ))}
+      <div className="bundle-drawer__patchbay">
+        <div className="bundle-drawer__col bundle-drawer__col--bundles" data-col="bundles">
+          <h3 className="bundle-drawer__col-heading">Bundles</h3>
+          {view.cards.length === 0 ? (
+            <p className="bundle-drawer__empty">No bundles loaded.</p>
+          ) : (
+            view.cards.map((card) => {
+              const linked = highlightedBundleId === card.bundleId;
+              const checked = selectedSet.has(card.bundleId);
+              return (
+                // biome-ignore lint/a11y/noStaticElementInteractions: hover highlights connected panes in the right column
+                <section
+                  key={card.bundleId}
+                  data-bundle-id={card.bundleId}
+                  className={`bundle-drawer__card${linked ? " bundle-drawer__card--linked" : ""}`}
+                  onMouseEnter={() => setHoveredBundleId(card.bundleId)}
+                  onMouseLeave={() =>
+                    setHoveredBundleId((prev) => (prev === card.bundleId ? null : prev))
+                  }
+                >
+                  <div className="bundle-drawer__card-head">
+                    <input
+                      type="checkbox"
+                      className="bundle-drawer__check"
+                      checked={checked}
+                      onChange={() => toggleSelected(card.bundleId)}
+                      aria-label={`Select ${card.title} to combine`}
+                    />
+                    <button
+                      type="button"
+                      className="bundle-drawer__card-title"
+                      onClick={() => onOpen(card.bundleId)}
+                      title="Show this bundle"
+                    >
+                      <span className="bundle-drawer__title-text">{card.title}</span>
+                    </button>
+                    <span
+                      className={`bundle-drawer__port${card.panes.length > 0 ? " bundle-drawer__port--bound" : ""}`}
+                      title={
+                        card.panes.length > 0
+                          ? `${card.panes.length} connected pane${card.panes.length === 1 ? "" : "s"}`
+                          : "No connected panes"
+                      }
+                      aria-hidden="true"
+                    />
+                  </div>
+                  <div className="bundle-drawer__card-meta">
+                    <span className="bundle-drawer__badge">{card.kindBadge}</span>
+                    <span className="bundle-drawer__counts">{countsText(card.counts)}</span>
+                  </div>
+                  {views.length > 0 && <NewViewSelect driver={driver} card={card} views={views} />}
+                </section>
+              );
+            })
+          )}
+        </div>
 
-      {view.unboundPanes.length > 0 && (
-        <section className="bundle-drawer__card">
-          <h3 className="bundle-drawer__heading">Panes on no loaded bundle</h3>
-          <PaneList driver={driver} panes={view.unboundPanes} bundles={bundles} />
-        </section>
-      )}
+        <div className="bundle-drawer__col bundle-drawer__col--panes" data-col="panes">
+          <h3 className="bundle-drawer__col-heading">Panes</h3>
+          <PatchbayPaneList
+            driver={driver}
+            panes={view.panes}
+            bundles={bundles}
+            highlightedBundleId={highlightedBundleId}
+            onHoverBundle={setHoveredBundleId}
+          />
+        </div>
+      </div>
     </>
   );
 }
 
-function PaneList({
+function PatchbayPaneList({
   driver,
   panes,
   bundles,
+  highlightedBundleId,
+  onHoverBundle,
 }: {
   driver: BundleDrawerDriver;
-  panes: PaneBinding[];
+  panes: PatchbayPaneRow[];
   bundles: LoadedBundle[];
+  highlightedBundleId: string | null;
+  onHoverBundle: (bundleId: string | null) => void;
 }) {
   if (panes.length === 0) {
-    return <p className="bundle-drawer__muted">No panes on this bundle.</p>;
+    return <p className="bundle-drawer__muted">No viewer panes open.</p>;
   }
   return (
     <ul className="bundle-drawer__list">
-      {panes.map((pane) => {
-        const bound = bundles.some((b) => b.id === pane.bundleId);
+      {panes.map((row) => {
+        const linked = row.bound && row.bundleId === highlightedBundleId;
+        const accent = panelAccent(row.colorKey);
+        const portColor = accent !== "inherit" ? accent : undefined;
         return (
-          <li key={pane.panelId} className="bundle-drawer__pane">
-            <span className="bundle-drawer__pane-name" title={pane.panelId}>
-              {pane.title || pane.panelId}
-            </span>
+          <li
+            key={row.panelId}
+            data-panel-id={row.panelId}
+            data-bound={row.bound ? "true" : "false"}
+            data-bundle-id={row.bundleId ?? ""}
+            className={`bundle-drawer__pane${linked ? " bundle-drawer__pane--linked" : ""}`}
+            onMouseEnter={() => {
+              if (row.bundleId) onHoverBundle(row.bundleId);
+            }}
+            onMouseLeave={() => {
+              if (row.bundleId) onHoverBundle(null);
+            }}
+          >
+            <div className="bundle-drawer__pane-name" title={row.panelId}>
+              <span
+                className={`bundle-drawer__port${row.bound ? " bundle-drawer__port--bound" : ""}`}
+                aria-hidden="true"
+                style={
+                  row.bound && portColor
+                    ? { background: portColor, borderColor: portColor }
+                    : undefined
+                }
+              />
+              <span
+                className="bundle-drawer__pane-glyph"
+                aria-hidden="true"
+                style={{ color: accent }}
+              >
+                {panelGlyph(row.colorKey)}
+              </span>
+              <span className="bundle-drawer__pane-label">{row.label}</span>
+            </div>
             <select
-              className="bundle-drawer__select"
-              aria-label={`Bundle for ${pane.title || pane.panelId}`}
-              value={bound ? pane.bundleId : ""}
+              className="bundle-drawer__select bundle-drawer__pane-select"
+              aria-label={`Bundle for ${row.label}`}
+              value={row.bound && row.bundleId ? row.bundleId : ""}
               onChange={(e) => {
-                if (e.target.value) driver.rewirePane(pane.panelId, e.target.value);
+                if (e.target.value === "") driver.disconnectPane(row.panelId);
+                else driver.rewirePane(row.panelId, e.target.value);
               }}
             >
-              {!bound && <option value="">Choose bundle…</option>}
+              <option value="">— unbound —</option>
               {bundles.map((b) => (
                 <option key={b.id} value={b.id}>
                   {b.title || b.slug || b.id}
                 </option>
               ))}
             </select>
-            <button
-              type="button"
-              className="bundle-drawer__button"
-              onClick={() => driver.focusPane(pane.panelId)}
-            >
-              Focus
-            </button>
+            <div className="bundle-drawer__pane-actions">
+              {row.bound && (
+                <button
+                  type="button"
+                  className="bundle-drawer__button bundle-drawer__button--compact"
+                  onClick={() => driver.disconnectPane(row.panelId)}
+                >
+                  Unplug
+                </button>
+              )}
+              <button
+                type="button"
+                className="bundle-drawer__button bundle-drawer__button--compact"
+                onClick={() => driver.focusPane(row.panelId)}
+              >
+                Focus
+              </button>
+            </div>
           </li>
         );
       })}
@@ -356,8 +553,8 @@ function NewViewSelect({
 }
 
 function countsText(c: BundleCounts): string {
-  const parts = [`${c.nodes} nodes`, `${c.edges} edges`, `${c.incidences} incidences`];
-  if (c.shards > 0) parts.push(`${c.shards} shards`);
+  const parts = [`${c.nodes}n`, `${c.edges}e`, `${c.incidences}i`];
+  if (c.shards > 0) parts.push(`${c.shards}s`);
   return parts.join(" · ");
 }
 

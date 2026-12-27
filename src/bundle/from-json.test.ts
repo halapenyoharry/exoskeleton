@@ -91,6 +91,9 @@ test("things that are not graphs are refused with a sentence", () => {
 
 test("slugFromName", () => {
   assert.equal(slugFromName("Berry Thief.json"), "berry-thief");
+  assert.equal(slugFromName("berry-thief.src-bundle.json"), "berry-thief");
+  assert.equal(slugFromName("berry-thief.hypergraph.topothink.json"), "berry-thief");
+  assert.equal(slugFromName("berry-thief.normalized-dyadic.json"), "berry-thief");
   assert.equal(slugFromName("x.dyadic.json"), "x");
   assert.equal(slugFromName("!!!.json"), "");
 });

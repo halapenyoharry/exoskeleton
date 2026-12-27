@@ -42,17 +42,25 @@
 .procedural-suite-control-root {
   width: 100%;
   height: 100%;
+  min-height: 0;
   background: var(--suite-bg);
   color: var(--suite-text);
   display: flex;
   flex-direction: column;
-  overflow-y: auto;
+  overflow: hidden;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   user-select: none;
 }
 
+.procedural-suite-control-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
 /* Header */
 .control-header {
+  flex-shrink: 0;
   padding: 0.75rem 1rem;
   background: rgba(10, 11, 18, 0.85);
   backdrop-filter: blur(8px);
@@ -60,8 +68,7 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  position: sticky;
-  top: 0;
+  position: relative;
   z-index: 10;
 }
 

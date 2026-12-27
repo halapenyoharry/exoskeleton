@@ -1,6 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert";
-import { isCompatible, CURRENT_VERSION } from "./storage.ts";
+import {
+  isCompatible,
+  CURRENT_VERSION,
+  DEFAULT_TEXT_SIZE_PX,
+  isStatusBarEnabled,
+  normalizePreferences,
+  normalizeTextSizePx,
+} from "./storage.ts";
 
 test("isCompatible should return false for null and undefined", () => {
   assert.strictEqual(isCompatible(null), false);
@@ -43,4 +50,49 @@ test("isCompatible should return false for unknown / future / wrong-type version
   assert.strictEqual(isCompatible({ version: -1 }), false);
   // Non-number versions are rejected.
   assert.strictEqual(isCompatible({ version: "1" }), false);
+});
+
+test("normalizeTextSizePx allows 12..16 integer px and defaults invalid inputs to 13", () => {
+  for (const px of [12, 13, 14, 15, 16]) {
+    assert.strictEqual(normalizeTextSizePx(px), px);
+  }
+  assert.strictEqual(normalizeTextSizePx(undefined), DEFAULT_TEXT_SIZE_PX);
+  assert.strictEqual(normalizeTextSizePx(11), DEFAULT_TEXT_SIZE_PX);
+  assert.strictEqual(normalizeTextSizePx(17), DEFAULT_TEXT_SIZE_PX);
+  assert.strictEqual(normalizeTextSizePx(13.5), DEFAULT_TEXT_SIZE_PX);
+  assert.strictEqual(normalizeTextSizePx("14"), DEFAULT_TEXT_SIZE_PX);
+  assert.strictEqual(normalizeTextSizePx(Number.NaN), DEFAULT_TEXT_SIZE_PX);
+});
+
+test("isStatusBarEnabled defaults to true and respects explicit false", () => {
+  assert.strictEqual(isStatusBarEnabled(undefined), true);
+  assert.strictEqual(isStatusBarEnabled({}), true);
+  assert.strictEqual(isStatusBarEnabled({ statusBarVisible: true }), true);
+  assert.strictEqual(isStatusBarEnabled({ statusBarVisible: false }), false);
+});
+
+test("normalizePreferences preserves valid typed fields and normalizes textSizePx", () => {
+  assert.deepStrictEqual(normalizePreferences(undefined), {});
+  assert.deepStrictEqual(
+    normalizePreferences({
+      onePaneAtATime: true,
+      statusBarVisible: false,
+      textSizePx: 15,
+    }),
+    {
+      onePaneAtATime: true,
+      statusBarVisible: false,
+      textSizePx: 15,
+    },
+  );
+  assert.deepStrictEqual(
+    normalizePreferences({
+      onePaneAtATime: "yes",
+      statusBarVisible: "no",
+      textSizePx: 99,
+    }),
+    {
+      textSizePx: 13,
+    },
+  );
 });

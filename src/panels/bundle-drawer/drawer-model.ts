@@ -26,6 +26,25 @@ export interface TopView {
   unboundPanes: PaneBinding[];
 }
 
+export interface PatchbayPaneRow {
+  panelId: string;
+  component: string;
+  kindTitle: string;
+  bundleId: string | null;
+  bundleTitle: string | null;
+  bound: boolean;
+  /** `<KindTitle>:` when unbound, `<KindTitle>: <BundleTitle>` when connected (plus `· 2` when duplicate). */
+  label: string;
+  colorKey: string;
+  closedEdgeCount: number;
+}
+
+export interface PatchbayView {
+  cards: BundleCard[];
+  /** Unified right-column pane list (both bound and unbound), predictably sorted. */
+  panes: PatchbayPaneRow[];
+}
+
 const KIND_BADGE: Record<LoadedBundleKind, string> = {
   "content-included": "bundle",
   "structure-only": "structure-only",
@@ -65,6 +84,41 @@ export function buildTopView(bundles: LoadedBundle[], bindings: PaneBinding[]): 
     })),
     unboundPanes,
   };
+}
+
+export function buildPatchbayView(bundles: LoadedBundle[], bindings: PaneBinding[]): PatchbayView {
+  const { cards } = buildTopView(bundles, bindings);
+  const byId = new Map(bundles.map((b) => [b.id, b]));
+  const sorted = [...bindings].sort((a, b) => {
+    const ka = a.title || a.panelId;
+    const kb = b.title || b.panelId;
+    const cmp = ka.localeCompare(kb);
+    return cmp !== 0 ? cmp : a.panelId.localeCompare(b.panelId);
+  });
+
+  const seen = new Map<string, number>();
+  const panes: PatchbayPaneRow[] = sorted.map((pane) => {
+    const bundle = pane.bundleId ? byId.get(pane.bundleId) : undefined;
+    const kindTitle = pane.title || pane.panelId;
+    const bundleTitle = bundle ? bundle.title || bundle.slug || bundle.id : null;
+    const base = bundleTitle !== null ? `${kindTitle}: ${bundleTitle}` : `${kindTitle}:`;
+    const count = (seen.get(base) ?? 0) + 1;
+    seen.set(base, count);
+    const label = count > 1 ? `${base} · ${count}` : base;
+    return {
+      panelId: pane.panelId,
+      component: pane.component,
+      kindTitle,
+      bundleId: bundle ? bundle.id : null,
+      bundleTitle,
+      bound: bundle !== undefined,
+      label,
+      colorKey: pane.component || pane.panelId,
+      closedEdgeCount: pane.closedEdgeCount ?? 0,
+    };
+  });
+
+  return { cards, panes };
 }
 
 // --- Drill-down -------------------------------------------------------------
@@ -155,13 +209,26 @@ export function lockEntries(bundle: LoadedBundle): { locks: LockEntry[]; openFil
 }
 
 export function projectionEntries(bundle: LoadedBundle): ProjectionEntry[] {
-  return Object.entries(bundle.manifest?.projections ?? {}).map(([key, p]) => ({
-    key,
-    file: p.file,
-    madeBy: textOrNull(p.made_by),
-    madeFrom: textOrNull(p.made_from),
-    projectionClass: p.versioned === true ? "versioned" : "derived",
-  }));
+  return Object.entries(bundle.manifest?.projections ?? {}).map(([key, p]) => {
+    const fileKeys = p.files && typeof p.files === "object" ? Object.keys(p.files) : [];
+    const folder = textOrNull(p.folder);
+    const file =
+      textOrNull(p.file) ??
+      (folder
+        ? fileKeys.length > 0
+          ? `${folder.replace(/\/+$/, "")}/ (${fileKeys.length} ${fileKeys.length === 1 ? "file" : "files"})`
+          : `${folder.replace(/\/+$/, "")}/`
+        : fileKeys.length > 0
+          ? `${fileKeys.length} ${fileKeys.length === 1 ? "file" : "files"}`
+          : "(no file)");
+    return {
+      key,
+      file,
+      madeBy: textOrNull(p.made_by),
+      madeFrom: textOrNull(p.made_from),
+      projectionClass: p.versioned === true || p.state === "versioned" ? "versioned" : "derived",
+    };
+  });
 }
 
 /** Containment groups, grouped by predicate in first-seen order. */

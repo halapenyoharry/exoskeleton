@@ -1,0 +1,185 @@
+:root {
+  --accent-json-containment: #5ad1f0;
+}
+
+.json-containment-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  height: auto;
+  min-height: 24px;
+  padding: 3px 8px;
+  font-size: 11px;
+  letter-spacing: 0;
+}
+
+.json-containment-btn {
+  min-height: 22px;
+  padding: 1px 8px;
+  font: inherit;
+  color: var(--accent-json-containment);
+  background: transparent;
+  border: 1px solid var(--accent-json-containment);
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.json-containment-btn:hover:not(:disabled) {
+  background: var(--accent-json-containment);
+  color: #080c22;
+}
+
+.json-containment-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.json-containment-count {
+  margin-left: 6px;
+  color: var(--text-dim, #8a93b8);
+}
+
+.json-containment-body {
+  background: #080c22;
+}
+
+.json-containment-svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.json-containment-note {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 0;
+  padding: 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-dim, #8a93b8);
+}
+
+.json-containment-note--corner {
+  inset: auto 8px 8px 8px;
+  align-items: flex-start;
+  padding: 0;
+  font-size: 11px;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.json-containment-blob {
+  fill-opacity: 0.1;
+  stroke-opacity: 0.75;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.json-containment-blob.is-secondary {
+  stroke-dasharray: 6 4;
+  fill-opacity: 0.06;
+}
+
+.json-containment-link {
+  stroke: rgba(160, 176, 230, 0.28);
+  stroke-width: 1;
+}
+
+.json-containment-link.is-lit {
+  stroke: #ffffff;
+  stroke-opacity: 0.85;
+  stroke-width: 1.6;
+}
+
+.json-containment-arrow {
+  fill: rgba(190, 202, 240, 0.7);
+}
+
+.json-containment-tile {
+  cursor: grab;
+}
+
+.json-containment-tile rect {
+  fill: #131940;
+  stroke: rgba(0, 229, 255, 0.35);
+  stroke-width: 1;
+}
+
+.json-containment-tile text {
+  fill: #e6ecff;
+  text-anchor: middle;
+  pointer-events: none;
+  font-family: inherit;
+}
+
+.json-containment-tile.is-relation rect {
+  fill: #0b1030;
+  stroke: rgba(160, 176, 230, 0.45);
+  stroke-dasharray: 3 3;
+}
+
+.json-containment-tile.is-relation text {
+  fill: #a9b4dc;
+  font-style: italic;
+}
+
+.json-containment-tile.is-name rect {
+  stroke: rgba(8, 12, 34, 0.9);
+  stroke-width: 1.5;
+}
+
+.json-containment-tile.is-name text {
+  fill: #080c22;
+  font-weight: 700;
+}
+
+.json-containment-tile.is-closed rect {
+  stroke: #e6ecff;
+  stroke-width: 1.5;
+}
+
+.json-containment-tile.is-pinned rect {
+  stroke-dasharray: none;
+  filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.45));
+}
+
+.json-containment-tile.is-active rect {
+  stroke: #ffffff;
+  stroke-width: 2.2;
+}
+
+.json-containment-mark {
+  cursor: pointer;
+}
+
+.json-containment-mark circle {
+  fill: #080c22;
+  stroke: rgba(230, 236, 255, 0.7);
+  stroke-width: 1;
+}
+
+.json-containment-tile .json-containment-mark text {
+  fill: #e6ecff;
+  font-size: 9px;
+  font-weight: 700;
+  font-style: normal;
+  text-anchor: middle;
+}
+
+.json-containment-mark:hover circle {
+  fill: #e6ecff;
+}
+
+.json-containment-tile .json-containment-mark:hover text {
+  fill: #080c22;
+}

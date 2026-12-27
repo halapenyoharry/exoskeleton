@@ -7,9 +7,18 @@
   display: flex;
   flex-direction: column;
   height: 100%;
+  min-height: 0;
   font-family: "Atkinson Hyperlegible", system-ui, sans-serif;
   color: #e8ecf4;
   overflow: hidden;
+}
+
+.topo-extract-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
 }
 
 /* ── Header bar ─────────────────────────────────────────────────── */
@@ -116,15 +125,15 @@
 /* ── Source input area ──────────────────────────────────────────── */
 
 .topo-extract-source {
-  flex: 1;
+  flex: 1 0 auto;
   display: flex;
   flex-direction: column;
-  min-height: 0;
   padding: 8px 12px;
 }
 
 .topo-extract-textarea {
   flex: 1;
+  min-height: 120px;
   background: #0d0e12;
   color: #e8ecf4;
   border: 1px solid #242935;
@@ -154,6 +163,7 @@
   align-items: center;
   gap: 8px;
   margin-top: 6px;
+  flex-shrink: 0;
 }
 
 .topo-extract-source-btn {
@@ -268,8 +278,6 @@
   flex-shrink: 0;
   padding: 10px 12px;
   border-top: 1px solid #242935;
-  max-height: 40%;
-  overflow-y: auto;
 }
 
 .topo-extract-result-empty {
