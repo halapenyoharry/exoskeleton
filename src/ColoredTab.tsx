@@ -10,7 +10,7 @@ import {
 } from "./bundle/bundle-bus";
 import type { LoadedBundle, PaneBinding } from "./bundle/types";
 import { resolvePaneBundleId } from "./bundle/useBundleView";
-import { formatTabHoverText, getPanelMeta } from "./panel-meta";
+import { formatTabHoverText, getPanelMeta, resolvePanelMetaKey } from "./panel-meta";
 import { getRegistryEntry } from "./persistence/default-layout";
 import { DOCUMENT_EDGE_ID } from "./persistence/document-edge";
 import "./ColoredTab.css";
@@ -94,19 +94,12 @@ const glyphs: Record<string, string> = {
   wheelz: '"◎"',
 };
 
-/** Resolve a panel id to the component key the accent/glyph maps use.
- *  Exact match first; then longest-prefix match so spawned clones
- *  ("json-tree-x3f9" from the header + button) inherit their family's
- *  identity instead of falling back to the neutral dot. */
+/** Resolve a panel id to the component key used by metadata, accent, and glyph maps.
+ *  Exact match first; then longest-prefix match across `PANEL_META` and chrome
+ *  maps so spawned clones (e.g. "json-tree-x3f9" or "text-viewer-0ary") keep
+ *  their component identity even when omitted from accent/glyph tables. */
 export function resolveComponentKey(id: string): string | undefined {
-  if (id in glyphs || id in accents) return id;
-  let best: string | undefined;
-  for (const key of Object.keys(glyphs)) {
-    if (id.startsWith(`${key}-`) && (!best || key.length > best.length)) {
-      best = key;
-    }
-  }
-  return best;
+  return resolvePanelMetaKey(id, [...Object.keys(glyphs), ...Object.keys(accents)]);
 }
 
 /** Accent CSS value for a panel id (clone-aware). */
@@ -140,7 +133,9 @@ export default function ColoredTab(props: IDockviewPanelHeaderProps) {
   );
   const rawParamBundleId =
     typeof props.params?.bundleId === "string" ? props.params.bundleId : undefined;
+  const rawParamPinned = props.params?.pinned === true;
   const [paramBundleId, setParamBundleId] = useState<string | undefined>(rawParamBundleId);
+  const [paramPinned, setParamPinned] = useState<boolean>(rawParamPinned);
   const [apiTitle, setApiTitle] = useState<string | undefined>(() => props.api.title);
 
   useEffect(() => {
@@ -154,6 +149,10 @@ export default function ColoredTab(props: IDockviewPanelHeaderProps) {
   }, [rawParamBundleId]);
 
   useEffect(() => {
+    setParamPinned(rawParamPinned);
+  }, [rawParamPinned]);
+
+  useEffect(() => {
     const onParams = (
       props.api as unknown as {
         onDidParametersChange?: (fn: (p: Record<string, unknown>) => void) => {
@@ -162,7 +161,13 @@ export default function ColoredTab(props: IDockviewPanelHeaderProps) {
       }
     ).onDidParametersChange;
     const d = onParams?.((next) => {
-      setParamBundleId(typeof next?.bundleId === "string" ? next.bundleId : undefined);
+      if (!next) return;
+      if (Object.prototype.hasOwnProperty.call(next, "bundleId")) {
+        setParamBundleId(typeof next.bundleId === "string" ? next.bundleId : undefined);
+      }
+      if (Object.prototype.hasOwnProperty.call(next, "pinned")) {
+        setParamPinned(next.pinned === true);
+      }
     });
     return () => d?.dispose();
   }, [props.api]);
@@ -218,66 +223,98 @@ export default function ColoredTab(props: IDockviewPanelHeaderProps) {
     description: meta?.description,
   });
 
-  // Sync hover tooltip (`title`) and accessible name (`aria-label`) onto
-  // Dockview's outer `.dv-tab` element, guarding against Dockview's internal
-  // `onDidTitleChange` handler resetting `aria-label` to just the slug.
+  const isPinned = !isDocEdge && (apiPinned || paramPinned);
+
+  // Sync hover tooltip (`title`), accessible name (`aria-label`), `.dv-tab--pinned`,
+  // and document-edge `--tab-accent` onto Dockview's outer `.dv-tab` element.
+  // Dockview replaces `.dv-tab` wrappers when a tab is dragged across groups or
+  // reordered via `api.moveTo` (e.g. Pin tab) without unmounting `ColoredTab`, so
+  // re-bind to the current `.closest(".dv-tab")` and re-attach the MutationObserver
+  // whenever group, location, move, or layout changes occur.
   useEffect(() => {
-    const tab = rootRef.current?.closest(".dv-tab") as HTMLElement | null;
-    if (!tab) return;
-    const applyTabHover = () => {
+    let disposed = false;
+    let boundTab: HTMLElement | null = null;
+    let observer: MutationObserver | null = null;
+    let rafId: number | null = null;
+
+    const applyAttributes = (tab: HTMLElement) => {
       if (tab.getAttribute("title") !== hoverText) {
         tab.setAttribute("title", hoverText);
       }
       if (tab.getAttribute("aria-label") !== hoverText) {
         tab.setAttribute("aria-label", hoverText);
       }
-    };
-    applyTabHover();
-    const titleSub = props.api.onDidTitleChange?.(() => {
-      applyTabHover();
-    });
-    const observer =
-      typeof MutationObserver !== "undefined"
-        ? new MutationObserver(() => {
-            applyTabHover();
-          })
-        : null;
-    observer?.observe(tab, { attributes: true, attributeFilter: ["aria-label", "title"] });
-    return () => {
-      titleSub?.dispose();
-      observer?.disconnect();
-    };
-  }, [hoverText, props.api]);
-
-  const isPinned = !isDocEdge && (apiPinned || props.params?.pinned === true);
-
-  // Sync .dv-tab--pinned onto Dockview's outer .dv-tab when using the host
-  // params.pinned fallback (on mount, update, or workspace restore).
-  useEffect(() => {
-    const tab = rootRef.current?.closest(".dv-tab") as HTMLElement | null;
-    if (!tab) return;
-    if (isPinned) {
-      tab.classList.add("dv-tab--pinned");
-    } else if (!props.api.isPinned) {
-      tab.classList.remove("dv-tab--pinned");
-    }
-    return () => {
-      if (!props.api.isPinned) {
+      if (isPinned) {
+        tab.classList.add("dv-tab--pinned");
+      } else if (!props.api.isPinned) {
         tab.classList.remove("dv-tab--pinned");
       }
+      if (isDocEdge) {
+        tab.style.setProperty("--tab-accent", accent);
+      }
     };
-  }, [isPinned, props.api]);
 
-  // Document edge: the active tab's accent bar is drawn on Dockview's tab
-  // element, which sits outside this wrapper, so hand it the accent too.
-  useEffect(() => {
-    if (!isDocEdge) return;
-    const tab = rootRef.current?.closest(".dv-tab") as HTMLElement | null;
-    tab?.style.setProperty("--tab-accent", accent);
-    return () => {
-      tab?.style.removeProperty("--tab-accent");
+    const bindCurrentTab = () => {
+      if (disposed) return;
+      const tab = rootRef.current?.closest(".dv-tab") as HTMLElement | null;
+      if (!tab) return;
+      if (boundTab !== tab) {
+        observer?.disconnect();
+        boundTab = tab;
+        observer =
+          typeof MutationObserver !== "undefined"
+            ? new MutationObserver(() => {
+                if (!disposed && boundTab === tab) applyAttributes(tab);
+              })
+            : null;
+        observer?.observe(tab, { attributes: true, attributeFilter: ["aria-label", "title"] });
+      }
+      applyAttributes(tab);
     };
-  }, [isDocEdge, accent]);
+
+    const scheduleRebind = () => {
+      bindCurrentTab();
+      queueMicrotask(bindCurrentTab);
+      if (typeof requestAnimationFrame === "function") {
+        if (rafId !== null) cancelAnimationFrame(rafId);
+        rafId = requestAnimationFrame(() => {
+          rafId = null;
+          bindCurrentTab();
+        });
+      }
+    };
+
+    bindCurrentTab();
+
+    const disposables = [
+      props.api.onDidTitleChange?.(() => scheduleRebind()),
+      props.api.onDidGroupChange?.(() => scheduleRebind()),
+      props.api.onDidLocationChange?.(() => scheduleRebind()),
+      props.api.onDidActiveChange?.(() => scheduleRebind()),
+      props.api.onDidChangePinned?.(() => scheduleRebind()),
+      props.containerApi?.onDidMovePanel?.((ev) => {
+        if (ev.panel.id === props.api.id) scheduleRebind();
+      }),
+      props.containerApi?.onDidLayoutChange?.(() => scheduleRebind()),
+    ];
+
+    return () => {
+      disposed = true;
+      if (rafId !== null && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(rafId);
+      }
+      for (const d of disposables) d?.dispose();
+      observer?.disconnect();
+      if (boundTab) {
+        if (!props.api.isPinned) {
+          boundTab.classList.remove("dv-tab--pinned");
+        }
+        if (isDocEdge) {
+          boundTab.style.removeProperty("--tab-accent");
+        }
+      }
+    };
+  }, [hoverText, isPinned, isDocEdge, accent, props.api, props.containerApi]);
 
   // Document edge: tag the group root so DocumentEdge.css can style the
   // collapsed strip (Dockview toggles .dv-edge-collapsed on it), expand on

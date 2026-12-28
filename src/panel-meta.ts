@@ -190,6 +190,29 @@ export function getPanelMeta(componentKey: string): PanelMeta | undefined {
   return PANEL_META[componentKey];
 }
 
+/**
+ * Resolve a panel id (exact or cloned `${key}-${suffix}`) to its canonical
+ * component key across `PANEL_META` (plus any optional extra keys such as
+ * chrome accent/glyph maps), preferring exact match then longest prefix.
+ */
+export function resolvePanelMetaKey(id: string, extraKeys?: Iterable<string>): string | undefined {
+  if (Object.prototype.hasOwnProperty.call(PANEL_META, id)) return id;
+  const extras = extraKeys ? [...extraKeys] : [];
+  if (extras.includes(id)) return id;
+  let best: string | undefined;
+  for (const key of Object.keys(PANEL_META)) {
+    if (id.startsWith(`${key}-`) && (!best || key.length > best.length)) {
+      best = key;
+    }
+  }
+  for (const key of extras) {
+    if (id.startsWith(`${key}-`) && (!best || key.length > best.length)) {
+      best = key;
+    }
+  }
+  return best;
+}
+
 export function formatTabHoverText(opts: {
   componentTitle: string;
   bundleTitle?: string;
