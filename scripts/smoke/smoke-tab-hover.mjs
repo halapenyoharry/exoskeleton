@@ -111,7 +111,101 @@ try {
   await page.locator(".panel-picker-btn", { hasText: "json-dyadic" }).first().click();
   await page.waitForTimeout(500);
 
-  // Focus 3D-Inspect so the sibling bundle tab is inactive before reload.
+  // Pinning index-1 tab invokes `api.moveTo` (replacing `.dv-tab`) and partial
+  // `updateParameters({ pinned: true })`. Verify hover title/aria-label survive.
+  const dyadicTab = inspectGroup.locator('.dv-tab[data-tab-panel-id^="json-dyadic"]').first();
+  await dyadicTab.click({ button: "right" });
+  await page.waitForSelector(".dv-context-menu", { state: "visible", timeout: 4000 });
+  await page.locator(".dv-context-menu-item", { hasText: "Pin tab" }).click();
+  await page.waitForTimeout(350);
+
+  const pinnedDyadicInfo = await dyadicTab.evaluate((el) => ({
+    pinned: el.classList.contains("dv-tab--pinned"),
+    tabTitle: el.getAttribute("title"),
+    tabAriaLabel: el.getAttribute("aria-label"),
+  }));
+  console.log("PINNED_DYADIC_TAB:", pinnedDyadicInfo);
+  assert.equal(pinnedDyadicInfo.pinned, true);
+  assert(
+    pinnedDyadicInfo.tabAriaLabel?.startsWith("dyadic showing Berry Thief — "),
+    `Expected pinned tab aria-label to keep "dyadic showing Berry Thief — ", got ${pinnedDyadicInfo.tabAriaLabel}`,
+  );
+  assert.equal(pinnedDyadicInfo.tabTitle, pinnedDyadicInfo.tabAriaLabel);
+
+  // Unpin so json-dyadic stays inactive once inspectTab is focused.
+  await dyadicTab.click({ button: "right" });
+  await page.waitForSelector(".dv-context-menu", { state: "visible", timeout: 4000 });
+  await page.locator(".dv-context-menu-item", { hasText: "Unpin tab" }).click();
+  await page.waitForTimeout(250);
+
+  // Spawn text-viewer and Duplicate it (`text-viewer-<suffix>`) -> verify
+  // cloned id resolves to `PANEL_META["text-viewer"]` with full description.
+  await page.locator('select[aria-label="New view of Berry Thief"]').selectOption("text-viewer");
+  await page.waitForTimeout(500);
+  const textViewerTab = page
+    .locator('.dv-groupview:not(.dv-groupview-edge) .dv-tab[data-tab-panel-id="text-viewer"]')
+    .first();
+  await textViewerTab.click({ button: "right" });
+  await page.waitForSelector(".dv-context-menu", { state: "visible", timeout: 4000 });
+  await page.locator(".dv-context-menu-item", { hasText: "Duplicate" }).click();
+  await page.waitForTimeout(500);
+
+  const clonedTextViewerTab = page
+    .locator('.dv-groupview:not(.dv-groupview-edge) .dv-tab[data-tab-panel-id^="text-viewer-"]')
+    .first();
+  const clonedTextViewerInfo = await clonedTextViewerTab.evaluate((el) => ({
+    panelId: el.getAttribute("data-tab-panel-id"),
+    visibleText: el.querySelector(".dv-default-tab-content")?.textContent?.trim(),
+    tabTitle: el.getAttribute("title"),
+    tabAriaLabel: el.getAttribute("aria-label"),
+  }));
+  console.log("CLONED_TEXT_VIEWER_TAB:", clonedTextViewerInfo);
+  assert.equal(clonedTextViewerInfo.visibleText, "berry-thief");
+  assert(
+    clonedTextViewerInfo.tabAriaLabel?.startsWith(
+      "text-viewer showing Berry Thief — Web-native text viewing panel",
+    ),
+    `Expected cloned text-viewer aria-label to include component & description, got ${clonedTextViewerInfo.tabAriaLabel}`,
+  );
+  assert.equal(clonedTextViewerInfo.tabTitle, clonedTextViewerInfo.tabAriaLabel);
+
+  // Collapse the document edge so split groups have full width for drag-and-drop.
+  await page.locator(".exo-doc-edge .dv-tab", { hasText: "bundles" }).first().click();
+  await page.waitForTimeout(250);
+
+  // Drag cloned text-viewer tab into inspectGroup's tab bar -> verify reparented
+  // `.dv-tab` keeps `title` and `aria-label` intact.
+  const targetTabsContainer = inspectGroup.locator(".dv-tabs-container").first();
+  await clonedTextViewerTab.scrollIntoViewIfNeeded();
+  const srcBox = await clonedTextViewerTab.boundingBox();
+  const dstBox = await targetTabsContainer.boundingBox();
+  assert(srcBox && dstBox, "Expected bounding boxes for tab drag");
+  await clonedTextViewerTab.dragTo(targetTabsContainer, {
+    sourcePosition: { x: Math.min(16, Math.max(4, srcBox.width / 3)), y: srcBox.height / 2 },
+    targetPosition: { x: Math.min(40, Math.max(8, dstBox.width / 2)), y: dstBox.height / 2 },
+  });
+  await page.waitForTimeout(450);
+  const draggedTextViewerTab = inspectGroup
+    .locator('.dv-tab[data-tab-panel-id^="text-viewer-"]')
+    .first();
+  const draggedInfo = await draggedTextViewerTab.evaluate((el) => ({
+    tabTitle: el.getAttribute("title"),
+    tabAriaLabel: el.getAttribute("aria-label"),
+  }));
+  console.log("DRAGGED_TEXT_VIEWER_TAB:", draggedInfo);
+  assert(
+    draggedInfo.tabAriaLabel?.startsWith(
+      "text-viewer showing Berry Thief — Web-native text viewing panel",
+    ),
+    `Expected dragged tab aria-label to persist, got ${draggedInfo.tabAriaLabel}`,
+  );
+  assert.equal(draggedInfo.tabTitle, draggedInfo.tabAriaLabel);
+
+  // Re-expand document edge so reload assertions start with default drawer visible.
+  await page.locator(".exo-doc-edge .dv-tab", { hasText: "bundles" }).first().click();
+  await page.waitForTimeout(250);
+
+  // Focus 3D-Inspect so the sibling bundle tabs are inactive before reload.
   await inspectTab.click();
   await page.waitForTimeout(900);
 

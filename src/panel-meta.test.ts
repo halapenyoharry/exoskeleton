@@ -4,7 +4,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
-import { formatTabHoverText, getPanelMeta, PANEL_META } from "./panel-meta.ts";
+import { formatTabHoverText, getPanelMeta, PANEL_META, resolvePanelMetaKey } from "./panel-meta.ts";
 import { getRegistryEntry, panelRegistry } from "./persistence/default-layout.ts";
 
 const SRC_ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -196,6 +196,20 @@ test("PANEL_META covers every component key in App.tsx", () => {
   assert.ok(keys.length > 20, `Expected App.tsx components map keys, got ${keys.length}`);
   for (const key of keys) {
     assert.ok(PANEL_META[key], `PANEL_META is missing App.tsx component key "${key}"`);
+  }
+});
+
+test("resolvePanelMetaKey resolves exact and cloned ids across every PANEL_META key", () => {
+  assert.equal(resolvePanelMetaKey("text-viewer"), "text-viewer");
+  assert.equal(resolvePanelMetaKey("text-viewer-0ary"), "text-viewer");
+  assert.equal(resolvePanelMetaKey("json-graph3d-inspect-x3f9"), "json-graph3d-inspect");
+  assert.equal(resolvePanelMetaKey("json-graph3d-x3f9"), "json-graph3d");
+  assert.equal(resolvePanelMetaKey("json-graph-x3f9"), "json-graph");
+  assert.equal(resolvePanelMetaKey("does-not-exist-0ary"), undefined);
+
+  for (const key of Object.keys(PANEL_META)) {
+    assert.equal(resolvePanelMetaKey(key), key);
+    assert.equal(resolvePanelMetaKey(`${key}-0ary`), key);
   }
 });
 
