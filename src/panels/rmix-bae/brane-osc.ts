@@ -2,7 +2,192 @@
 // Keeps zero runtime imports of DOM or Tauri modules so `node --test` runs directly.
 
 import type { BraneControlDescriptor, BraneControlValues } from "rmix-brane-audio-environment";
-import { encodeSegment, type OscNode } from "../../osc/describe.ts";
+import { encodeSegment, panelBase, type OscNode } from "../../osc/describe.ts";
+import type { OscArg } from "../../osc/types.ts";
+
+export type BraneModSource = "energy" | "peak";
+
+export interface BraneModRoute {
+  id: string;
+  source: BraneModSource;
+  targetAddress: string;
+  amount: number;
+  base: number;
+  enabled?: boolean;
+}
+
+export function clamp01(value: number): number {
+  if (!Number.isFinite(value) || value <= 0) return 0;
+  if (value >= 1) return 1;
+  return value;
+}
+
+/**
+ * Compute normalized membrane RMS energy and peak displacement (0..1) from a
+ * height-map array in a single allocation-free pass.
+ */
+export function computeMembraneEnergyAndPeak(heights: ArrayLike<number>): {
+  energy: number;
+  peak: number;
+} {
+  const len = heights?.length ?? 0;
+  if (len <= 0) return { energy: 0, peak: 0 };
+
+  let sumSq = 0;
+  let maxAbs = 0;
+  for (let i = 0; i < len; i++) {
+    const raw = heights[i];
+    if (!Number.isFinite(raw)) continue;
+    const abs = raw < 0 ? -raw : raw;
+    if (abs > maxAbs) maxAbs = abs;
+    sumSq += raw * raw;
+  }
+
+  const rms = Math.sqrt(sumSq / len);
+  return {
+    energy: clamp01(rms * 4),
+    peak: clamp01(maxAbs * 1.5),
+  };
+}
+
+/**
+ * Guard modulation route targets: reject empty paths, wildcards, `/brane/*`
+ * broadcasts, `/out/*`, `/mod/*`, paths outside `/exo/panel/`, and any path
+ * targeting the source `rmix-bae` panel's own persisted control params.
+ */
+export function isAllowedModTarget(sourcePanelId: string, targetAddress: string): boolean {
+  if (typeof targetAddress !== "string") return false;
+  const addr = targetAddress.trim();
+  if (!addr.startsWith("/") || addr.endsWith("/") || addr.includes("//")) {
+    return false;
+  }
+  if (/[\s*?[\]{}]/.test(addr)) {
+    return false;
+  }
+
+  if (!addr.startsWith("/exo/panel/")) {
+    return false;
+  }
+
+  const rest = addr.slice("/exo/panel/".length);
+  const segments = rest.split("/");
+  if (segments.length < 2 || segments.some((s) => !s)) return false;
+  const targetSeg = segments[0];
+  const subRoot = segments[1];
+  if (subRoot === "out" || subRoot === "mod") return false;
+
+  const cleanSource = sourcePanelId.trim();
+  if (cleanSource) {
+    const encodedSource = encodeSegment(cleanSource);
+    const ownBase = panelBase(cleanSource);
+    if (targetSeg === encodedSource || addr === ownBase || addr.startsWith(`${ownBase}/`)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function normalizeModRoute(
+  raw: unknown,
+  index = 0,
+  sourcePanelId = "",
+): BraneModRoute | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Record<string, unknown>;
+  const targetAddress = typeof obj.targetAddress === "string" ? obj.targetAddress.trim() : "";
+  if (!isAllowedModTarget(sourcePanelId, targetAddress)) return null;
+
+  const source: BraneModSource | null =
+    obj.source === undefined
+      ? "energy"
+      : obj.source === "energy" || obj.source === "peak"
+        ? obj.source
+        : null;
+  if (!source) return null;
+
+  const amountRaw =
+    typeof obj.amount === "number" && Number.isFinite(obj.amount) ? obj.amount : 0.5;
+  const amount = Math.max(-1, Math.min(1, amountRaw));
+
+  const baseRaw = typeof obj.base === "number" && Number.isFinite(obj.base) ? obj.base : 0;
+  const base = clamp01(baseRaw);
+
+  const rawId = typeof obj.id === "string" ? obj.id.trim() : "";
+  const id = rawId || `route-${index + 1}`;
+  const enabled = typeof obj.enabled === "boolean" ? obj.enabled : true;
+
+  return {
+    id,
+    source,
+    targetAddress,
+    amount,
+    base,
+    enabled,
+  };
+}
+
+export function normalizeModRoutes(raw: unknown, sourcePanelId = ""): BraneModRoute[] {
+  if (!Array.isArray(raw)) return [];
+  const out: BraneModRoute[] = [];
+  const seenIds = new Set<string>();
+  for (let i = 0; i < raw.length; i++) {
+    const normalized = normalizeModRoute(raw[i], i, sourcePanelId);
+    if (!normalized) continue;
+    let id = normalized.id;
+    let suffix = 2;
+    while (seenIds.has(id)) {
+      id = `${normalized.id}-${suffix}`;
+      suffix += 1;
+    }
+    seenIds.add(id);
+    out.push(id === normalized.id ? normalized : { ...normalized, id });
+  }
+  return out;
+}
+
+export function computeModulatedValue(
+  signalValue: number,
+  route: Pick<BraneModRoute, "amount" | "base">,
+  range?: { min?: number; max?: number },
+): number {
+  const sig = clamp01(signalValue);
+  const norm = clamp01(route.base + sig * route.amount);
+  const min = typeof range?.min === "number" && Number.isFinite(range.min) ? range.min : 0;
+  const max = typeof range?.max === "number" && Number.isFinite(range.max) ? range.max : 1;
+  if (max <= min) return norm;
+  return min + norm * (max - min);
+}
+
+export function parseBraneModSetArgs(
+  args: OscArg[],
+  currentRoutes: ReadonlyArray<BraneModRoute>,
+  sourcePanelId: string,
+): BraneModRoute[] | null {
+  const first = args[0];
+  if (!first || (first.type !== "string" && first.type !== "char")) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(first.value);
+  } catch {
+    return null;
+  }
+
+  if (Array.isArray(parsed)) {
+    return normalizeModRoutes(parsed, sourcePanelId);
+  }
+
+  const single = normalizeModRoute(parsed, currentRoutes.length, sourcePanelId);
+  if (!single) return null;
+
+  const next = [...currentRoutes];
+  const existingIdx = next.findIndex((r) => r.id === single.id);
+  if (existingIdx >= 0) {
+    next[existingIdx] = single;
+  } else {
+    next.push(single);
+  }
+  return next;
+}
 
 /** Strip relative segments after `/brane/` so controls map under `/exo/panel/<id>/...`. */
 export function braneControlSegments(ctrl: BraneControlDescriptor): string[] {
@@ -76,6 +261,7 @@ export function describeBranePanel(
   base: string,
   controls: ReadonlyArray<BraneControlDescriptor>,
   values: BraneControlValues = {},
+  modRoutes: ReadonlyArray<BraneModRoute> = [],
 ): OscNode {
   const cleanBase = base.replace(/\/+$/, "");
   const root: OscNode = {
@@ -104,6 +290,47 @@ export function describeBranePanel(
     if (!cursor.CONTENTS) cursor.CONTENTS = {};
     cursor.CONTENTS[leafSeg] = buildBraneLeafNode(fullPath, ctrl, values);
   }
+
+  if (!root.CONTENTS) root.CONTENTS = {};
+  root.CONTENTS.out = {
+    FULL_PATH: `${cleanBase}/out`,
+    CONTENTS: {
+      energy: {
+        FULL_PATH: `${cleanBase}/out/energy`,
+        DESCRIPTION: "Normalized RMS membrane energy (0..1)",
+        TYPE: "f",
+        RANGE: [{ MIN: 0, MAX: 1 }],
+        VALUE: [0],
+        ACCESS: 1,
+      },
+      peak: {
+        FULL_PATH: `${cleanBase}/out/peak`,
+        DESCRIPTION: "Normalized peak membrane displacement (0..1)",
+        TYPE: "f",
+        RANGE: [{ MIN: 0, MAX: 1 }],
+        VALUE: [0],
+        ACCESS: 1,
+      },
+    },
+  };
+  root.CONTENTS.mod = {
+    FULL_PATH: `${cleanBase}/mod`,
+    CONTENTS: {
+      set: {
+        FULL_PATH: `${cleanBase}/mod/set`,
+        DESCRIPTION: "Replace or upsert modulation routes (JSON array or single route object)",
+        TYPE: "s",
+        VALUE: [JSON.stringify(modRoutes)],
+        ACCESS: 3,
+      },
+      clear: {
+        FULL_PATH: `${cleanBase}/mod/clear`,
+        DESCRIPTION: "Clear all modulation routes",
+        TYPE: "N",
+        ACCESS: 2,
+      },
+    },
+  };
 
   return root;
 }
@@ -134,7 +361,13 @@ export function sanitizeBraneParams(values: BraneControlValues | undefined): Bra
   if (!values || typeof values !== "object") return {};
   const out: BraneControlValues = {};
   for (const [k, v] of Object.entries(values)) {
-    if (k === "recording" || k === "replaying" || k === "audioChannel" || v === undefined) {
+    if (
+      k === "recording" ||
+      k === "replaying" ||
+      k === "audioChannel" ||
+      k === "modRoutes" ||
+      v === undefined
+    ) {
       continue;
     }
     if (k === "actuators") {
