@@ -57,6 +57,10 @@ export type RegistryEntry = AddPanelOptions & {
    *  workspace that holds it restores and works, but no picker, menu or
    *  preset offers it any more. */
   deprecated?: true;
+  /** Reads a bundle from the canonical bundle bus via `useBundleView`, so
+   *  the bundles drawer offers it in "New view…". Kept in sync with panel
+   *  callers by `src/bundle/bundle-view-registry.test.ts`. */
+  bundleView?: true;
 };
 
 /** The full set of panels Exoskeleton knows how to add. Order matters for
@@ -94,6 +98,7 @@ export const panelRegistry: RegistryEntry[] = [
     title: "text-viewer",
     position: { referencePanel: "editor", direction: "within" },
     introducedAt: 8,
+    bundleView: true,
   },
   {
     id: "tempo-clock",
@@ -135,6 +140,7 @@ export const panelRegistry: RegistryEntry[] = [
     title: "tree",
     position: { referencePanel: "tempo-clock", direction: "right" },
     introducedAt: 5,
+    bundleView: true,
   },
   {
     id: "json-graph",
@@ -142,6 +148,7 @@ export const panelRegistry: RegistryEntry[] = [
     title: "graph",
     position: { referencePanel: "json-tree", direction: "within" },
     introducedAt: 5,
+    bundleView: true,
   },
   {
     id: "json-cytoscape",
@@ -149,6 +156,7 @@ export const panelRegistry: RegistryEntry[] = [
     title: "cyto",
     position: { referencePanel: "json-tree", direction: "within" },
     introducedAt: 5,
+    bundleView: true,
   },
   {
     id: "json-graph3d",
@@ -156,6 +164,7 @@ export const panelRegistry: RegistryEntry[] = [
     title: "3d",
     position: { referencePanel: "json-tree", direction: "within" },
     introducedAt: 5,
+    bundleView: true,
   },
   {
     id: "json-circles",
@@ -163,6 +172,7 @@ export const panelRegistry: RegistryEntry[] = [
     title: "circles",
     position: { referencePanel: "json-tree", direction: "within" },
     introducedAt: 5,
+    bundleView: true,
   },
   {
     id: "json-mass",
@@ -170,6 +180,7 @@ export const panelRegistry: RegistryEntry[] = [
     title: "mass",
     position: { referencePanel: "json-tree", direction: "within" },
     introducedAt: 5,
+    bundleView: true,
   },
   // v6 — json-dyadic: categorical viewer for TopoThink dyadic JSON.
   // First panel in the json-* group that respects the four-category edge
@@ -183,6 +194,7 @@ export const panelRegistry: RegistryEntry[] = [
     title: "dyadic",
     position: { referencePanel: "json-tree", direction: "within" },
     introducedAt: 6,
+    bundleView: true,
   },
   // v11 — json-graph3d-inspect: reading-oriented sibling of json-graph3d.
   // Text-sprite nodes, inline edge roles, category colors, containment hulls.
@@ -192,6 +204,7 @@ export const panelRegistry: RegistryEntry[] = [
     title: "3D-Inspect",
     position: { referencePanel: "json-graph3d", direction: "within" },
     introducedAt: 11,
+    bundleView: true,
   },
   // v9 — topology-extract: ingestion furnace for the info2topo pipeline.
   // Takes source text, runs AI extraction, and puts the normalized-dyadic
@@ -267,6 +280,7 @@ export const panelRegistry: RegistryEntry[] = [
     title: "attention",
     position: { referencePanel: "json-tree", direction: "within" },
     introducedAt: 8,
+    bundleView: true,
   },
   // json-cosmos: cosmos.gl GPU force graph for big documents. Not auto-added:
   // reach it via the ⊞ menu, the + picker, or the Everything preset.
@@ -275,6 +289,7 @@ export const panelRegistry: RegistryEntry[] = [
     component: "json-cosmos",
     title: "cosmos",
     introducedAt: 11,
+    bundleView: true,
   },
   // procedural-image: one panel that loads any generator from
   // src/panels/procedural-image/generators (greeble fill / graph first /
@@ -288,6 +303,7 @@ export const panelRegistry: RegistryEntry[] = [
     component: "json-containment",
     title: "containment",
     introducedAt: 12,
+    bundleView: true,
   },
   {
     id: "procedural-image",
@@ -305,6 +321,7 @@ export const panelRegistry: RegistryEntry[] = [
     title: "textual-graph",
     position: { referencePanel: "json-tree", direction: "within" },
     introducedAt: 12,
+    bundleView: true,
   },
   // pipeline-graph: draws a src-bundle's ordered steps (precedes / feeds_into),
   // containment phases (front doors, shared middle, bundle writer), and actors
@@ -315,6 +332,7 @@ export const panelRegistry: RegistryEntry[] = [
     title: "pipeline graph",
     position: { referencePanel: "json-tree", direction: "within" },
     introducedAt: 12,
+    bundleView: true,
   },
   // rmix-bae: 2D wave-equation membrane audio and visual environment hosted
   // directly as an ES module (one brane per panel instance, shared Web Audio
@@ -575,6 +593,7 @@ export function addRegistryPanel(
     capabilities: _cap,
     autoAdd: _auto,
     deprecated: _dep,
+    bundleView: _bv,
     position: registryPosition,
     floating: _f,
     ...base
