@@ -52,6 +52,7 @@ function makeFakeSynthContext() {
   const createdShapers: SynthWaveShaperLike[] = [];
   const createdDelays: SynthDelayLike[] = [];
   const createdConvolvers: SynthConvolverLike[] = [];
+  const createdBufferSources: (SynthBufferSourceLike & { connections: AudioNodeLike[] })[] = [];
 
   function makeParam(initial: number): AudioParamLike {
     return {
@@ -103,6 +104,7 @@ function makeFakeSynthContext() {
     readonly createdShapers: typeof createdShapers;
     readonly createdDelays: typeof createdDelays;
     readonly createdConvolvers: typeof createdConvolvers;
+    readonly createdBufferSources: typeof createdBufferSources;
   } = {
     get state() {
       return state;
@@ -124,6 +126,7 @@ function makeFakeSynthContext() {
     createdShapers,
     createdDelays,
     createdConvolvers,
+    createdBufferSources,
     async resume() {
       state = "running";
     },
@@ -203,13 +206,14 @@ function makeFakeSynthContext() {
       } as unknown as AudioBuffer;
     },
     createBufferSource() {
-      const src: SynthBufferSourceLike = {
+      const src: SynthBufferSourceLike & { connections: AudioNodeLike[] } = {
         ...makeNode(),
         buffer: null,
         loop: false,
         start() {},
         stop() {},
       };
+      createdBufferSources.push(src);
       return src;
     },
   };
@@ -423,4 +427,303 @@ test("createSynthEngine handles polyphony, continuous setVoice glide, hostAudio 
 
   releaseSynth();
   assert.equal(bus.synthCount(), 0);
+});
+
+test("regression 1: destroyVoiceNodes disconnects incoming noiseSource and lfoOsc edges", async () => {
+  const fakeCtx = makeFakeSynthContext();
+  await fakeCtx.resume();
+  const bus = createHostAudioBus(() => fakeCtx);
+  const engine = createSynthEngine(DEFAULT_SYNTH_PATCH, {
+    ensureContext: () => fakeCtx,
+    getChannelInput: (ch) => bus.getChannelInput(ch),
+  });
+
+  engine.noteOn(60, 100);
+  const lfoOsc = fakeCtx.createdOscs[0];
+  const noiseSrc = fakeCtx.createdBufferSources[0];
+  assert.ok(lfoOsc.connections.length >= 2, "LFO must connect to voice pitch & filter gains");
+  assert.equal(noiseSrc.connections.length, 1, "noiseSource must connect to voice noiseGain");
+
+  engine.noteOff(60);
+  assert.equal(lfoOsc.connections.length, 0, "LFO edges must disconnect when voice is destroyed");
+  assert.equal(
+    noiseSrc.connections.length,
+    0,
+    "noiseSource edge must disconnect when voice is destroyed",
+  );
+
+  engine.dispose();
+});
+
+test("regression 2: dispose tears down in-flight releasing voices immediately", async () => {
+  const base = makeFakeSynthContext();
+  await base.resume();
+  const deferredOscs: { stopCalls: number[]; connections: AudioNodeLike[] }[] = [];
+  const asyncCtx: SynthAudioContextLike = {
+    get state() {
+      return base.state;
+    },
+    get currentTime() {
+      return base.currentTime;
+    },
+    sampleRate: base.sampleRate,
+    destination: base.destination,
+    resume: () => base.resume(),
+    createGain: () => base.createGain(),
+    createBiquadFilter: () => base.createBiquadFilter?.() as SynthBiquadFilterLike,
+    createWaveShaper: () => base.createWaveShaper?.() as SynthWaveShaperLike,
+    createDelay: () => base.createDelay?.() as SynthDelayLike,
+    createConvolver: () => base.createConvolver?.() as SynthConvolverLike,
+    createBuffer: (c, l, s) => base.createBuffer?.(c, l, s) as AudioBuffer,
+    createBufferSource: () => base.createBufferSource?.() as SynthBufferSourceLike,
+    createOscillator() {
+      const osc = base.createOscillator();
+      const rec = { stopCalls: [] as number[], connections: [] as AudioNodeLike[] };
+      deferredOscs.push(rec);
+      return {
+        ...osc,
+        connect(dest: AudioNodeLike) {
+          rec.connections.push(dest);
+          return osc.connect(dest);
+        },
+        disconnect(dest?: AudioNodeLike) {
+          if (!dest) rec.connections.length = 0;
+          else {
+            const idx = rec.connections.indexOf(dest);
+            if (idx >= 0) rec.connections.splice(idx, 1);
+          }
+          osc.disconnect(dest);
+        },
+        // Do NOT invoke onended synchronously when scheduled in future
+        stop(when = 0) {
+          rec.stopCalls.push(when);
+        },
+      };
+    },
+  };
+
+  const bus = createHostAudioBus(() => asyncCtx);
+  const engine = createSynthEngine(
+    { ...DEFAULT_SYNTH_PATCH, ampRelease: 2.0, filterRelease: 2.0 },
+    {
+      ensureContext: () => asyncCtx,
+      getChannelInput: (ch) => bus.getChannelInput(ch),
+    },
+  );
+
+  engine.noteOn(64, 100);
+  assert.equal(engine.getActiveVoiceCount(), 1);
+
+  // Release enters releasingVoices with a long release timer (onended hasn't fired yet)
+  engine.noteOff(64);
+  assert.equal(engine.getActiveVoiceCount(), 0);
+  const voiceOsc = deferredOscs[1]; // index 0 is global LFO
+  assert.ok(voiceOsc.connections.length > 0, "releasing voice still connected until timer/onended");
+
+  // dispose() must cancel the timer and tear down the releasing voice immediately
+  engine.dispose();
+  assert.equal(
+    voiceOsc.connections.length,
+    0,
+    "dispose must disconnect releasing voice immediately",
+  );
+  assert.ok(voiceOsc.stopCalls.length >= 2, "dispose must issue immediate stop on releasing voice");
+});
+
+test("regression 3: suspended AudioContext cancels released/reset/disposed voices and coalesces setVoice", async () => {
+  const base = makeFakeSynthContext();
+  const pendingResumes: (() => void)[] = [];
+  let resumeCalls = 0;
+  const suspendedCtx: SynthAudioContextLike = {
+    get state() {
+      return base.state;
+    },
+    get currentTime() {
+      return base.currentTime;
+    },
+    sampleRate: base.sampleRate,
+    destination: base.destination,
+    resume() {
+      resumeCalls += 1;
+      return new Promise<void>((resolve) => {
+        pendingResumes.push(() => {
+          void base.resume().then(resolve);
+        });
+      });
+    },
+    createGain: () => base.createGain(),
+    createOscillator: () => base.createOscillator(),
+    createBiquadFilter: () => base.createBiquadFilter?.() as SynthBiquadFilterLike,
+    createWaveShaper: () => base.createWaveShaper?.() as SynthWaveShaperLike,
+    createDelay: () => base.createDelay?.() as SynthDelayLike,
+    createConvolver: () => base.createConvolver?.() as SynthConvolverLike,
+    createBuffer: (c, l, s) => base.createBuffer?.(c, l, s) as AudioBuffer,
+    createBufferSource: () => base.createBufferSource?.() as SynthBufferSourceLike,
+  };
+
+  const bus = createHostAudioBus(() => suspendedCtx);
+  const engine = createSynthEngine(DEFAULT_SYNTH_PATCH, {
+    ensureContext: () => suspendedCtx,
+    getChannelInput: (ch) => bus.getChannelInput(ch),
+  });
+
+  // Case A: noteOn + noteOff before resume() resolves -> 0 voices launched
+  engine.noteOn(60, 100);
+  engine.noteOff(60);
+
+  // Case B: multiple setVoice(1, true, ...) while suspended coalesce to latest params
+  engine.setVoice(1, true, 60, 0.4, 0.2);
+  engine.setVoice(1, true, 69, 0.95, 0.85);
+
+  // Case C: setVoice(2, true, ...) then setVoice(2, false, ...) before resume() -> cancelled
+  engine.setVoice(2, true, 62, 0.8, 0.5);
+  engine.setVoice(2, false, 62, 0, 0.5);
+
+  assert.equal(base.createdOscs.length, 1, "only global LFO osc created while suspended");
+  for (const fn of pendingResumes) fn();
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+
+  assert.equal(
+    resumeCalls,
+    3,
+    "second setVoice(1) coalesced so only 3 resume() calls were scheduled",
+  );
+  assert.equal(engine.getActiveVoiceCount(), 1, "only coalesced voice 1 should launch");
+  // LFO (0) + voice 1 (osc1, osc1b, osc2) = 4 total oscillators
+  assert.equal(base.createdOscs.length, 4);
+  assert.ok(
+    Math.abs(base.createdOscs[1].frequency.value - 440) < 1e-3,
+    "coalesced midi=69 (440 Hz)",
+  );
+  engine.dispose();
+
+  // Case D: allNotesOff and dispose while suspended abort pending launches
+  const base2 = makeFakeSynthContext();
+  const pendingResumes2: (() => void)[] = [];
+  const suspendedCtx2: SynthAudioContextLike = {
+    get state() {
+      return base2.state;
+    },
+    get currentTime() {
+      return base2.currentTime;
+    },
+    sampleRate: base2.sampleRate,
+    destination: base2.destination,
+    resume: () =>
+      new Promise<void>((resolve) => {
+        pendingResumes2.push(() => {
+          void base2.resume().then(resolve);
+        });
+      }),
+    createGain: () => base2.createGain(),
+    createOscillator: () => base2.createOscillator(),
+  };
+  const bus2 = createHostAudioBus(() => suspendedCtx2);
+  const engine2 = createSynthEngine(DEFAULT_SYNTH_PATCH, {
+    ensureContext: () => suspendedCtx2,
+    getChannelInput: (ch) => bus2.getChannelInput(ch),
+  });
+  engine2.noteOn(65, 100);
+  engine2.allNotesOff();
+  engine2.noteOn(67, 100);
+  engine2.dispose();
+  for (const fn of pendingResumes2) fn();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(engine2.getActiveVoiceCount(), 0);
+  assert.equal(
+    base2.createdOscs.length,
+    1,
+    "no voice oscillators should launch after allNotesOff/dispose",
+  );
+});
+
+test("regression 4: non-finite (NaN / Infinity) inputs are ignored or safely clamped", async () => {
+  const fakeCtx = makeFakeSynthContext();
+  await fakeCtx.resume();
+  const scheduledValues: number[] = [];
+  const origCreateGain = fakeCtx.createGain.bind(fakeCtx);
+  fakeCtx.createGain = () => {
+    const g = origCreateGain();
+    const origSet = g.gain.setValueAtTime.bind(g.gain);
+    const origLin = g.gain.linearRampToValueAtTime.bind(g.gain);
+    g.gain.setValueAtTime = (v: number, t: number) => {
+      scheduledValues.push(v);
+      origSet(v, t);
+    };
+    g.gain.linearRampToValueAtTime = (v: number, t: number) => {
+      scheduledValues.push(v);
+      origLin(v, t);
+    };
+    return g;
+  };
+
+  const bus = createHostAudioBus(() => fakeCtx);
+  const engine = createSynthEngine(DEFAULT_SYNTH_PATCH, {
+    ensureContext: () => fakeCtx,
+    getChannelInput: (ch) => bus.getChannelInput(ch),
+  });
+
+  engine.noteOn(Number.NaN, Number.NaN);
+  engine.noteOn(Number.POSITIVE_INFINITY, 100);
+  engine.noteOff(Number.NaN);
+  engine.setVoice(Number.NaN, true, 60, 0.8, 0.5);
+  engine.setVoice(0, true, Number.NaN, 0.8, 0.5);
+  engine.setVoice(0, true, Number.POSITIVE_INFINITY, 0.8, 0.5);
+  assert.equal(engine.getActiveVoiceCount(), 0);
+
+  // Finite note/voice with NaN velocity/amplitude/timbre falls back cleanly with zero NaNs scheduled
+  engine.noteOn(60, Number.NaN);
+  engine.setVoice(1, true, 64, Number.NaN, Number.POSITIVE_INFINITY);
+  assert.equal(engine.getActiveVoiceCount(), 2);
+  assert.equal(
+    scheduledValues.every((v) => Number.isFinite(v)),
+    true,
+    "AudioParam methods must never receive NaN or Infinity",
+  );
+
+  engine.dispose();
+});
+
+test("regression 5: ensureGraph initializes masterGain and monitorGain synchronously with zero transient", async () => {
+  const fakeCtx = makeFakeSynthContext();
+  await fakeCtx.resume();
+  const initialValuesAtConnect: { value: number; connectedToDest: boolean }[] = [];
+  const origCreateGain = fakeCtx.createGain.bind(fakeCtx);
+  fakeCtx.createGain = () => {
+    const g = origCreateGain();
+    const origConnect = g.connect.bind(g);
+    g.connect = (dest: AudioNodeLike) => {
+      initialValuesAtConnect.push({
+        value: g.gain.value,
+        connectedToDest: dest === fakeCtx.destination,
+      });
+      return origConnect(dest);
+    };
+    return g;
+  };
+
+  const bus = createHostAudioBus(() => fakeCtx);
+  const engine = createSynthEngine(
+    { ...DEFAULT_SYNTH_PATCH, volume: 0, monitor: false },
+    {
+      ensureContext: () => fakeCtx,
+      getChannelInput: (ch) => bus.getChannelInput(ch),
+    },
+  );
+
+  engine.noteOn(60, 127);
+
+  // monitorGain connected directly to destination must already have value === 0 at connect time
+  const destMonitors = initialValuesAtConnect.filter((e) => e.connectedToDest);
+  assert.equal(destMonitors.length, 1);
+  assert.equal(destMonitors[0].value, 0, "monitorGain must be 0 before connecting to destination");
+
+  // masterGain (connected before outputMix / delay / reverb) must also have value === 0 at connect time
+  // Gain order in ensureGraph: [0]=voiceSumGain(0.85), [1]=masterGain(0), ...
+  assert.equal(initialValuesAtConnect[1]?.value, 0, "masterGain must be 0 before connecting");
+
+  engine.dispose();
 });

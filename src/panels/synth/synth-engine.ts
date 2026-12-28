@@ -248,6 +248,18 @@ export function createSynthEngine(
   let noiseSource: SynthBufferSourceLike | null = null;
 
   const voices = new Map<string, ActiveVoice>();
+  const releasingVoices = new Set<ActiveVoice>();
+  const pendingVoices = new Map<
+    string,
+    {
+      gen: number;
+      midiFloat: number;
+      velocityScale: number;
+      amplitude: number;
+      timbre: number;
+    }
+  >();
+  let voiceGen = 0;
   let voiceOrder = 0;
   let lastNoteFreq: number | null = null;
   let cachedWave: PeriodicWave | null = null;
@@ -279,10 +291,13 @@ export function createSynthEngine(
     ctx = audioCtx;
 
     if (!voiceSumGain) {
+      const eff = computeEffectiveParams(patch);
+
       voiceSumGain = audioCtx.createGain();
       voiceSumGain.gain.value = 0.85;
 
       masterGain = audioCtx.createGain();
+      masterGain.gain.value = clamp01(patch.volume) * 0.42;
       outputMix = audioCtx.createGain();
       outputMix.gain.value = 1;
 
@@ -302,8 +317,11 @@ export function createSynthEngine(
       // Delay FX send
       if (typeof audioCtx.createDelay === "function") {
         delaySendGain = audioCtx.createGain();
+        delaySendGain.gain.value = eff.delayMix * 0.6;
         delayNode = audioCtx.createDelay(1.5);
+        delayNode.delayTime.value = patch.delayTime;
         delayFeedbackGain = audioCtx.createGain();
+        delayFeedbackGain.gain.value = patch.delayFeedback;
         masterGain.connect(delaySendGain);
         delaySendGain.connect(delayNode);
         delayNode.connect(delayFeedbackGain);
@@ -314,6 +332,7 @@ export function createSynthEngine(
       // Reverb FX send
       if (typeof audioCtx.createConvolver === "function") {
         reverbSendGain = audioCtx.createGain();
+        reverbSendGain.gain.value = eff.reverbMix * 0.55;
         convolverNode = audioCtx.createConvolver();
         const ir = makeImpulseBuffer(audioCtx, patch.reverbDecay);
         if (ir) convolverNode.buffer = ir;
@@ -328,6 +347,7 @@ export function createSynthEngine(
       outputMix.connect(busSendGain);
 
       monitorGain = audioCtx.createGain();
+      monitorGain.gain.value = patch.monitor ? 1 : 0;
       outputMix.connect(monitorGain);
       monitorGain.connect(audioCtx.destination);
 
@@ -494,9 +514,31 @@ export function createSynthEngine(
   }
 
   function destroyVoiceNodes(v: ActiveVoice) {
+    releasingVoices.delete(v);
     if (v.releaseTimer !== undefined) {
       clearTimeout(v.releaseTimer);
       v.releaseTimer = undefined;
+    }
+    if (v.noiseGain) {
+      try {
+        noiseSource?.disconnect(v.noiseGain);
+      } catch {
+        /* ignore */
+      }
+    }
+    if (v.lfoPitchGain) {
+      try {
+        lfoOsc?.disconnect(v.lfoPitchGain);
+      } catch {
+        /* ignore */
+      }
+    }
+    if (v.lfoFilterGain) {
+      try {
+        lfoOsc?.disconnect(v.lfoFilterGain);
+      } catch {
+        /* ignore */
+      }
     }
     const oscs = [v.osc1, v.osc1b, v.osc2].filter(Boolean) as OscillatorNodeLike[];
     for (const o of oscs) {
@@ -537,6 +579,7 @@ export function createSynthEngine(
   }
 
   function releaseVoiceKey(key: string, immediate = false) {
+    pendingVoices.delete(key);
     const v = voices.get(key);
     if (!v) return;
     voices.delete(key);
@@ -547,6 +590,7 @@ export function createSynthEngine(
     }
 
     v.releasing = true;
+    releasingVoices.add(v);
     const now = ctx.currentTime;
     const ampRel = Math.max(0.012, patch.ampRelease);
     const fltRel = Math.max(0.012, patch.filterRelease);
@@ -571,12 +615,14 @@ export function createSynthEngine(
       return;
     }
 
-    v.releaseTimer = setTimeout(
-      () => {
-        destroyVoiceNodes(v);
-      },
-      Math.ceil(stopDelay * 1000) + 40,
-    );
+    if (releasingVoices.has(v)) {
+      v.releaseTimer = setTimeout(
+        () => {
+          destroyVoiceNodes(v);
+        },
+        Math.ceil(stopDelay * 1000) + 40,
+      );
+    }
   }
 
   function stealVoiceIfFull() {
@@ -606,7 +652,12 @@ export function createSynthEngine(
     if (!ensureGraph() || !ctx || !voiceSumGain) return;
     const audioCtx = ctx;
 
-    const launch = () => {
+    const launch = (
+      launchMidi: number,
+      launchVelScale: number,
+      launchAmp: number,
+      launchTimbre: number,
+    ) => {
       if (disposed || !voiceSumGain) return;
       if (voices.has(key)) {
         releaseVoiceKey(key, true);
@@ -615,7 +666,7 @@ export function createSynthEngine(
 
       const now = audioCtx.currentTime;
       const eff = computeEffectiveParams(patch);
-      const targetFreq = midiToFrequency(midiFloat);
+      const targetFreq = midiToFrequency(launchMidi);
       const startFreq = patch.glide > 0.002 && lastNoteFreq !== null ? lastNoteFreq : targetFreq;
       lastNoteFreq = targetFreq;
 
@@ -645,10 +696,10 @@ export function createSynthEngine(
       ringDepthGain.connect(ringGain.gain as unknown as AudioNodeLike);
 
       const exprGain = audioCtx.createGain();
-      exprGain.gain.setValueAtTime(clamp01(amplitude), now);
+      exprGain.gain.setValueAtTime(clamp01(launchAmp), now);
 
       const ampGain = audioCtx.createGain();
-      const peakAmp = Math.max(0.02, velocityScale) * 0.45;
+      const peakAmp = Math.max(0.02, launchVelScale) * 0.45;
       const sustainAmp = Math.max(0.0001, peakAmp * patch.ampSustain);
       ampGain.gain.setValueAtTime(0, now);
       ampGain.gain.linearRampToValueAtTime(peakAmp, now + Math.max(0.002, patch.ampAttack));
@@ -717,10 +768,10 @@ export function createSynthEngine(
 
       const voice: ActiveVoice = {
         key,
-        midiFloat,
-        velocityScale,
-        amplitude,
-        timbre,
+        midiFloat: launchMidi,
+        velocityScale: launchVelScale,
+        amplitude: launchAmp,
+        timbre: launchTimbre,
         releasing: false,
         createdAt: ++voiceOrder,
         osc1,
@@ -740,7 +791,15 @@ export function createSynthEngine(
         lfoFilterGain,
       };
 
-      updateVoiceTimbreAndPitch(voice, midiFloat, amplitude, timbre, now, eff, patch.glide > 0.002);
+      updateVoiceTimbreAndPitch(
+        voice,
+        launchMidi,
+        launchAmp,
+        launchTimbre,
+        now,
+        eff,
+        patch.glide > 0.002,
+      );
 
       osc1.onended = () => {
         if (!voices.has(key)) {
@@ -755,21 +814,39 @@ export function createSynthEngine(
     };
 
     if (audioCtx.state === "suspended") {
+      const existingPending = pendingVoices.get(key);
+      if (existingPending) {
+        existingPending.midiFloat = midiFloat;
+        existingPending.velocityScale = velocityScale;
+        existingPending.amplitude = amplitude;
+        existingPending.timbre = timbre;
+        return;
+      }
+      const gen = ++voiceGen;
+      pendingVoices.set(key, { gen, midiFloat, velocityScale, amplitude, timbre });
       void audioCtx
         .resume()
-        .then(launch)
+        .then(() => {
+          const pending = pendingVoices.get(key);
+          if (!pending || pending.gen !== gen || disposed) return;
+          pendingVoices.delete(key);
+          launch(pending.midiFloat, pending.velocityScale, pending.amplitude, pending.timbre);
+        })
         .catch(() => {
-          /* browser awaiting user gesture */
+          const pending = pendingVoices.get(key);
+          if (pending?.gen === gen) pendingVoices.delete(key);
         });
     } else {
-      launch();
+      pendingVoices.delete(key);
+      launch(midiFloat, velocityScale, amplitude, timbre);
     }
   }
 
   function noteOn(midi: number, velocity = 100) {
     if (disposed || !Number.isFinite(midi)) return;
+    const safeVel = Number.isFinite(velocity) ? velocity : 100;
     const rounded = Math.max(0, Math.min(127, Math.round(midi)));
-    const velScale = Math.max(1, Math.min(127, velocity)) / 127;
+    const velScale = Math.max(1, Math.min(127, safeVel)) / 127;
     startVoice(`m:${rounded}`, rounded, velScale, 1, 0.5);
   }
 
@@ -786,15 +863,16 @@ export function createSynthEngine(
     amplitude: number,
     timbre: number,
   ) {
-    if (disposed) return;
+    if (disposed || !Number.isFinite(voiceId)) return;
     const key = `v:${Math.max(0, Math.round(voiceId))}`;
     if (!gate) {
       releaseVoiceKey(key);
       return;
     }
+    if (!Number.isFinite(midiFloat)) return;
     const clampedMidi = clampRange(midiFloat, 12, 120);
-    const clampedAmp = clamp01(amplitude);
-    const clampedTimbre = clamp01(timbre);
+    const clampedAmp = clamp01(Number.isFinite(amplitude) ? amplitude : 0.8);
+    const clampedTimbre = clamp01(Number.isFinite(timbre) ? timbre : 0.5);
 
     const existing = voices.get(key);
     if (existing && !existing.releasing && ctx) {
@@ -816,10 +894,17 @@ export function createSynthEngine(
   }
 
   function allNotesOff(immediate = false) {
+    pendingVoices.clear();
     for (const key of [...voices.keys()]) {
       releaseVoiceKey(key, immediate);
     }
     voices.clear();
+    if (immediate) {
+      for (const rv of [...releasingVoices]) {
+        destroyVoiceNodes(rv);
+      }
+      releasingVoices.clear();
+    }
   }
 
   function updatePatch(next: Partial<SynthPatch>) {
