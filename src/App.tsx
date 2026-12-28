@@ -112,6 +112,9 @@ const TextViewerPanel = lazy(() => import("./panels/text-viewer/TextViewerPanel"
 const RmixBaePanel = lazy(() => import("./panels/rmix-bae/RmixBaePanel"));
 const WheelzPanel = lazy(() => import("./panels/wheelz/WheelzPanel"));
 const SynthPanel = lazy(() => import("./panels/synth/SynthPanel"));
+const ExpressivePlayerPanel = lazy(
+  () => import("./panels/expressive-player/ExpressivePlayerPanel"),
+);
 
 function lazyPanel(Component: React.ComponentType<any>, accent: string) {
   const Wrapped = exoPanel(Component, accent);
@@ -171,6 +174,7 @@ const components = {
   "rmix-bae": lazyPanel(RmixBaePanel, "var(--accent-rmix-bae)"),
   wheelz: lazyPanel(WheelzPanel, "var(--accent-wheelz)"),
   synth: lazyPanel(SynthPanel, "var(--accent-synth)"),
+  "expressive-player": lazyPanel(ExpressivePlayerPanel, "var(--accent-expressive-player)"),
 };
 
 // Persistence backend for this runtime: the Tauri store in the desktop app,

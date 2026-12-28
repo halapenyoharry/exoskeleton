@@ -189,6 +189,11 @@ export const PANEL_META: Record<string, PanelMeta> = {
     description:
       "Pure Web Audio polyphonic synthesizer with dual morphing oscillators, FM/ring mod, resonant multimode filter with dedicated envelope, LFO, drive, stereo delay and reverb, plain-word macros up front, deeper R3 sound-design panels, and OSC/expression input outputting to hostAudio.",
   },
+  "expressive-player": {
+    title: "player",
+    description:
+      "Continuous slide and theremin X/Y performance surface with scale snapping, cross-destination glide, multi-touch, QWERTY keyboard play, destination routing (synth, rmix-BAE, or OSC), and a live hostAudio oscilloscope.",
+  },
 };
 
 export function getPanelMeta(componentKey: string): PanelMeta | undefined {
