@@ -1,16 +1,18 @@
-// Pure OSCQuery-shaped description and incoming OSC dispatch helpers for `wheelz`.
-// Keeps zero DOM/React imports so `node --experimental-strip-types --test` imports it directly.
+// Pure OSCQuery-shaped description and incoming OSC dispatch helpers for the
+// audio player (`component: "wheelz"`). Keeps zero DOM/React imports so
+// `node --experimental-strip-types --test` imports it directly.
 
 import { argsToValue, findNode, type OscNode } from "../../osc/describe.ts";
 import type { OscArg } from "../../osc/types.ts";
-import type { WheelzView } from "./wheelz-client.ts";
+
+export const VALID_AUDIO_CHANNELS = ["main", "aux", "voice"] as const;
 
 export interface WheelzOscState {
   playing: boolean;
   volume: number;
   braneDrive: number;
   monitor: boolean;
-  view: WheelzView;
+  loop: boolean;
   audioChannel: string;
   trackIndex: number;
   trackCount: number;
@@ -23,7 +25,7 @@ export type WheelzOscCommand =
   | { type: "volume"; value: number }
   | { type: "braneDrive"; value: number }
   | { type: "monitor"; value: boolean }
-  | { type: "view"; value: WheelzView }
+  | { type: "loop"; value: boolean }
   | { type: "audioChannel"; value: string }
   | { type: "next" }
   | { type: "prev" }
@@ -33,14 +35,15 @@ export type WheelzOscCommand =
 export function describeWheelzPanel(base: string, state: WheelzOscState): OscNode {
   const cleanBase = base.replace(/\/+$/, "");
   const maxTrack = Math.max(0, state.trackCount - 1);
-  const maxDuration = Math.max(1, state.durationSeconds);
+  const maxDuration =
+    Number.isFinite(state.durationSeconds) && state.durationSeconds > 0 ? state.durationSeconds : 1;
 
   return {
     FULL_PATH: cleanBase,
     CONTENTS: {
       playing: {
         FULL_PATH: `${cleanBase}/playing`,
-        DESCRIPTION: "Play or pause wheelz audio output",
+        DESCRIPTION: "Play or pause audio output",
         TYPE: "T",
         VALUE: [Boolean(state.playing)],
         ACCESS: 3,
@@ -50,7 +53,7 @@ export function describeWheelzPanel(base: string, state: WheelzOscState): OscNod
         DESCRIPTION: "Local monitor speaker gain (0..1)",
         TYPE: "f",
         RANGE: [{ MIN: 0, MAX: 1 }],
-        EXO_STEP: 0.02,
+        EXO_STEP: 0.01,
         VALUE: [state.volume],
         ACCESS: 3,
       },
@@ -70,19 +73,18 @@ export function describeWheelzPanel(base: string, state: WheelzOscState): OscNod
         VALUE: [Boolean(state.monitor)],
         ACCESS: 3,
       },
-      view: {
-        FULL_PATH: `${cleanBase}/view`,
-        DESCRIPTION: "Player chassis layout (full wheel or compact strip)",
-        TYPE: "s",
-        RANGE: [{ VALS: ["full", "compact"] }],
-        EXO_LABELS: ["Full wheel", "Compact view"],
-        VALUE: [state.view],
+      loop: {
+        FULL_PATH: `${cleanBase}/loop`,
+        DESCRIPTION: "Loop playback of the active track",
+        TYPE: "T",
+        VALUE: [Boolean(state.loop)],
         ACCESS: 3,
       },
       audioChannel: {
         FULL_PATH: `${cleanBase}/audioChannel`,
         DESCRIPTION: "Shared host audio brane bus channel name",
         TYPE: "s",
+        RANGE: [{ VALS: [...VALID_AUDIO_CHANNELS] }],
         VALUE: [state.audioChannel],
         ACCESS: 3,
       },
@@ -100,7 +102,7 @@ export function describeWheelzPanel(base: string, state: WheelzOscState): OscNod
       },
       trackIndex: {
         FULL_PATH: `${cleanBase}/trackIndex`,
-        DESCRIPTION: "Zero-based index of active track or book",
+        DESCRIPTION: "Zero-based index of active track or item",
         TYPE: "i",
         RANGE: [{ MIN: 0, MAX: maxTrack }],
         VALUE: [Math.max(0, Math.min(maxTrack, Math.round(state.trackIndex)))],
@@ -132,6 +134,15 @@ export function parseWheelzOscCommand(
   if (key === "next") return { type: "next" };
   if (key === "prev") return { type: "prev" };
 
+  if (key === "audioChannel") {
+    const arg = args[0];
+    if (!arg || (arg.type !== "string" && arg.type !== "char")) return null;
+    const trimmed = arg.value.trim();
+    return (VALID_AUDIO_CHANNELS as readonly string[]).includes(trimmed)
+      ? { type: "audioChannel", value: trimmed }
+      : null;
+  }
+
   const value = argsToValue(target, args);
   if (value === undefined) return null;
 
@@ -144,12 +155,8 @@ export function parseWheelzOscCommand(
       return typeof value === "number" ? { type: "braneDrive", value } : null;
     case "monitor":
       return { type: "monitor", value: Boolean(value) };
-    case "view":
-      return value === "full" || value === "compact" ? { type: "view", value } : null;
-    case "audioChannel":
-      return typeof value === "string" && value.trim()
-        ? { type: "audioChannel", value: value.trim() }
-        : null;
+    case "loop":
+      return { type: "loop", value: Boolean(value) };
     case "trackIndex":
       return typeof value === "number" ? { type: "trackIndex", value: Math.round(value) } : null;
     case "position":

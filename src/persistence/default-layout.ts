@@ -27,6 +27,7 @@ import { ensureInitialBundle } from "../bundle/sample-bundles.ts";
 import { DEFAULT_SYNTH_PATCH } from "../panels/synth/synth-presets.ts";
 import { DEFAULT_EXPRESSIVE_PLAYER_PARAMS } from "../panels/expressive-player/player-surface.ts";
 import { DEFAULT_CLIP_SEQUENCER_PARAMS } from "../panels/clip-sequencer/sequencer-model.ts";
+import { DEFAULT_WHEELZ_PARAMS } from "../panels/wheelz/wheelz-client.ts";
 import { leaves, pruneRoot, type GridNode, type LeafData } from "./deck.ts";
 import {
   DOCUMENT_EDGE_ID,
@@ -348,12 +349,13 @@ export const panelRegistry: RegistryEntry[] = [
     introducedAt: 12,
     capabilities: ["persistence"],
   },
-  // wheelz: 1st-gen wireframe scroll-wheel and compact audio player feeding
-  // rmix-BAE over the shared host Web Audio bus and OSC.
+  // audio player (id/component "wheelz" preserved for saved layouts & OSC):
+  // simple audio player feeding rmix-BAE over hostAudio and OSC.
   {
     id: "wheelz",
     component: "wheelz",
-    title: "wheelz",
+    title: "audio player",
+    params: DEFAULT_WHEELZ_PARAMS,
     companions: ["rmix-bae"],
     introducedAt: 12,
     capabilities: ["persistence"],
