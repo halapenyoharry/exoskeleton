@@ -156,9 +156,11 @@ test("a picked bundle folder with content beside it reads through readOutside", 
   assert.strictEqual((await resolveNodeText(without, "p")).content, null);
 });
 
-test("a folder with no bundle says so", async () => {
+test("a folder with no bundle in it is shown as the folder it is", async () => {
   const { entries } = folder({ "notes.txt": "hi" });
-  await assert.rejects(loadBundleFromFiles(entries, "Desktop"), /No \.src-bundle or \.topothink/);
+  const b = await loadBundleFromFiles(entries, "Desktop");
+  assert.strictEqual(b.title, "Desktop");
+  assert.strictEqual(await b.resolver?.readText("notes.txt"), "hi");
 });
 
 test("buildBundleEnvelope includes projections and round-trips through bundleFromJsonText intact", async () => {

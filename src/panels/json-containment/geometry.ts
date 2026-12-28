@@ -39,12 +39,10 @@ export function grow(hull: Point[], r: number): Point[] {
 
 /**
  * How far, and which way, to move `b` so that it is `gap` clear of `a`. Both
- * convex. Null when they already are. This is the shortest such move; `wide`
- * above 1 counts moves up and down as longer, so sideways ones win more often.
+ * convex. Null when they already are. This is the shortest such move.
  */
-export function clearance(a: Point[], b: Point[], gap: number, wide = 1): Point | null {
+export function clearance(a: Point[], b: Point[], gap: number): Point | null {
   let least = Number.POSITIVE_INFINITY;
-  let depth = 0;
   let ax = 0;
   let ay = 0;
   for (const poly of [a, b]) {
@@ -74,22 +72,19 @@ export function clearance(a: Point[], b: Point[], gap: number, wide = 1): Point 
       const forward = a1 - b0 + gap;
       const back = b1 - a0 + gap;
       if (forward <= 0 || back <= 0) return null;
-      const cost = 1 + (wide - 1) * Math.abs(ny);
-      if (forward * cost < least) {
-        least = forward * cost;
-        depth = forward;
+      if (forward < least) {
+        least = forward;
         ax = nx;
         ay = ny;
       }
-      if (back * cost < least) {
-        least = back * cost;
-        depth = back;
+      if (back < least) {
+        least = back;
         ax = -nx;
         ay = -ny;
       }
     }
   }
-  return Number.isFinite(least) ? [ax * depth, ay * depth] : null;
+  return Number.isFinite(least) ? [ax * least, ay * least] : null;
 }
 
 /** Where the line from `from` to the centre of `box` meets the box's edge. */

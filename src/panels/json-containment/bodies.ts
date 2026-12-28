@@ -1,35 +1,26 @@
 // Containers as solid things. Pure: no DOM.
 //
 //   A tile is a body. A container is a body too, made of everything it holds:
-//   its shape is worked out from its contents, and moving it moves them.
-//   Bodies side by side in the same container (or side by side outside every
-//   container) never overlap. Two containers that hold the same tile are the
-//   one exception: they overlap round that tile and nowhere else, so an
-//   overlap on screen always means something is shared.
+//   its shape is worked out from its contents, and moving it moves them. The
+//   file is the outermost container, and holds all the rest.
+//   Bodies side by side in the same container never overlap. Two containers
+//   that hold the same tile are the one exception: they overlap round that
+//   tile and nowhere else, so an overlap always means something is shared.
 //   A container is like a bag: pull one thing far enough and the rest comes.
 //   A container's name sits on the middle of its top edge.
 //
-// Nothing pulls on anything after the first layout. A body moves when it is
-// dragged or when something dragged needs the room, and is otherwise left
-// where it was. That is the feel of ~/Projects/zero-friction-image-browser,
-// where tiles make way for each other, carried up to containers.
-import { hierarchy, pack } from "d3";
+// It starts packed: equal tiles in rows, containers as blocks among them,
+// shaped to fill the pane. After that a body moves when it is dragged or
+// when something dragged needs the room, and is otherwise left where it was.
+// That is ~/Projects/zero-friction-image-browser, with containers.
 import { type Box, clearance, corners, grow, hullOf, type Point, roundedPath } from "./geometry.ts";
-import type { ContainmentModel, Tile } from "./model.ts";
+import type { Container, ContainmentModel } from "./model.ts";
+import { packToAspect, type Rect } from "./pack.ts";
 
 export interface Body extends Box {
   id: string;
-  tile: Tile;
-}
-
-/** An open container. Several containment edges with one container are one group. */
-export interface Group {
-  id: string;
-  label: string;
-  /** The containment edges it stands for; the first gives it its colour. */
-  edgeIds: string[];
-  predicates: string[];
-  held: number;
+  /** A closed container stands where its name was: by the middle of its top edge. */
+  folded: boolean;
 }
 
 interface Item {
@@ -37,7 +28,7 @@ interface Item {
   body: Body;
   parent: Item | null;
   children: Item[];
-  group: Group | null;
+  group: Container | null;
   /** Every tile in the shape, itself included. */
   tiles: Set<string>;
   /** Tiles in the shape whose own place is in some other container. */
@@ -52,9 +43,13 @@ interface Item {
 export interface Field {
   bodies: Body[];
   body(id: string): Body | undefined;
-  /** Outer containers first. */
-  groups: Group[];
   pathOf(groupId: string): string;
+  /** Make a tile another size; its neighbours give way. */
+  resize(id: string, size: number): void;
+  /** The outline of the file: x0, y0, x1, y1. */
+  extent(): [number, number, number, number];
+  /** Where things are, in the form `seed` takes. */
+  places(): Map<string, Point>;
   /** The tiles that move when this one, or this container, is moved. */
   carriedBy(id: string): ReadonlySet<string>;
   grab(id: string): void;
@@ -68,52 +63,50 @@ export interface Field {
   offsets(): Map<string, Point>;
 }
 
-const GAP = 9;
-const RIM = 13;
+const GAP = 6;
+const RIM = 12;
 const ROUNDS = 5;
 /** How far a tile can be pulled from the rest of its container before the rest follows. */
 const GIVE = 70;
 
+export interface Start {
+  /** Where things are. One not in here is placed by the packing. */
+  seed?: ReadonlyMap<string, Point>;
+  /** What `offsets` gave when a thing was last seen. */
+  remembered?: ReadonlyMap<string, Point>;
+  /** Width over height of the pane to fill. */
+  aspect?: number;
+}
+
 export function createField(
   model: ContainmentModel,
-  sizeOf: (tile: Tile) => { w: number; h: number },
-  /** Where tiles are. A tile not in here is placed by the layout. */
-  seed: ReadonlyMap<string, Point> = new Map(),
-  /** What `offsets` gave when a tile was last seen. */
-  remembered: ReadonlyMap<string, Point> = new Map(),
+  sizeOf: (id: string, container: boolean) => { w: number; h: number },
+  { seed = new Map(), remembered = new Map(), aspect = 1.5 }: Start = {},
 ): Field {
   // ---- what holds what ----
   const items = new Map<string, Item>();
   const bodies: Body[] = [];
-  for (const tile of model.tiles) {
-    const { w, h } = sizeOf(tile);
-    const body: Body = { id: tile.id, tile, x: 0, y: 0, w, h };
+  const addItem = (id: string, group: Container | null, folded: boolean) => {
+    const { w, h } = sizeOf(id, group !== null);
+    const body: Body = { id, x: 0, y: 0, w, h, folded };
     bodies.push(body);
-    items.set(tile.id, {
-      id: tile.id,
+    items.set(id, {
+      id,
       body,
       parent: null,
       children: [],
-      group: null,
-      tiles: new Set([tile.id]),
+      group,
+      tiles: new Set([id, ...(group?.insideIds ?? [])]),
       guests: [],
       hull: [],
       solid: [],
       box: [0, 0, 0, 0],
       mass: 1,
     });
-  }
-  for (const blob of model.blobs) {
-    const it = items.get(blob.containerId);
-    if (!it) continue;
-    if (!it.group)
-      it.group = { id: blob.containerId, label: blob.label, edgeIds: [], predicates: [], held: 0 };
-    it.group.edgeIds.push(blob.id);
-    it.group.held += blob.memberIds.length;
-    const predicate = blob.predicate || "contains";
-    if (!it.group.predicates.includes(predicate)) it.group.predicates.push(predicate);
-    for (const id of blob.insideIds) it.tiles.add(id);
-  }
+  };
+  const open = new Map(model.containers.map((c) => [c.id, c]));
+  addItem(model.fileId, open.get(model.fileId) ?? null, false);
+  for (const t of model.things) addItem(t.id, open.get(t.id) ?? null, t.closed.length > 0);
   const containers = [...items.values()].filter((i) => i.group !== null);
   // A tile sits in the smallest container that holds it. A loop of
   // containers has no outermost one, so it is cut where it would close.
@@ -146,19 +139,25 @@ export function createField(
     for (const c of it.children) under(c, out);
     return out;
   };
+  const isAbove = (a: Item, b: Item) => {
+    for (let up = b.parent; up; up = up.parent) if (up === a) return true;
+    return false;
+  };
   for (const it of inner) {
     const own = under(it);
     for (const id of it.tiles) {
       const other = items.get(id);
       // the outermost only: what is inside a guest comes with it
-      if (other && !own.has(id) && !(other.parent && it.tiles.has(other.parent.id)))
+      // and never what it is itself inside of, as when two hold each other
+      if (
+        other &&
+        !own.has(id) &&
+        !isAbove(other, it) &&
+        !(other.parent && it.tiles.has(other.parent.id))
+      )
         it.guests.push(other);
     }
   }
-  const isAbove = (a: Item, b: Item) => {
-    for (let up = b.parent; up; up = up.parent) if (up === a) return true;
-    return false;
-  };
   const sharing = new Map<Item, Set<Item>>();
   const share = (a: Item, b: Item) => {
     const s = sharing.get(a);
@@ -198,6 +197,13 @@ export function createField(
     const points: Point[] = [];
     for (const c of it.children) for (const p of c.solid) points.push(p);
     for (const g of it.guests) for (const p of g.solid) points.push(p);
+    if (points.length === 0) {
+      // what it holds holds it, and is drawn as the outer of the two
+      it.hull = corners(it.body);
+      it.solid = corners(it.body);
+      settleBox(it);
+      return;
+    }
     let x0 = Number.POSITIVE_INFINITY;
     let x1 = Number.NEGATIVE_INFINITY;
     let y0 = Number.POSITIVE_INFINITY;
@@ -262,7 +268,6 @@ export function createField(
   };
 
   // ---- keeping clear ----
-  let wide = 1;
   let heldTiles = new Set<string>();
   const heldItems = new Set<Item>();
   const settle = (a: Item, b: Item) => {
@@ -276,7 +281,7 @@ export function createField(
     const fixedA = heldItems.has(a);
     const fixedB = heldItems.has(b);
     if (fixedA && fixedB) return;
-    const move = clearance(a.solid, b.solid, GAP, wide);
+    const move = clearance(a.solid, b.solid, GAP);
     if (!move) return;
     // the lighter one gives way
     const toB = fixedA ? 1 : fixedB ? 0 : a.mass / (a.mass + b.mass);
@@ -297,6 +302,7 @@ export function createField(
   const follow = () => {
     if (heldTiles.size === 0) return;
     for (const it of inner) {
+      if (it.id === model.fileId) continue; // the file grows; it is not pulled along
       const parts = [...it.children, ...it.guests.filter((g) => !it.children.includes(g))];
       const pulled = parts.filter((c) => heldItems.has(c));
       const rest = parts.filter((c) => !heldItems.has(c));
@@ -339,104 +345,52 @@ export function createField(
   };
 
   // ---- where things start ----
-  interface Seat {
-    item: Item | null;
-    children: Seat[];
-  }
-  const seatOf = (it: Item): Seat => ({ item: it, children: it.children.map(seatOf) });
-  const drawn = new Map<string, Point>();
-  if (top.length > 0) {
-    const laid = pack<Seat>()
-      .radius((d) => {
-        const b = d.data.item?.body;
-        return b ? Math.hypot(b.w, b.h) / 2 + 3 : 10;
-      })
-      .padding(12)(
-      hierarchy<Seat>({ item: null, children: top.map(seatOf) }, (d) => d.children).sum(() => 1),
-    );
-    for (const d of laid.descendants()) {
-      const it = d.data.item;
-      if (it) drawn.set(it.id, [d.x - laid.x, d.y - laid.y - (d.children ? d.r : 0)]);
-    }
-  }
+  // Lay a container's contents out round (0, 0) and say how much room it takes.
+  const local = new Map<Item, Point>();
+  const room = new Map<Item, Rect>();
+  const lay = (it: Item, shapeTo: number): void => {
+    for (const c of it.children) if (c.group) lay(c, 1.25);
+    // Containers first, larger before smaller, those that share next to each
+    // other; then the loose things in the order the file has them.
+    const blocks = it.children.filter((c) => c.group);
+    const ordered: Item[] = [];
+    const place = (c: Item) => {
+      if (ordered.includes(c)) return;
+      ordered.push(c);
+      for (const o of blocks) if (sharing.get(c)?.has(o)) place(o);
+    };
+    for (const c of [...blocks].sort((a, b) => b.mass - a.mass)) place(c);
+    ordered.push(...it.children.filter((c) => !c.group));
+    const rects = ordered.map((c) => {
+      const r = room.get(c) ?? { w: c.body.w, h: c.body.h };
+      return { w: r.w + GAP, h: r.h + GAP };
+    });
+    const p = packToAspect(rects, shapeTo);
+    ordered.forEach((c, i) => {
+      // a container is placed by its name, which is over the middle of it
+      const x = p.at[i][0] + (rects[i].w - GAP) / 2 - (p.w - GAP) / 2;
+      const y = c.group ? p.at[i][1] + c.body.h / 2 : p.at[i][1] + (rects[i].h - GAP) / 2;
+      local.set(c, [x, y + it.body.h / 2 + RIM + it.body.h / 2 - 4]);
+    });
+    room.set(it, {
+      w: Math.max(p.w - GAP, it.body.w) + RIM * 2,
+      h: p.h - GAP + it.body.h + RIM * 2 + it.body.h / 2 - 4,
+    });
+  };
+  for (const it of top) lay(it, aspect);
+  const anchorOf = (b: Body): Point => [b.x, b.folded ? b.y - b.h / 2 + 12 : b.y];
   const at = new Map<string, Point>();
   const place = (it: Item) => {
-    const mine = drawn.get(it.id) ?? [0, 0];
-    const known = seed.get(it.id);
-    let p: Point = known ?? (it.parent ? mine : (remembered.get(it.id) ?? mine));
-    if (!known && it.parent) {
-      const base = at.get(it.parent.id) ?? [0, 0];
-      const was = remembered.get(it.id);
-      const from = drawn.get(it.parent.id) ?? [0, 0];
-      p = was
-        ? [base[0] + was[0], base[1] + was[1]]
-        : [base[0] + mine[0] - from[0], base[1] + mine[1] - from[1]];
-    }
+    const base: Point = (it.parent && at.get(it.parent.id)) || [0, 0];
+    const off = remembered.get(it.id) ?? local.get(it) ?? [0, 0];
+    const p: Point = seed.get(it.id) ?? [base[0] + off[0], base[1] + off[1]];
     at.set(it.id, p);
     it.body.x = p[0];
-    it.body.y = p[1];
+    it.body.y = it.body.folded ? p[1] + it.body.h / 2 - 12 : p[1];
     for (const c of it.children) place(c);
   };
   for (const it of top) place(it);
   shape();
-
-  // ---- the first layout ----
-  if (seed.size === 0) {
-    // Each relation pulls together the two bodies that stand for its ends
-    // where they are side by side: tiles in one container, or two containers.
-    const sideBySide = (a: Item, b: Item): [Item, Item] | null => {
-      const chain = new Set<Item | null>();
-      const wayUp = new Map<Item | null, Item>();
-      for (let x: Item | null = a; x; x = x.parent) {
-        chain.add(x.parent);
-        wayUp.set(x.parent, x);
-      }
-      for (let y: Item | null = b; y; y = y.parent) {
-        if (!chain.has(y.parent)) continue;
-        const x = wayUp.get(y.parent);
-        return x && x !== y ? [x, y] : null;
-      }
-      return null;
-    };
-    const pulls: Array<[Item, Item, number]> = [];
-    const pull = (from: string, to: string, k: number) => {
-      const a = items.get(from);
-      const b = items.get(to);
-      const pair = a && b ? sideBySide(a, b) : null;
-      if (pair) pulls.push([pair[0], pair[1], k]);
-    };
-    for (const l of model.links) pull(l.source, l.target, 0.03);
-    for (const it of inner) for (const g of it.guests) pull(g.id, it.id, 0.12);
-    const mid = (it: Item): Point => [(it.box[0] + it.box[2]) / 2, (it.box[1] + it.box[3]) / 2];
-    const STEPS = 300;
-    wide = 2.2;
-    for (let s = 0; s < STEPS; s++) {
-      const heat = 1 - s / STEPS;
-      for (const [a, b, k] of pulls) {
-        const p = mid(a);
-        const q = mid(b);
-        const dx = (q[0] - p[0]) * k * heat;
-        const dy = (q[1] - p[1]) * k * heat;
-        const toB = a.mass / (a.mass + b.mass);
-        shift(a, dx * (1 - toB), dy * (1 - toB));
-        shift(b, -dx * toB, -dy * toB);
-      }
-      for (const it of top) {
-        const p = mid(it);
-        shift(it, -p[0] * 0.03 * heat, -p[1] * 0.075 * heat);
-      }
-      for (const it of inner) {
-        const c = mid(it);
-        for (const child of it.children) {
-          const p = mid(child);
-          shift(child, (c[0] - p[0]) * 0.05 * heat, (c[1] - p[1]) * 0.07 * heat);
-        }
-      }
-      makeRoom(2);
-    }
-  }
-
-  wide = 1;
 
   const last = new Map<string, Point>();
   const note = () => {
@@ -453,22 +407,15 @@ export function createField(
   };
   note();
   if (seed.size === 0) {
-    for (let i = 0; i < 80; i++) {
+    for (let i = 0; i < 120; i++) {
       makeRoom(ROUNDS);
       if (note() < 0.05) break;
     }
   }
 
-  const groups = [...inner]
-    .reverse()
-    .sort((a, b) => b.tiles.size - a.tiles.size)
-    .map((i) => i.group)
-    .filter((g): g is Group => g !== null);
-
   return {
     bodies,
     body: (id) => items.get(id)?.body,
-    groups,
     pathOf(id) {
       const it = items.get(id);
       return it ? roundedPath(it.hull, RIM) : "";
@@ -485,6 +432,15 @@ export function createField(
         }
       }
     },
+    resize(id, size) {
+      const b = items.get(id)?.body;
+      if (!b) return;
+      b.w = size;
+      b.h = size;
+      shape();
+    },
+    extent: () => items.get(model.fileId)?.box ?? [0, 0, 1, 1],
+    places: () => new Map(bodies.map((b) => [b.id, anchorOf(b)])),
     dragBy(dx, dy) {
       for (const id of heldTiles) {
         const b = items.get(id)?.body;
@@ -519,8 +475,9 @@ export function createField(
     offsets() {
       const out = new Map<string, Point>();
       for (const it of items.values()) {
-        const from = it.parent?.body ?? { x: 0, y: 0 };
-        out.set(it.id, [it.body.x - from.x, it.body.y - from.y]);
+        const p = anchorOf(it.body);
+        const q = it.parent ? anchorOf(it.parent.body) : [0, 0];
+        out.set(it.id, [p[0] - q[0], p[1] - q[1]]);
       }
       return out;
     },

@@ -7,6 +7,7 @@ import "./json-tree.panes.ts";
 import "./json-circles.panes.ts";
 import "./json-mass.panes.ts";
 import "./json-dyadic.panes.ts";
+import "./json-containment.panes.ts";
 import "./json-cosmos.panes.ts";
 import "./editor.panes.ts";
 import "./text-viewer.panes.ts";

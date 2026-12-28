@@ -2,45 +2,9 @@
   --accent-json-containment: #5ad1f0;
 }
 
-.json-containment-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  height: auto;
-  min-height: 24px;
-  padding: 3px 8px;
-  font-size: 11px;
-  letter-spacing: 0;
-}
-
-.json-containment-btn {
-  min-height: 22px;
-  padding: 1px 8px;
-  font: inherit;
-  color: var(--accent-json-containment);
-  background: transparent;
-  border: 1px solid var(--accent-json-containment);
-  border-radius: 3px;
-  cursor: pointer;
-}
-
-.json-containment-btn:hover:not(:disabled) {
-  background: var(--accent-json-containment);
-  color: #080c22;
-}
-
-.json-containment-btn:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-
-.json-containment-count {
-  margin-left: 6px;
-  color: var(--text-dim, #8a93b8);
-}
-
 .json-containment-body {
+  position: relative;
+  overflow: hidden;
   background: #080c22;
 }
 
@@ -48,10 +12,170 @@
   position: absolute;
   inset: 0;
   display: block;
+  width: 100%;
+  height: 100%;
   touch-action: none;
   cursor: grab;
   user-select: none;
   -webkit-user-select: none;
+}
+
+.json-containment-shape {
+  fill-opacity: 0.12;
+  stroke-opacity: 0.75;
+  stroke-width: 1.5;
+  cursor: grab;
+  transition:
+    fill-opacity 120ms,
+    stroke-opacity 120ms;
+}
+
+.json-containment-shape.is-file {
+  fill-opacity: 0.035;
+  stroke-opacity: 0.4;
+}
+
+.json-containment-shape.is-lit {
+  fill-opacity: 0.24;
+  stroke-opacity: 1;
+}
+
+.json-containment-tile,
+.json-containment-name {
+  cursor: grab;
+}
+
+.json-containment-name.is-file {
+  cursor: inherit;
+}
+
+.json-containment-svg.is-moving,
+.json-containment-svg.is-moving * {
+  cursor: grabbing;
+}
+
+.json-containment-square {
+  fill: #151c47;
+  stroke: rgba(170, 190, 255, 0.22);
+  stroke-width: 1;
+}
+
+.json-containment-tile.is-folded .json-containment-square {
+  fill-opacity: 0.28;
+  stroke-width: 2;
+}
+
+.json-containment-tile.is-active .json-containment-square {
+  stroke: #ffffff;
+  stroke-width: 2;
+}
+
+.json-containment-tile.is-held {
+  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.55));
+}
+
+.json-containment-tile text,
+.json-containment-name text {
+  text-anchor: middle;
+  pointer-events: none;
+  font-family: inherit;
+}
+
+.json-containment-label {
+  fill: #eef2ff;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.json-containment-about {
+  fill: #aab4dc;
+  font-size: 8.5px;
+}
+
+/* A name alone, until there is room to read what is said of it. */
+.json-containment-label.is-above,
+.json-containment-about {
+  display: none;
+}
+
+.with-about.is-near .has-about .is-above,
+.with-about.is-near .has-about .json-containment-about {
+  display: inline;
+}
+
+.with-about.is-near .has-about .is-alone {
+  display: none;
+}
+
+.json-containment-tile.has-picture .is-word {
+  display: none;
+}
+
+.json-containment-tile image {
+  clip-path: inset(0 round 4px);
+}
+
+.json-containment-count {
+  fill: #eef2ff;
+  font-size: 11px;
+  opacity: 0.8;
+}
+
+.json-containment-grip {
+  fill: rgba(255, 255, 255, 0.85);
+  stroke: rgba(0, 0, 0, 0.5);
+  opacity: 0;
+  cursor: nwse-resize;
+}
+
+.json-containment-tile:hover .json-containment-grip {
+  opacity: 1;
+}
+
+.json-containment-name text {
+  fill: #080c22;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.json-containment-name.is-active > rect {
+  stroke: #ffffff;
+  stroke-width: 2;
+}
+
+.json-containment-mark {
+  cursor: pointer;
+}
+
+.json-containment-mark circle {
+  fill: #080c22;
+}
+
+.json-containment-name .json-containment-mark text {
+  fill: #eef2ff;
+  font-size: 10px;
+}
+
+.json-containment-relations {
+  pointer-events: none;
+}
+
+.json-containment-relation line {
+  stroke: rgba(190, 204, 255, 0.35);
+  stroke-width: 1;
+}
+
+.json-containment-relation circle {
+  fill: rgba(190, 204, 255, 0.6);
+}
+
+.json-containment-relation.is-lit line {
+  stroke: #ffffff;
+  stroke-width: 1.8;
+}
+
+.json-containment-arrow {
+  fill: rgba(210, 220, 255, 0.8);
 }
 
 .json-containment-note {
@@ -69,126 +193,79 @@
   color: var(--text-dim, #8a93b8);
 }
 
-.json-containment-note--corner {
-  inset: auto 8px 8px 8px;
-  align-items: flex-start;
-  padding: 0;
-  font-size: 11px;
-  pointer-events: none;
-  z-index: 1;
-}
-
-.json-containment-blob {
-  fill-opacity: 0.1;
-  stroke-opacity: 0.7;
-  stroke-width: 1.5;
-  cursor: grab;
-  transition:
-    fill-opacity 120ms,
-    stroke-opacity 120ms;
-}
-
-.json-containment-blob.is-lit {
-  fill-opacity: 0.2;
-  stroke-opacity: 1;
-  stroke-width: 2.2;
-}
-
-.json-containment-link {
-  pointer-events: none;
-  stroke: rgba(160, 176, 230, 0.28);
-  stroke-width: 1;
-}
-
-.json-containment-link.is-lit {
-  stroke: #ffffff;
-  stroke-opacity: 0.85;
-  stroke-width: 1.6;
-}
-
-.json-containment-arrow {
-  fill: rgba(190, 202, 240, 0.7);
-}
-
-.json-containment-tile {
-  cursor: grab;
-}
-
-.json-containment-tile rect {
-  fill: #131940;
-  stroke: rgba(0, 229, 255, 0.35);
-  stroke-width: 1;
-}
-
-.json-containment-tile text {
-  fill: #e6ecff;
-  text-anchor: middle;
-  pointer-events: none;
-  font-family: inherit;
-}
-
-.json-containment-tile.is-relation rect {
-  fill: #0b1030;
-  stroke: rgba(160, 176, 230, 0.45);
-  stroke-dasharray: 3 3;
-}
-
-.json-containment-tile.is-relation text {
-  fill: #a9b4dc;
-  font-style: italic;
-}
-
-.json-containment-tile.is-name rect {
-  stroke: rgba(8, 12, 34, 0.9);
-  stroke-width: 1.5;
-}
-
-.json-containment-tile.is-name text {
-  fill: #080c22;
-  font-weight: 700;
-}
-
-.json-containment-tile.is-closed rect {
-  stroke: #e6ecff;
-  stroke-width: 1.5;
-}
-
-.json-containment-tile.is-held rect {
-  filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.55));
-}
-
-.json-containment-svg.is-moving,
-.json-containment-svg.is-moving * {
-  cursor: grabbing;
-}
-
-.json-containment-tile.is-active rect {
-  stroke: #ffffff;
-  stroke-width: 2.2;
-}
-
-.json-containment-mark {
+.json-containment-btn {
+  min-height: 28px;
+  padding: 2px 12px;
+  font: inherit;
+  color: var(--accent-json-containment);
+  background: transparent;
+  border: 1px solid var(--accent-json-containment);
+  border-radius: 3px;
   cursor: pointer;
 }
 
-.json-containment-mark circle {
-  fill: #080c22;
-  stroke: rgba(230, 236, 255, 0.7);
-  stroke-width: 1;
+.json-containment-one {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(4, 6, 18, 0.88);
 }
 
-.json-containment-tile .json-containment-mark text {
-  fill: #e6ecff;
-  font-size: 9px;
-  font-weight: 700;
-  font-style: normal;
-  text-anchor: middle;
+.json-containment-one-back {
+  position: absolute;
+  inset: 0;
+  background: none;
+  border: 0;
+  cursor: pointer;
 }
 
-.json-containment-mark:hover circle {
-  fill: #e6ecff;
+.json-containment-one figure {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 90%;
+  max-height: 92%;
+  margin: 0;
+  pointer-events: none;
 }
 
-.json-containment-tile .json-containment-mark:hover text {
-  fill: #080c22;
+.json-containment-one img {
+  min-height: 0;
+  object-fit: contain;
+  border-radius: 6px;
+}
+
+.json-containment-one pre {
+  min-height: 0;
+  margin: 0;
+  padding: 16px;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #dfe5ff;
+  background: #10163a;
+  border-radius: 6px;
+  pointer-events: auto;
+}
+
+.json-containment-one figcaption {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: center;
+  align-self: center;
+  max-width: 640px;
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: center;
+  color: #c3ccf0;
+}
+
+.json-containment-one figcaption strong {
+  font-size: 18px;
+  color: #ffffff;
 }

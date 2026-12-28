@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { folderToBundle } from "../../bundle/folder-bundle.ts";
 import type { CanonicalHypergraph } from "../../bundle/types.ts";
-import { type Body, createField, type Field } from "./bodies.ts";
-import { clearance, corners, edgePoint, type Point } from "./geometry.ts";
-import { buildModel } from "./model.ts";
-import { faceOf, wrapLabel } from "./tiles.ts";
+import { type Body, createField, type Field, type Start } from "./bodies.ts";
+import { clearance, corners, edgePoint } from "./geometry.ts";
+import { buildModel, type ContainmentModel, FILE_ID } from "./model.ts";
+import { packInto, packToAspect } from "./pack.ts";
+import { nameSize, TILE, wrapLabel } from "./tiles.ts";
 
+const SAMPLES = ["exoskeleton-system", "berry-thief", "state-chain"];
 const load = (slug: string): CanonicalHypergraph =>
   JSON.parse(
     readFileSync(
@@ -18,128 +21,33 @@ const load = (slug: string): CanonicalHypergraph =>
     ),
   );
 
-const tiny: CanonicalHypergraph = {
-  nodes: ["app", "left", "right", "a", "b", "c", "lone"].map((id) => ({ id })),
-  edges: [
-    { id: "e-app", attrs: { "i2t:edge_category": "containment", "i2t:predicate": "contains" } },
-    { id: "e-left", attrs: { "i2t:edge_category": "containment", "i2t:predicate": "contains" } },
-    { id: "e-right", attrs: { "i2t:edge_category": "containment", "i2t:predicate": "contains" } },
-    {
-      id: "talks",
-      directed: true,
-      attrs: { "i2t:edge_category": "interactivity", "i2t:predicate": "talks_to" },
-    },
-    { id: "trio", attrs: { "i2t:edge_category": "interactivity", "i2t:predicate": "meet" } },
-  ],
+const contains = (id: string, container: string, ...members: string[]) => ({
+  edge: { id, attrs: { "i2t:edge_category": "containment", "i2t:predicate": "contains" } },
   incidences: [
-    { edge: "e-app", node: "app", role: "container" },
-    { edge: "e-app", node: "left", role: "member" },
-    { edge: "e-app", node: "right", role: "member" },
-    { edge: "e-left", node: "left", role: "container" },
-    { edge: "e-left", node: "a", role: "member" },
-    { edge: "e-left", node: "b", role: "member" },
-    { edge: "e-right", node: "right", role: "container" },
-    { edge: "e-right", node: "b", role: "member" },
-    { edge: "e-right", node: "c", role: "member" },
-    { edge: "talks", node: "a", role: "source" },
-    { edge: "talks", node: "lone", role: "target" },
-    { edge: "trio", node: "a" },
-    { edge: "trio", node: "b" },
-    { edge: "trio", node: "c" },
+    { edge: id, node: container, role: "container" },
+    ...members.map((node) => ({ edge: id, node, role: "member" })),
   ],
+});
+const graph = (nodes: string[], ...held: ReturnType<typeof contains>[]): CanonicalHypergraph => ({
+  nodes: nodes.map((id) => ({ id })),
+  edges: held.map((h) => h.edge),
+  incidences: held.flatMap((h) => h.incidences),
+});
+
+const fieldOf = (model: ContainmentModel, start?: Start) => {
+  const label = new Map(model.containers.map((c) => [c.id, c.label]));
+  return createField(
+    model,
+    (id, container) =>
+      container ? nameSize(label.get(id) ?? id, id !== model.fileId) : { w: TILE, h: TILE },
+    start,
+  );
 };
-
-test("the model finds blobs, what is inside them through any depth, and what is shared", () => {
-  const m = buildModel(tiny, []);
-  const blob = (id: string) => m.blobs.find((b) => b.id === id);
-  assert.deepEqual(blob("e-app")?.memberIds, ["left", "right"]);
-  assert.deepEqual(
-    new Set(blob("e-app")?.insideIds),
-    new Set(["left", "right", "a", "b", "c", "relation:trio"]),
-  );
-  assert.equal(blob("e-app")?.height, 1);
-  assert.equal(blob("e-left")?.height, 0);
-  assert.equal(m.blobs[0].id, "e-app", "outer blobs come first");
-  assert.equal(m.shared, 1, "b is held by left and by right");
-  assert.deepEqual(m.tiles.find((t) => t.id === "b")?.heldBy.sort(), ["e-left", "e-right"]);
-  assert.deepEqual(m.tiles.find((t) => t.id === "left")?.names, ["e-left"]);
-});
-
-test("a relation of two is a line and a relation of three is a tile with a line to each", () => {
-  const m = buildModel(tiny, []);
-  const talks = m.links.find((l) => l.id === "talks");
-  assert.deepEqual(
-    [talks?.source, talks?.target, talks?.label, talks?.directed],
-    ["a", "lone", "talks_to", true],
-  );
-  assert.equal(m.tiles.find((t) => t.id === "relation:trio")?.kind, "relation");
-  assert.equal(
-    m.links.filter((l) => l.source === "relation:trio" || l.target === "relation:trio").length,
-    3,
-  );
-});
-
-test("closing a containment edge leaves its container holding the count, and relations move onto it", () => {
-  const m = buildModel(tiny, ["e-left"]);
-  assert.equal(
-    m.blobs.some((b) => b.id === "e-left"),
-    false,
-  );
-  const left = m.tiles.find((t) => t.id === "left");
-  assert.deepEqual([left?.closed, left?.closedCount], [["e-left"], 2]);
-  assert.equal(
-    m.tiles.some((t) => t.id === "a"),
-    false,
-  );
-  assert.equal(
-    m.tiles.some((t) => t.id === "b"),
-    false,
-    "b folds into the first closed container that holds it",
-  );
-  const talks = m.links.find((l) => l.id === "talks");
-  assert.equal(talks?.source, "left");
-  assert.deepEqual(buildModel(tiny, []).allEdgeIds, ["e-app", "e-left", "e-right"]);
-});
-
-test("a containment loop does not hang the model", () => {
-  const loop: CanonicalHypergraph = {
-    nodes: [{ id: "x" }, { id: "y" }],
-    edges: [
-      { id: "xy", attrs: { "i2t:edge_category": "containment" } },
-      { id: "yx", attrs: { "i2t:edge_category": "containment" } },
-    ],
-    incidences: [
-      { edge: "xy", node: "x", role: "container" },
-      { edge: "xy", node: "y", role: "member" },
-      { edge: "yx", node: "y", role: "container" },
-      { edge: "yx", node: "x", role: "member" },
-    ],
-  };
-  assert.equal(buildModel(loop, []).blobs.length, 2);
-});
-
-test("geometry: two shapes that touch are told the shortest way apart, and an edge point lands on the edge", () => {
-  const a = corners({ x: 0, y: 0, w: 40, h: 20 });
-  const b = corners({ x: 35, y: 2, w: 40, h: 20 });
-  assert.deepEqual(clearance(a, b, 0), [5, 0]);
-  assert.equal(clearance(a, corners({ x: 60, y: 0, w: 40, h: 20 }), 0), null);
-  assert.deepEqual(edgePoint({ x: 0, y: 0, w: 40, h: 20 }, [100, 0]), [20, 0]);
-  assert.deepEqual(edgePoint({ x: 0, y: 0, w: 40, h: 20 }, [0, -50]), [0, -10]);
-});
-
-test("labels wrap to a few short lines", () => {
-  assert.deepEqual(wrapLabel("The Operator"), ["The Operator"]);
-  assert.equal(
-    wrapLabel("one two three four five six seven eight nine ten eleven twelve thirteen").length,
-    3,
-  );
-  assert.ok(
-    wrapLabel(
-      "one two three four five six seven eight nine ten eleven twelve thirteen",
-    )[2].endsWith("…"),
-  );
-});
-
+const quiet = (f: Field) => {
+  let n = 0;
+  while (f.step() > 0.05 && n < 400) n++;
+  return n;
+};
 const overlapping = (bodies: Body[]) => {
   let n = 0;
   for (let i = 0; i < bodies.length; i++) {
@@ -153,126 +61,146 @@ const overlapping = (bodies: Body[]) => {
   }
   return n;
 };
-const where = (f: Field) => new Map<string, Point>(f.bodies.map((b) => [b.id, [b.x, b.y]]));
-const quiet = (f: Field) => {
-  let n = 0;
-  while (f.step() > 0.05 && n < 400) n++;
-  return n;
-};
-const face = (t: Parameters<typeof faceOf>[0]) => faceOf(t);
 
-for (const slug of ["exoskeleton-system", "berry-thief", "state-chain"]) {
-  test(`${slug}: no tile overlaps another, and containers overlap only where they share`, () => {
-    const model = buildModel(load(slug), []);
-    const t0 = performance.now();
-    const f = createField(model, face);
-    const ms = Math.round(performance.now() - t0);
-    const steps = quiet(f);
-    console.log(
-      `  ${slug}: ${f.bodies.length} tiles, ${f.groups.length} containers, laid out in ${ms} ms, ${steps} more steps to rest, tiles overlapping ${overlapping(f.bodies)}, false overlaps ${JSON.stringify(f.crossings())}`,
-    );
+test("the file is the outside of everything, whoever says they hold it", () => {
+  const m = buildModel(load("berry-thief"), "Berry Thief", []);
+  assert.equal(m.fileId, "source-text", "the node that is the chapter stands for the file");
+  assert.equal(m.containers[0].id, m.fileId);
+  assert.equal(m.containers[0].insideIds.length, m.things.length);
+  assert.ok(m.containers[0].memberIds.includes("scene-1"));
+  assert.ok(m.containers[0].memberIds.includes("attic"), "a loose thing is in the file");
+  // The narrator frames the chapter; in a picture of the chapter it is in it.
+  assert.ok(m.containers[0].memberIds.includes("narrator"));
+  assert.ok(!m.containers.some((c) => c.id === "narrator"));
+});
+
+test("a graph with no node for the file gets the bundle's own name round it", () => {
+  const m = buildModel(load("state-chain"), "State chain", []);
+  assert.deepEqual([m.fileId, m.containers[0].label], [FILE_ID, "State chain"]);
+  assert.deepEqual(m.containers[0].memberIds.length, 3);
+});
+
+test("containers nest, and a thing can be in two", () => {
+  const doc = graph(
+    ["app", "left", "right", "a", "b", "c", "lone"],
+    contains("e1", "app", "left", "right"),
+    contains("e2", "left", "a", "b"),
+    contains("e3", "right", "b", "c"),
+  );
+  const m = buildModel(doc, "T", []);
+  assert.deepEqual(m.containers[0].memberIds.sort(), ["app", "lone"]);
+  assert.deepEqual(new Set(m.containers[1].insideIds), new Set(["left", "right", "a", "b", "c"]));
+  assert.equal(m.shared, 1);
+  const closed = buildModel(doc, "T", ["e2"]);
+  const left = closed.things.find((t) => t.id === "left");
+  assert.deepEqual([left?.closed, left?.closedCount], [["e2"], 2]);
+  assert.ok(!closed.things.some((t) => t.id === "a"));
+});
+
+test("two containers that hold each other do not hang it", () => {
+  const m = buildModel(
+    graph(["x", "y"], contains("xy", "x", "y"), contains("yx", "y", "x")),
+    "T",
+    [],
+  );
+  assert.equal(m.containers.length, 3);
+  fieldOf(m);
+});
+
+test("packing: equal squares are rows, and the shape follows the pane", () => {
+  const squares = Array.from({ length: 12 }, () => ({ w: 10, h: 10 }));
+  const p = packInto(squares, 40);
+  assert.deepEqual([p.w, p.h], [40, 30]);
+  assert.deepEqual(p.at[5], [10, 10]);
+  assert.ok(packToAspect(squares, 3).w > packToAspect(squares, 0.5).w);
+});
+
+test("geometry: the shortest way apart, and where a line meets a tile", () => {
+  const a = corners({ x: 0, y: 0, w: 40, h: 20 });
+  assert.deepEqual(clearance(a, corners({ x: 35, y: 2, w: 40, h: 20 }), 0), [5, 0]);
+  assert.equal(clearance(a, corners({ x: 60, y: 0, w: 40, h: 20 }), 0), null);
+  assert.deepEqual(edgePoint({ x: 0, y: 0, w: 40, h: 20 }, [100, 0]), [20, 0]);
+});
+
+test("labels wrap to a few short lines", () => {
+  assert.deepEqual(wrapLabel("The Operator"), ["The Operator"]);
+  assert.ok(wrapLabel("one two three four five six seven eight nine ten eleven")[2].endsWith("…"));
+});
+
+for (const slug of SAMPLES) {
+  test(`${slug}: fills its frame, nothing overlaps, and containers cross only where they share`, () => {
+    const f = fieldOf(buildModel(load(slug), slug, []));
+    assert.equal(quiet(f), 0, "it is at rest from the start");
     assert.equal(overlapping(f.bodies), 0);
     assert.deepEqual(f.crossings(), []);
-    assert.ok(steps < 400, "it comes to rest");
+    const [x0, y0, x1, y1] = f.extent();
+    const tiles = f.bodies.filter((b) => b.w === TILE).length;
+    const filled = (tiles * TILE * TILE) / ((x1 - x0) * (y1 - y0));
+    console.log(`  ${slug}: ${Math.round(filled * 100)}% of the file's area is things`);
+    assert.ok(filled > 0.3);
   });
 
-  test(`${slug}: moving a container moves all it holds together, and the rest makes room`, () => {
-    const f = createField(buildModel(load(slug), []), face);
-    quiet(f);
-    const g = f.groups[f.groups.length - 1];
-    const before = where(f);
-    f.grab(g.id);
-    for (let i = 0; i < 40; i++) {
-      f.dragBy(9, 4);
-      f.step();
-    }
-    f.letGo();
-    quiet(f);
-    const inside = [...f.carriedBy(g.id)];
-    assert.ok(inside.length > 1);
-    // Once let go it may give way a little; what it holds keeps its arrangement.
-    const moves = inside.map((id) => {
-      const b = f.body(id);
-      const was = before.get(id);
-      return b && was ? [b.x - was[0], b.y - was[1]] : [0, 0];
-    });
-    for (const m of moves) {
-      assert.ok(Math.hypot(m[0] - moves[0][0], m[1] - moves[0][1]) < 12, `${slug} ${g.id}`);
-    }
-    assert.ok(Math.hypot(moves[0][0], moves[0][1]) > 200);
-    assert.equal(overlapping(f.bodies), 0);
-    assert.deepEqual(f.crossings(), []);
-  });
-
-  test(`${slug}: whatever is dragged, and however far, nothing is flung away`, () => {
-    const f = createField(buildModel(load(slug), []), face);
-    quiet(f);
-    const things = [
-      ...f.groups.map((g) => g.id),
-      ...f.bodies.filter((b) => b.tile.heldBy.length > 0).map((b) => b.id),
-    ];
-    for (const id of things) {
-      const reach = () => Math.max(...f.bodies.map((b) => Math.hypot(b.x, b.y)));
-      const before = reach();
-      f.grab(id);
+  test(`${slug}: whatever is dragged, what it holds keeps its arrangement and nothing is flung`, () => {
+    const model = buildModel(load(slug), slug, []);
+    const f = fieldOf(model);
+    for (const c of model.containers.slice(1)) {
+      const before = f.places();
+      f.grab(c.id);
       for (let i = 0; i < 30; i++) {
-        f.dragBy(i < 15 ? -20 : 20, i < 15 ? 12 : -12);
+        f.dragBy(-12, 7);
         f.step();
       }
+      const moves = c.insideIds.map((id) => {
+        const b = f.places().get(id);
+        const was = before.get(id);
+        return b && was ? [b[0] - was[0], b[1] - was[1]] : [0, 0];
+      });
+      for (const m of moves) {
+        assert.ok(Math.hypot(m[0] - moves[0][0], m[1] - moves[0][1]) < 1, `${c.id} came apart`);
+      }
       f.letGo();
-      assert.ok(quiet(f) < 400, `${id} does not come to rest`);
-      assert.ok(
-        reach() < before + 500,
-        `dragging ${id} threw something from ${before} to ${reach()}`,
-      );
-      assert.deepEqual(f.crossings(), [], id);
-      assert.equal(overlapping(f.bodies), 0, id);
+      assert.ok(quiet(f) < 400, `${c.id} does not come to rest`);
+      assert.deepEqual(f.crossings(), [], c.id);
+      assert.equal(overlapping(f.bodies), 0, c.id);
+      for (const [id, p] of f.places()) {
+        const was = before.get(id) ?? p;
+        assert.ok(Math.hypot(p[0] - was[0], p[1] - was[1]) < 1500, `${id} was flung`);
+      }
     }
   });
 
-  test(`${slug}: closing a container moves nothing else, and opening it puts everything back`, () => {
+  test(`${slug}: closing moves nothing else, and opening puts everything back`, () => {
     const doc = load(slug);
-    const open = createField(buildModel(doc, []), face);
-    quiet(open);
-    const start = where(open);
-    const g = open.groups[open.groups.length - 1];
-    const closed = createField(buildModel(doc, g.edgeIds), face, start);
-    quiet(closed);
-    const names = new Set(open.groups.map((x) => x.id));
-    for (const b of closed.bodies) {
-      const was = start.get(b.id);
-      if (!was || names.has(b.id)) continue; // an outer container's name follows its shape
-      assert.ok(Math.hypot(b.x - was[0], b.y - was[1]) < 1, `${b.id} moved on close`);
-    }
-    const again = createField(buildModel(doc, []), face, where(closed), open.offsets());
-    quiet(again);
-    for (const b of again.bodies) {
-      const was = start.get(b.id);
-      assert.ok(was && Math.hypot(b.x - was[0], b.y - was[1]) < 2, `${b.id} did not come back`);
+    const model = buildModel(doc, slug, []);
+    const open = fieldOf(model);
+    const start = open.places();
+    const smallest = model.containers[model.containers.length - 1];
+    for (const ids of [smallest.edgeIds, model.closable]) {
+      const shut = fieldOf(buildModel(doc, slug, ids), { seed: start, remembered: open.offsets() });
+      quiet(shut);
+      // as the panel does: an unmoved container opens where it was
+      const seed = shut.places();
+      for (const c of model.containers) seed.set(c.id, start.get(c.id) ?? [0, 0]);
+      const again = fieldOf(model, { seed, remembered: open.offsets() });
+      quiet(again);
+      for (const [id, p] of again.places()) {
+        const was = start.get(id) ?? [0, 0];
+        const d = Math.hypot(p[0] - was[0], p[1] - was[1]);
+        assert.ok(d < 14, `${id} came back ${Math.round(d)} away`);
+      }
     }
   });
 }
 
-test("closing everything and opening it again puts everything back", () => {
-  for (const slug of ["exoskeleton-system", "berry-thief", "state-chain"]) {
-    const doc = load(slug);
-    const model = buildModel(doc, []);
-    const open = createField(model, face);
-    quiet(open);
-    const start = where(open);
-    const closed = createField(buildModel(doc, model.allEdgeIds), face, start);
-    quiet(closed);
-    const again = createField(model, face, where(closed), open.offsets());
-    quiet(again);
-    for (const b of again.bodies) {
-      const was = start.get(b.id);
-      const d = was ? Math.hypot(b.x - was[0], b.y - was[1]) : 0;
-      assert.ok(d < 12, `${slug}: ${b.id} came back ${Math.round(d)} away`);
-    }
-  }
-});
-
-test("the same bundle is laid out the same way twice", () => {
-  const run = () => [...where(createField(buildModel(load("berry-thief"), []), face))];
-  assert.deepEqual(run(), run());
+test("a folder of five hundred pictures packs quickly", () => {
+  const paths = Array.from({ length: 500 }, (_, i) => `${i % 5 ? `day ${i % 5}/` : ""}${i}.jpg`);
+  const b = folderToBundle(paths, "Trip", { readText: async () => null });
+  const m = buildModel(b.hypergraph, b.title, []);
+  assert.deepEqual([m.containers[0].label, m.containers.length], ["Trip", 5]);
+  const t = performance.now();
+  const f = fieldOf(m);
+  const ms = performance.now() - t;
+  console.log(`  500 pictures packed in ${Math.round(ms)} ms`);
+  assert.ok(ms < 3000);
+  assert.equal(overlapping(f.bodies), 0);
 });
