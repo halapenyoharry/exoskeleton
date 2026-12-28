@@ -1,23 +1,15 @@
-// The controls of a panel, as Dockview primitives. A panel *declares* its
+// The controls of a panel, as Dockview panels. A panel *declares* its
 // panes (manifest.panes: PanelPane[], registered in src/chrome/panes); the
-// host renders them here:
+// host renders them here inside a per-panel nested Dockview:
 //
-//   Splitview (vertical) inside the panel
-//   ├ top cell (snap: drag the sash past the minimum and it is gone;
-//   │          a button in the group's header actions brings it back)
-//   │  └ Paneview
-//   │     ├ title pane (edge-group panels only; header, no body)
-//   │     └ "Controls" pane (fold by its header)
-//   │        └ nested Dockview, one locked group:
-//   │           one tab per declared pane ("layout", "labels", "physics"…)
-//   │           + a "Pane" tab (window / move / follow / accent / about);
-//   │           tabs sharing a declared `tabGroup` sit under a Dockview
-//   │           tab-group chip
-//   └ content cell (LayoutPriority.High)
+//   DockviewReact (boundedWithinViewport, draggable, floatable, hideBorders)
+//   ├ "__view" panel ("view", hideClose) -> the panel's content
+//   ├ one panel per declared pane ("look", "structure", "motion", …)
+//   └ "__panel" ("Panel") -> window / move / follow / accent / about
 //
-// Declared actions (PanelPane kind "action", e.g. fit) render in the
-// group's header actions (HeaderActions.tsx). The active tab and the pane's
-// folded state persist in the panel's params (`controlsTab`, `panesExpanded`).
+// Controls are shown by default; clicking or tapping the already-active
+// outer tab toggles all control panels off/on while preserving their last
+// saved arrangement (`controlsVisible` + `controlsLayout` in panel params).
 //
 // dockview-react renders nested components through React portals, so the
 // context below crosses every boundary intact; all state stays in the
@@ -36,22 +28,30 @@ import {
 import {
   DockviewDefaultTab,
   DockviewReact,
-  LayoutPriority,
-  Orientation,
-  PaneviewReact,
-  SplitviewReact,
   themeGithubDark,
   type DockviewApi,
   type DockviewPanelApi,
   type DockviewReadyEvent,
   type IDockviewPanelHeaderProps,
   type IDockviewPanelProps,
-  type IPaneviewPanelProps,
-  type ISplitviewPanelProps,
-  type PaneviewReadyEvent,
-  type SplitviewReadyEvent,
+  type SerializedDockview,
 } from "dockview-react";
-import { registerPanesVisibility, setPanesVisible } from "./panes-visibility";
+import {
+  arrangeDefaultControlsLayout,
+  buildControlSectionsState,
+  hasAnyVisibleControlPanel,
+  hideSingleControlPanel,
+  restoreControlsLayout,
+  SETTINGS_PANEL_ID,
+  shouldPersistControlsLayout,
+  showSingleControlPanel,
+  stripNonViewPanels,
+  VIEW_PANEL_ID,
+  type ArrangeControlsOptions,
+  type ControlSectionDecl,
+  type DockviewLike,
+} from "./chrome/controls-layout";
+import { registerPanelControls, updatePanelControls } from "./panes-visibility";
 import { PanelMenuButton } from "./PanelMenuButton";
 import { Segmented, SwatchPicker, Toggle } from "./components/toolbar/Toolbar";
 import {
@@ -76,13 +76,6 @@ import type { PaneCell, PanelPane } from "./panel-manifest";
 import pkg from "../package.json";
 import "./PanelPanes.css";
 
-const PANE_HEADER = 24;
-const SETTINGS_ID = "__pane";
-const TITLE_ID = "__title";
-const CONTROLS_ID = "__controls";
-/** Placeholder names; Harold's to set. */
-const CONTROLS_TITLE = "Controls";
-const SETTINGS_TITLE = "Pane";
 const ACCENTS = ["#7ddff5", "#ffb454", "#7dffb0", "#ff7da8", "#b69cff"];
 
 type Params = Record<string, unknown>;
@@ -343,8 +336,8 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** The ⚙ "pane" section every panel gets: window, move, follow, accent, about. */
-function PaneSettings({
+/** The "Panel" settings section every grid panel gets: window, move, follow, accent, about. */
+function PanelSettings({
   api,
   containerApi,
   params,
@@ -437,19 +430,7 @@ interface Ctx {
   api: DockviewPanelApi;
   containerApi: DockviewApi;
   panes: PanelPane[];
-  /** Header-only first pane carrying the panel's title (edge-group panels). */
   titlePane?: string;
-  /** The "Pane" settings tab (window / move / follow / accent / about). */
-  settingsPane: boolean;
-  /** True when the panel has at least one declared pane tab or the "Pane" tab. */
-  hasControls: boolean;
-  /** Report whether the Controls pane is folded so the Splitview sash won't block its header. */
-  setControlsFolded: (folded: boolean) => void;
-  /** Edge-group panels: names only, Title Case, no glyphs. */
-  plain: boolean;
-  /** Stable object (a ref) shared by PanesCell (sizing) and the nested
-   *  Dockview (which reports its api and active-tab changes into it). */
-  bridge: { nestedApi: DockviewApi | null; onChange: () => void };
   params: Params;
   write: (p: Params) => void;
   about?: { description?: string; docs?: string };
@@ -458,17 +439,21 @@ interface Ctx {
 
 const PanelPanesCtx = createContext<Ctx | null>(null);
 
-/** One tab of the nested Dockview: the cells of one declared pane, or the
- *  "Pane" settings. Tagged so PanesCell can measure the active tab. */
+function ViewPanel(_props: IDockviewPanelProps) {
+  const ctx = useContext(PanelPanesCtx);
+  return <div className="pp-view-cell">{ctx?.content}</div>;
+}
+
+/** One control panel inside the panel's nested Dockview. */
 function ControlsTab(props: IDockviewPanelProps<{ paneId: string }>) {
   const ctx = useContext(PanelPanesCtx);
   if (!ctx) return null;
   const { panelId, api, containerApi, panes, params, write, about } = ctx;
-  const id = props.params.paneId;
+  const id = props.params?.paneId ?? props.api.id;
   let inner: ReactNode = null;
-  if (id === SETTINGS_ID) {
+  if (id === SETTINGS_PANEL_ID) {
     inner = (
-      <PaneSettings
+      <PanelSettings
         api={api}
         containerApi={containerApi}
         params={params}
@@ -495,212 +480,22 @@ function ControlsTab(props: IDockviewPanelProps<{ paneId: string }>) {
     }
   }
   return (
-    <div className="pp-pane-scroll">
-      <div className="pp-pane" data-controls-tab={id}>
-        {inner}
+    <div className="pp-controls">
+      <div className="pp-pane-scroll">
+        <div className="pp-pane" data-controls-tab={id}>
+          {inner}
+        </div>
       </div>
     </div>
   );
 }
 
-const nestedComponents = { controls: ControlsTab };
+const nestedComponents = { view: ViewPanel, controls: ControlsTab };
 
-/** The nested tabs are not closable. */
-function ControlsTabHeader(props: IDockviewPanelHeaderProps) {
-  return <DockviewDefaultTab {...props} hideClose />;
+/** The view panel is permanent; individual control panels can be closed. */
+function InnerPanelTab(props: IDockviewPanelHeaderProps) {
+  return <DockviewDefaultTab {...props} hideClose={props.api.id === VIEW_PANEL_ID} />;
 }
-
-/** Body of the "Controls" pane: the nested Dockview. */
-function ControlsPane(_props: IPaneviewPanelProps<{ paneId: string }>) {
-  const ctx = useContext(PanelPanesCtx);
-  if (!ctx) return null;
-  const onReady = (e: DockviewReadyEvent) => {
-    const { panes, api: panelApi, settingsPane } = ctx;
-    const sets = panes.filter((p) => p.kind === "pane");
-    const titleCase = (t: string) =>
-      t.replace(/(^|[\s-])([a-z])/g, (_m, pre: string, c: string) => pre + c.toUpperCase());
-    for (const p of sets) {
-      e.api.addPanel({
-        id: p.id,
-        component: "controls",
-        title: ctx.plain ? titleCase(p.label) : p.label,
-        params: { paneId: p.id },
-      });
-    }
-    if (settingsPane) {
-      e.api.addPanel({
-        id: SETTINGS_ID,
-        component: "controls",
-        title: SETTINGS_TITLE,
-        params: { paneId: SETTINGS_ID },
-      });
-    }
-    // Tab groups: tabs sharing a declared label sit under one chip.
-    const group = e.api.groups[0];
-    if (group) {
-      const byLabel = new Map<string, string[]>();
-      for (const p of sets)
-        if (p.tabGroup) byLabel.set(p.tabGroup, [...(byLabel.get(p.tabGroup) ?? []), p.id]);
-      for (const [label, ids] of byLabel) {
-        const tg = e.api.createTabGroup({ groupId: group.id, label });
-        for (const id of ids)
-          e.api.addPanelToTabGroup({ groupId: group.id, tabGroupId: tg.id, panelId: id });
-      }
-    }
-    const remembered = ctx.params.controlsTab as string | undefined;
-    const first =
-      remembered && e.api.getPanel(remembered) ? remembered : (sets[0]?.id ?? SETTINGS_ID);
-    e.api.getPanel(first)?.api.setActive();
-    e.api.onDidActivePanelChange((ev) => {
-      if (ev.panel) panelApi.updateParameters({ controlsTab: ev.panel.id });
-      ctx.bridge.onChange();
-    });
-    ctx.bridge.nestedApi = e.api;
-    ctx.bridge.onChange();
-  };
-  return (
-    <div className="pp-controls">
-      <DockviewReact
-        theme={themeGithubDark}
-        components={nestedComponents}
-        defaultTabComponent={ControlsTabHeader}
-        onReady={onReady}
-        locked
-        disableDnd
-        disableFloatingGroups
-        hideBorders
-      />
-    </div>
-  );
-}
-
-function PanesCell(props: ISplitviewPanelProps) {
-  const ctx = useContext(PanelPanesCtx);
-  const hostRef = useRef<HTMLDivElement | null>(null);
-  const paneApiRef = useRef<PaneviewReadyEvent["api"] | null>(null);
-  const NESTED_STRIP = 35; // the theme's --dv-tabs-and-actions-container-height
-
-  // Size the top cell to what is showing: each pane header, plus (for the
-  // Controls pane, when expanded) the nested tab strip and the active tab's
-  // measured content. Measured, so wrapping grows the row.
-  const fit = useCallback(() => {
-    const pane = paneApiRef.current;
-    const host = hostRef.current;
-    if (!pane || !host) return;
-    let total = 0;
-    for (const p of pane.panels) {
-      total += PANE_HEADER;
-      if (p.id === CONTROLS_ID && p.api.isExpanded) {
-        const active = ctx?.bridge.nestedApi?.activePanel?.id;
-        const body = active
-          ? host.querySelector<HTMLElement>(`[data-controls-tab="${active}"]`)
-          : null;
-        total += NESTED_STRIP + (body ? body.scrollHeight : 0);
-      }
-    }
-    props.api.setSize({ size: total });
-  }, [props.api, ctx]);
-
-  useEffect(() => {
-    const host = hostRef.current;
-    if (!host) return;
-    const ro = new ResizeObserver(() => fit());
-    ro.observe(host);
-    const mo = new MutationObserver(() => {
-      host.querySelectorAll("[data-controls-tab]").forEach((el) => {
-        ro.observe(el);
-      });
-      fit();
-    });
-    mo.observe(host, { childList: true, subtree: true });
-    return () => {
-      ro.disconnect();
-      mo.disconnect();
-    };
-  }, [fit]);
-
-  // The nested Dockview reports into this cell through the bridge.
-  useEffect(() => {
-    if (!ctx) return;
-    ctx.bridge.onChange = () => requestAnimationFrame(() => fit());
-    if (ctx.bridge.nestedApi) requestAnimationFrame(() => fit());
-  }, [ctx, fit]);
-
-  const onReady = (e: PaneviewReadyEvent) => {
-    paneApiRef.current = e.api;
-    if (!ctx) return;
-    const expanded = (ctx.params.panesExpanded as Record<string, boolean> | undefined) ?? {};
-    if (ctx.titlePane) {
-      e.api.addPanel({
-        id: TITLE_ID,
-        component: "pane",
-        title: ctx.titlePane,
-        headerSize: PANE_HEADER,
-        minimumBodySize: 0,
-        maximumBodySize: 0,
-        isExpanded: false,
-        headerComponent: "title",
-        params: { paneId: TITLE_ID },
-      });
-    }
-    // Default: folded in the grid, open in the left edge group (the title
-    // pane marks edge panels). A remembered state always wins. Edge panels
-    // with no declared panes have no Controls pane at all.
-    if (ctx.hasControls) {
-      const defaultOpen = !!ctx.titlePane;
-      const isExpanded = expanded[CONTROLS_ID] ?? defaultOpen;
-      ctx.setControlsFolded(!isExpanded);
-      const controls = e.api.addPanel({
-        id: CONTROLS_ID,
-        component: "controls",
-        title: CONTROLS_TITLE,
-        headerSize: PANE_HEADER,
-        minimumBodySize: 0,
-        isExpanded,
-        params: { paneId: CONTROLS_ID },
-      });
-      controls.api.onDidExpansionChange((ev) => {
-        const cur =
-          (ctx.api.getParameters().panesExpanded as Record<string, boolean> | undefined) ?? {};
-        ctx.api.updateParameters({ panesExpanded: { ...cur, [CONTROLS_ID]: ev.isExpanded } });
-        ctx.setControlsFolded(!ev.isExpanded);
-        fit();
-      });
-    } else {
-      ctx.setControlsFolded(true);
-    }
-    requestAnimationFrame(() => fit());
-  };
-
-  return (
-    <div className="pp-panes-cell" ref={hostRef}>
-      <PaneviewReact
-        className={themeGithubDark.className}
-        components={{ pane: EmptyPane, controls: ControlsPane }}
-        headerComponents={{ title: TitleHeader }}
-        onReady={onReady}
-      />
-    </div>
-  );
-}
-
-function EmptyPane(_props: IPaneviewPanelProps) {
-  return null;
-}
-
-/** Header of the title pane: renders the live title from context (a pane's
- *  own title is fixed at creation; the context title can change). */
-function TitleHeader(_props: IPaneviewPanelProps) {
-  const ctx = useContext(PanelPanesCtx);
-  return <div className="pp-title">{ctx?.titlePane}</div>;
-}
-
-function ContentCell(_props: ISplitviewPanelProps) {
-  const ctx = useContext(PanelPanesCtx);
-  return <div className="pp-content-cell">{ctx?.content}</div>;
-}
-
-const components = { panes: PanesCell, content: ContentCell };
 
 export interface PanelPanesProps {
   panelId: string;
@@ -730,10 +525,9 @@ export function PanelPanes({
   children,
 }: PanelPanesProps) {
   const [params, write] = useParams(api, panelParams);
-  const unregisterRef = useRef<(() => void) | null>(null);
-  useEffect(() => () => unregisterRef.current?.(), []);
 
   // Publish declared pane cells over OSCQuery-shaped descriptions and apply incoming OSC writes.
+  // Stays active regardless of whether control panels are currently hidden or shown.
   const { hasDeclaredPanes, optionsFromKeys, paramMap, actionMap } = useMemo(() => {
     const keys = new Set<string>();
     const pMap = new Map<string, string>();
@@ -844,50 +638,284 @@ export function PanelPanes({
     };
   }, [panelId, hasDeclaredPanes, write]);
 
-  const bridge = useRef<{ nestedApi: DockviewApi | null; onChange: () => void }>({
-    nestedApi: null,
-    onChange: () => {},
-  }).current;
-  // Panels in an edge group never get the "Pane" tab, and only get a
-  // Controls section when they declare panes of their own (e.g. JSON Edit).
+  // Panels in an edge group never get the "Panel" tab, and only get control
+  // panels when they declare panes of their own.
   const inEdge = !!titlePane || api.location?.type === "edge";
   const effectiveSettingsPane = settingsPane && !inEdge;
-  const hasControls = panes.some((p) => p.kind === "pane") || effectiveSettingsPane;
-  const [controlsFolded, setControlsFolded] = useState(() => {
-    if (!hasControls) return true;
-    const exp = (params.panesExpanded as Record<string, boolean> | undefined)?.[CONTROLS_ID];
-    return exp !== undefined ? !exp : !titlePane;
-  });
-  const onReady = (e: SplitviewReadyEvent) => {
-    const titleOnlySize = titlePane ? PANE_HEADER : 0;
-    const top = e.api.addPanel(
-      hasControls
-        ? {
-            id: "panes",
-            component: "panes",
-            minimumSize: PANE_HEADER,
-            snap: true,
-            size: PANE_HEADER * 2 + 35 + 60,
-          }
-        : {
-            id: "panes",
-            component: "panes",
-            minimumSize: titleOnlySize,
-            maximumSize: titleOnlySize,
-            size: titleOnlySize,
-          },
-    );
-    e.api.addPanel({ id: "content", component: "content", priority: LayoutPriority.High });
-    // Snapped away → a restore button in the group's header actions.
-    unregisterRef.current = registerPanesVisibility(panelId, {
-      visible: top.api.isVisible,
-      show: () => {
-        top.api.setVisible(true);
-        top.api.setSize({ size: hasControls ? PANE_HEADER * 2 + 35 + 60 : titleOnlySize });
-      },
+  const paneSections: ControlSectionDecl[] = useMemo(
+    () =>
+      panes
+        .filter((p) => p.kind === "pane")
+        .map((p) => ({ id: p.id, label: p.label, tabGroup: p.tabGroup })),
+    [panes],
+  );
+  const hasControls = paneSections.length > 0 || effectiveSettingsPane;
+
+  const rootElRef = useRef<HTMLDivElement | null>(null);
+  const [innerApi, setInnerApi] = useState<DockviewApi | null>(null);
+  const innerApiRef = useRef<DockviewApi | null>(null);
+  const togglingRef = useRef(false);
+  const disposedRef = useRef(false);
+  const layoutTimerRef = useRef<number>(0);
+
+  const controlsVisibleRef = useRef<boolean>(panelParams.controlsVisible !== false);
+  const controlsLayoutRef = useRef<SerializedDockview | undefined>(
+    panelParams.controlsLayout && typeof panelParams.controlsLayout === "object"
+      ? (panelParams.controlsLayout as SerializedDockview)
+      : undefined,
+  );
+
+  const getArrangeOpts = useCallback((): ArrangeControlsOptions => {
+    const el = rootElRef.current;
+    const width = api.width > 0 ? api.width : (el?.clientWidth ?? 0);
+    const height = api.height > 0 ? api.height : (el?.clientHeight ?? 0);
+    return {
+      width,
+      height,
+      sections: paneSections,
+      hasSettings: effectiveSettingsPane,
+      plain: inEdge,
+      activeTab:
+        typeof paramsRef.current.controlsTab === "string"
+          ? paramsRef.current.controlsTab
+          : undefined,
+    };
+  }, [api, paneSections, effectiveSettingsPane, inEdge]);
+
+  const arrangeOptsRef = useRef(getArrangeOpts);
+  arrangeOptsRef.current = getArrangeOpts;
+
+  const syncControlsRegistry = useCallback(() => {
+    const dock = innerApiRef.current as unknown as DockviewLike | null;
+    updatePanelControls(panelId, {
+      visible: controlsVisibleRef.current,
+      sections: buildControlSectionsState(dock, paneSections, effectiveSettingsPane),
     });
-    top.api.onDidVisibilityChange((ev) => setPanesVisible(panelId, ev.isVisible));
-  };
+  }, [panelId, paneSections, effectiveSettingsPane]);
+
+  const toggleAll = useCallback(() => {
+    const dockApi = innerApiRef.current;
+    if (!dockApi) return;
+    const dock = dockApi as unknown as DockviewLike;
+    window.clearTimeout(layoutTimerRef.current);
+
+    if (controlsVisibleRef.current) {
+      if (hasAnyVisibleControlPanel(dock)) {
+        controlsLayoutRef.current = dock.toJSON();
+      }
+      togglingRef.current = true;
+      controlsVisibleRef.current = false;
+      try {
+        stripNonViewPanels(dock);
+        api.updateParameters({
+          controlsVisible: false,
+          ...(controlsLayoutRef.current ? { controlsLayout: controlsLayoutRef.current } : {}),
+        });
+      } finally {
+        queueMicrotask(() => {
+          togglingRef.current = false;
+        });
+      }
+    } else {
+      togglingRef.current = true;
+      controlsVisibleRef.current = true;
+      try {
+        const opts = arrangeOptsRef.current();
+        const restored = restoreControlsLayout(dock, controlsLayoutRef.current, opts);
+        if (!restored || !controlsLayoutRef.current) {
+          controlsLayoutRef.current = dock.toJSON();
+        }
+        api.updateParameters({
+          controlsVisible: true,
+          controlsLayout: controlsLayoutRef.current,
+        });
+      } finally {
+        queueMicrotask(() => {
+          togglingRef.current = false;
+        });
+      }
+    }
+    syncControlsRegistry();
+  }, [api, syncControlsRegistry]);
+
+  const toggleSection = useCallback(
+    (sectionId: string) => {
+      const dockApi = innerApiRef.current;
+      if (!dockApi) return;
+      const dock = dockApi as unknown as DockviewLike;
+      window.clearTimeout(layoutTimerRef.current);
+      const isShowing = Boolean(dock.getPanel(sectionId));
+
+      togglingRef.current = true;
+      try {
+        if (isShowing) {
+          const { snapshotBeforeRemove, becameEmpty } = hideSingleControlPanel(dock, sectionId);
+          if (becameEmpty) {
+            controlsVisibleRef.current = false;
+            if (snapshotBeforeRemove) {
+              controlsLayoutRef.current = snapshotBeforeRemove;
+            }
+            api.updateParameters({
+              controlsVisible: false,
+              ...(controlsLayoutRef.current ? { controlsLayout: controlsLayoutRef.current } : {}),
+            });
+          } else {
+            controlsLayoutRef.current = dock.toJSON();
+            api.updateParameters({ controlsLayout: controlsLayoutRef.current });
+          }
+        } else {
+          controlsVisibleRef.current = true;
+          showSingleControlPanel(dock, sectionId, {
+            ...arrangeOptsRef.current(),
+            savedLayout: controlsLayoutRef.current,
+          });
+          controlsLayoutRef.current = dock.toJSON();
+          api.updateParameters({
+            controlsVisible: true,
+            controlsLayout: controlsLayoutRef.current,
+          });
+        }
+      } finally {
+        queueMicrotask(() => {
+          togglingRef.current = false;
+        });
+      }
+      syncControlsRegistry();
+    },
+    [api, syncControlsRegistry],
+  );
+
+  useEffect(() => {
+    disposedRef.current = false;
+    return () => {
+      disposedRef.current = true;
+      window.clearTimeout(layoutTimerRef.current);
+    };
+  }, []);
+
+  // StrictMode-safe host controls registration: registers on mount / remount
+  // whenever `hasControls` is true and refreshes whenever `innerApi` settles.
+  useEffect(() => {
+    if (!hasControls) return;
+    const dock = innerApi as unknown as DockviewLike | null;
+    const unregister = registerPanelControls(panelId, {
+      visible: controlsVisibleRef.current,
+      toggleAll,
+      sections: buildControlSectionsState(dock, paneSections, effectiveSettingsPane),
+      toggleSection,
+    });
+    return () => {
+      unregister();
+    };
+  }, [
+    panelId,
+    hasControls,
+    innerApi,
+    paneSections,
+    effectiveSettingsPane,
+    toggleAll,
+    toggleSection,
+  ]);
+
+  // Attach nested Dockview event listeners cleanly inside useEffect for StrictMode.
+  useEffect(() => {
+    if (!innerApi || !hasControls) return;
+    const dock = innerApi as unknown as DockviewLike;
+
+    const d1 = innerApi.onDidActivePanelChange((ev) => {
+      if (ev.panel && ev.panel.id !== VIEW_PANEL_ID && !togglingRef.current) {
+        api.updateParameters({ controlsTab: ev.panel.id });
+      }
+    });
+
+    const d2 = innerApi.onDidLayoutChange(() => {
+      if (disposedRef.current) return;
+      if (
+        !shouldPersistControlsLayout({
+          isToggling: togglingRef.current,
+          controlsVisible: controlsVisibleRef.current,
+          innerApi: dock,
+        })
+      ) {
+        return;
+      }
+      controlsLayoutRef.current = dock.toJSON();
+      window.clearTimeout(layoutTimerRef.current);
+      layoutTimerRef.current = window.setTimeout(() => {
+        if (
+          disposedRef.current ||
+          togglingRef.current ||
+          !controlsVisibleRef.current ||
+          !controlsLayoutRef.current
+        ) {
+          return;
+        }
+        api.updateParameters({ controlsLayout: controlsLayoutRef.current });
+      }, 150);
+    });
+
+    const d3 = innerApi.onDidAddPanel(() => {
+      if (!disposedRef.current) syncControlsRegistry();
+    });
+
+    const d4 = innerApi.onDidRemovePanel(() => {
+      if (disposedRef.current) return;
+      if (!togglingRef.current && controlsVisibleRef.current && !hasAnyVisibleControlPanel(dock)) {
+        window.clearTimeout(layoutTimerRef.current);
+        controlsVisibleRef.current = false;
+        api.updateParameters({
+          controlsVisible: false,
+          ...(controlsLayoutRef.current ? { controlsLayout: controlsLayoutRef.current } : {}),
+        });
+      }
+      syncControlsRegistry();
+    });
+
+    return () => {
+      d1.dispose();
+      d2.dispose();
+      d3.dispose();
+      d4.dispose();
+    };
+  }, [innerApi, hasControls, api, syncControlsRegistry]);
+
+  const onReady = useCallback((e: DockviewReadyEvent) => {
+    innerApiRef.current = e.api;
+    const dock = e.api as unknown as DockviewLike;
+    const opts = arrangeOptsRef.current();
+
+    togglingRef.current = true;
+    try {
+      if (controlsVisibleRef.current) {
+        if (controlsLayoutRef.current) {
+          const restored = restoreControlsLayout(dock, controlsLayoutRef.current, opts);
+          if (!restored) {
+            controlsLayoutRef.current = dock.toJSON();
+          }
+        } else {
+          arrangeDefaultControlsLayout(dock, opts);
+          controlsLayoutRef.current = dock.toJSON();
+        }
+      } else {
+        if (controlsLayoutRef.current) {
+          const restored = restoreControlsLayout(dock, controlsLayoutRef.current, opts);
+          if (!restored) {
+            controlsLayoutRef.current = dock.toJSON();
+          }
+        } else {
+          arrangeDefaultControlsLayout(dock, opts);
+          controlsLayoutRef.current = dock.toJSON();
+        }
+        stripNonViewPanels(dock);
+      }
+    } finally {
+      queueMicrotask(() => {
+        togglingRef.current = false;
+      });
+    }
+    setInnerApi(e.api);
+  }, []);
+
   return (
     <PanelPanesCtx.Provider
       value={{
@@ -896,25 +924,35 @@ export function PanelPanes({
         containerApi,
         panes,
         titlePane,
-        settingsPane: effectiveSettingsPane,
-        hasControls,
-        setControlsFolded,
         params,
         write,
         about,
         content: children,
-        plain: inEdge,
-        bridge,
       }}
     >
-      <div className="pp-root" data-controls-folded={controlsFolded ? "true" : "false"}>
-        <SplitviewReact
-          className={themeGithubDark.className}
-          orientation={Orientation.VERTICAL}
-          components={components}
-          onReady={onReady}
-        />
-      </div>
+      {hasControls ? (
+        <div className="pp-root" ref={rootElRef}>
+          {titlePane && <div className="pp-title">{titlePane}</div>}
+          <div className="pp-dock-host">
+            <DockviewReact
+              theme={themeGithubDark}
+              components={nestedComponents}
+              defaultTabComponent={InnerPanelTab}
+              getTabContextMenuItems={({ panel }) =>
+                panel.id === VIEW_PANEL_ID ? [] : ["close", "float"]
+              }
+              onReady={onReady}
+              floatingGroupBounds="boundedWithinViewport"
+              hideBorders
+            />
+          </div>
+        </div>
+      ) : (
+        <div className="pp-root pp-root--plain" ref={rootElRef}>
+          {titlePane && <div className="pp-title">{titlePane}</div>}
+          <div className="pp-view-cell">{children}</div>
+        </div>
+      )}
     </PanelPanesCtx.Provider>
   );
 }

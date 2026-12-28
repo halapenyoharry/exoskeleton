@@ -64,8 +64,10 @@ export function registerPanelControls(panelId: string, info: PanelControlsInfo):
   controlsEntries.set(panelId, info);
   emit();
   return () => {
-    controlsEntries.delete(panelId);
-    emit();
+    if (controlsEntries.get(panelId) === info) {
+      controlsEntries.delete(panelId);
+      emit();
+    }
   };
 }
 
@@ -77,6 +79,10 @@ export function updatePanelControls(panelId: string, patch: Partial<PanelControl
 }
 
 export function getPanelControlsInfo(panelId: string): PanelControlsInfo | undefined {
+  return controlsEntries.get(panelId);
+}
+
+export function getPanelControlsState(panelId: string): PanelControlsInfo | undefined {
   return controlsEntries.get(panelId);
 }
 

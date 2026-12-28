@@ -32,6 +32,7 @@ import {
 } from "../../osc/describe.ts";
 import { publishDescription, withdrawDescription } from "../../osc/described.ts";
 import { subscribeOsc, type OscArg } from "../../osc/index.ts";
+import { registerPanelControls, updatePanelControls } from "../../panes-visibility.ts";
 import { copyText, errorText } from "../../utils/file-io.ts";
 import { openRecipe, recipeName, recipeText, savePng, saveRecipe } from "./export.ts";
 import type { Dial } from "./generator.ts";
@@ -49,6 +50,8 @@ export interface ProceduralImageParams {
   selected?: string;
   /** The arrangement of the four panes, as Dockview saves it. */
   layout?: unknown;
+  /** Whether control panels ("surface", "pattern", "save") are shown. */
+  controlsVisible?: boolean;
 }
 
 export const proceduralImageDefaults: ProceduralImageParams = {};
@@ -633,11 +636,11 @@ function ViewPane() {
 }
 
 const panes = { view: ViewPane, surface: SurfacePane, pattern: PatternPane, save: SavePane };
-const PANE_IDS = Object.keys(panes);
+const PI_CONTROL_IDS = ["surface", "pattern", "save"] as const;
 
-/** The four panes are not closable: there is no menu here to bring one back. */
+/** Keep "view" permanent; individual control panels can be closed and restored. */
 function PaneTab(props: IDockviewPanelHeaderProps) {
-  return <DockviewDefaultTab {...props} hideClose />;
+  return <DockviewDefaultTab {...props} hideClose={props.api.id === "view"} />;
 }
 
 /**
@@ -684,6 +687,12 @@ export default function ProceduralImagePanel(props: IDockviewPanelProps<Procedur
   const [note, setNote] = useState("");
   const stageRef = useRef<Stage | null>(null);
   const layoutRef = useRef<unknown>(props.params?.layout);
+  const controlsVisibleRef = useRef<boolean>(props.params?.controlsVisible !== false);
+  const togglingRef = useRef<boolean>(false);
+  const disposedRef = useRef<boolean>(false);
+  const layoutTimerRef = useRef<number>(0);
+  const innerApiRef = useRef<DockviewApi | null>(null);
+  const [innerApi, setInnerApi] = useState<DockviewApi | null>(null);
   const recipeRef = useRef(recipe);
   recipeRef.current = recipe;
 
@@ -691,7 +700,12 @@ export default function ProceduralImagePanel(props: IDockviewPanelProps<Procedur
     recipe.layers.find((l) => l.key === selected) ?? recipe.layers[recipe.layers.length - 1];
 
   useEffect(() => {
-    api.updateParameters({ recipe, selected: layer?.key, layout: layoutRef.current });
+    api.updateParameters({
+      recipe,
+      selected: layer?.key,
+      layout: layoutRef.current,
+      controlsVisible: controlsVisibleRef.current,
+    });
   }, [api, recipe, layer?.key]);
 
   useEffect(() => {
@@ -883,26 +897,234 @@ export default function ProceduralImagePanel(props: IDockviewPanelProps<Procedur
       }),
   };
 
-  const [onReady] = useState(() => (e: DockviewReadyEvent) => {
-    let restored = false;
-    if (layoutRef.current) {
-      try {
-        e.api.fromJSON(layoutRef.current as Parameters<DockviewApi["fromJSON"]>[0]);
-        restored = PANE_IDS.every((id) => e.api.getPanel(id));
-      } catch {
-        restored = false;
+  const syncControlsRegistry = useCallback(() => {
+    const dock = innerApiRef.current;
+    updatePanelControls(api.id, {
+      visible: controlsVisibleRef.current,
+      sections: PI_CONTROL_IDS.map((id) => ({
+        id,
+        label: id,
+        visible: Boolean(dock?.getPanel(id)),
+      })),
+    });
+  }, [api.id]);
+
+  const restoreOrArrange = useCallback(
+    (dock: DockviewApi): boolean => {
+      let restored = false;
+      if (layoutRef.current) {
+        try {
+          dock.fromJSON(layoutRef.current as Parameters<DockviewApi["fromJSON"]>[0]);
+          restored =
+            Boolean(dock.getPanel("view")) &&
+            PI_CONTROL_IDS.some((id) => Boolean(dock.getPanel(id)));
+        } catch {
+          restored = false;
+        }
+        if (!restored) dock.clear();
       }
-      if (!restored) e.api.clear();
+      if (!restored) arrange(dock, api.width, api.height);
+      return restored;
+    },
+    [api],
+  );
+
+  const toggleAllControls = useCallback(() => {
+    const dock = innerApiRef.current;
+    if (!dock) return;
+    window.clearTimeout(layoutTimerRef.current);
+
+    if (controlsVisibleRef.current) {
+      if (PI_CONTROL_IDS.some((id) => Boolean(dock.getPanel(id)))) {
+        layoutRef.current = dock.toJSON();
+      }
+      togglingRef.current = true;
+      controlsVisibleRef.current = false;
+      try {
+        for (const p of [...dock.panels]) {
+          if (p.id !== "view") dock.removePanel(p);
+        }
+        api.updateParameters({
+          controlsVisible: false,
+          ...(layoutRef.current ? { layout: layoutRef.current } : {}),
+        });
+      } finally {
+        queueMicrotask(() => {
+          togglingRef.current = false;
+        });
+      }
+    } else {
+      togglingRef.current = true;
+      controlsVisibleRef.current = true;
+      try {
+        const restored = restoreOrArrange(dock);
+        if (!restored || !layoutRef.current) {
+          layoutRef.current = dock.toJSON();
+        }
+        api.updateParameters({ controlsVisible: true, layout: layoutRef.current });
+      } finally {
+        queueMicrotask(() => {
+          togglingRef.current = false;
+        });
+      }
     }
-    if (!restored) arrange(e.api, api.width, api.height);
-    let timer = 0;
-    e.api.onDidLayoutChange(() => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        layoutRef.current = e.api.toJSON();
+    syncControlsRegistry();
+  }, [api, restoreOrArrange, syncControlsRegistry]);
+
+  const toggleControlSection = useCallback(
+    (sectionId: string) => {
+      if (!PI_CONTROL_IDS.includes(sectionId as (typeof PI_CONTROL_IDS)[number])) return;
+      const dock = innerApiRef.current;
+      if (!dock) return;
+      window.clearTimeout(layoutTimerRef.current);
+      const existing = dock.getPanel(sectionId);
+
+      togglingRef.current = true;
+      try {
+        if (existing) {
+          const remaining = PI_CONTROL_IDS.filter(
+            (id) => id !== sectionId && Boolean(dock.getPanel(id)),
+          );
+          const becameEmpty = remaining.length === 0;
+          if (becameEmpty) {
+            layoutRef.current = dock.toJSON();
+            dock.removePanel(existing);
+            controlsVisibleRef.current = false;
+            api.updateParameters({ controlsVisible: false, layout: layoutRef.current });
+          } else {
+            dock.removePanel(existing);
+            layoutRef.current = dock.toJSON();
+            api.updateParameters({ layout: layoutRef.current });
+          }
+        } else {
+          controlsVisibleRef.current = true;
+          const existingCtrl = PI_CONTROL_IDS.map((id) => dock.getPanel(id)).find(Boolean);
+          if (
+            !existingCtrl &&
+            layoutRef.current &&
+            typeof layoutRef.current === "object" &&
+            "panels" in layoutRef.current &&
+            sectionId in ((layoutRef.current as { panels?: Record<string, unknown> }).panels ?? {})
+          ) {
+            try {
+              dock.fromJSON(layoutRef.current as Parameters<DockviewApi["fromJSON"]>[0]);
+              for (const p of [...dock.panels]) {
+                if (p.id !== "view" && p.id !== sectionId) dock.removePanel(p);
+              }
+            } catch {
+              dock.clear();
+            }
+          }
+          if (!dock.getPanel("view")) {
+            dock.addPanel({ id: "view", component: "view", title: "view" });
+          }
+          if (!dock.getPanel(sectionId)) {
+            const firstCtrl = PI_CONTROL_IDS.map((id) => dock.getPanel(id)).find(Boolean);
+            const narrow = api.width > 0 && api.width < 560;
+            dock.addPanel({
+              id: sectionId,
+              component: sectionId,
+              title: sectionId,
+              position: firstCtrl
+                ? { referencePanel: firstCtrl.id, direction: "within" }
+                : { referencePanel: "view", direction: narrow ? "above" : "left" },
+              ...(!firstCtrl && (narrow ? { initialHeight: 230 } : { initialWidth: 270 })),
+            });
+          }
+          dock.getPanel(sectionId)?.api.setActive();
+          layoutRef.current = dock.toJSON();
+          api.updateParameters({ controlsVisible: true, layout: layoutRef.current });
+        }
+      } finally {
+        queueMicrotask(() => {
+          togglingRef.current = false;
+        });
+      }
+      syncControlsRegistry();
+    },
+    [api, syncControlsRegistry],
+  );
+
+  useEffect(() => {
+    disposedRef.current = false;
+    return () => {
+      disposedRef.current = true;
+      window.clearTimeout(layoutTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    const unregister = registerPanelControls(api.id, {
+      visible: controlsVisibleRef.current,
+      toggleAll: toggleAllControls,
+      sections: PI_CONTROL_IDS.map((id) => ({
+        id,
+        label: id,
+        visible: Boolean(innerApi?.getPanel(id)),
+      })),
+      toggleSection: toggleControlSection,
+    });
+    return () => unregister();
+  }, [api.id, innerApi, toggleAllControls, toggleControlSection]);
+
+  useEffect(() => {
+    if (!innerApi) return;
+    const d1 = innerApi.onDidLayoutChange(() => {
+      if (disposedRef.current || togglingRef.current || !controlsVisibleRef.current) return;
+      if (!PI_CONTROL_IDS.some((id) => Boolean(innerApi.getPanel(id)))) return;
+      window.clearTimeout(layoutTimerRef.current);
+      layoutTimerRef.current = window.setTimeout(() => {
+        if (disposedRef.current || togglingRef.current || !controlsVisibleRef.current) return;
+        if (!PI_CONTROL_IDS.some((id) => Boolean(innerApi.getPanel(id)))) return;
+        layoutRef.current = innerApi.toJSON();
         api.updateParameters({ layout: layoutRef.current });
       }, 300);
     });
+    const d2 = innerApi.onDidAddPanel(() => {
+      if (!disposedRef.current) syncControlsRegistry();
+    });
+    const d3 = innerApi.onDidRemovePanel(() => {
+      if (disposedRef.current) return;
+      if (
+        !togglingRef.current &&
+        controlsVisibleRef.current &&
+        !PI_CONTROL_IDS.some((id) => Boolean(innerApi.getPanel(id)))
+      ) {
+        window.clearTimeout(layoutTimerRef.current);
+        controlsVisibleRef.current = false;
+        api.updateParameters({
+          controlsVisible: false,
+          ...(layoutRef.current ? { layout: layoutRef.current } : {}),
+        });
+      }
+      syncControlsRegistry();
+    });
+    return () => {
+      d1.dispose();
+      d2.dispose();
+      d3.dispose();
+    };
+  }, [innerApi, api, syncControlsRegistry]);
+
+  const [onReady] = useState(() => (e: DockviewReadyEvent) => {
+    innerApiRef.current = e.api;
+    togglingRef.current = true;
+    try {
+      const restored = restoreOrArrange(e.api);
+      if (!restored) {
+        layoutRef.current = e.api.toJSON();
+      }
+      if (!controlsVisibleRef.current) {
+        for (const p of [...e.api.panels]) {
+          if (p.id !== "view") e.api.removePanel(p);
+        }
+      }
+    } finally {
+      queueMicrotask(() => {
+        togglingRef.current = false;
+      });
+    }
+    setInnerApi(e.api);
   });
 
   return (
@@ -912,8 +1134,9 @@ export default function ProceduralImagePanel(props: IDockviewPanelProps<Procedur
           theme={themeGithubDark}
           components={panes}
           defaultTabComponent={PaneTab}
+          getTabContextMenuItems={({ panel }) => (panel.id === "view" ? [] : ["close", "float"])}
           onReady={onReady}
-          disableFloatingGroups
+          floatingGroupBounds="boundedWithinViewport"
           hideBorders
         />
       </div>

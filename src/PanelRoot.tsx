@@ -161,7 +161,7 @@ export function PanelRoot({
  * wrapped version to put in the Dockview `components` map. The wrapper
  * forwards all props transparently, wraps the component in a
  * `PanelErrorBoundary`, and — when the panel declares panes — hosts it
- * inside a Splitview whose top cell is the Paneview of those panes.
+ * inside a nested Dockview of control panels (`PanelPanes`).
  */
 export function exoPanel<P extends Record<string, any>>(
   Component: ComponentType<IDockviewPanelProps<P>>,
@@ -173,16 +173,20 @@ export function exoPanel<P extends Record<string, any>>(
     const hasPanes = !!panes && panes.some((p) => p.kind === "pane");
     // In the document edge (vertical tab strip on the left) the title also
     // reads at the top of the content; follow group moves and renames.
-    const [inEdge, setInEdge] = useState(() => props.api.group.id === DOCUMENT_EDGE_ID);
+    const [inEdge, setInEdge] = useState(
+      () => props.api.group.id === DOCUMENT_EDGE_ID || props.api.location?.type === "edge",
+    );
     const [title, setTitle] = useState(() => props.api.title ?? props.api.id);
     useEffect(() => {
-      const d1 = props.api.onDidGroupChange(() =>
-        setInEdge(props.api.group.id === DOCUMENT_EDGE_ID),
-      );
-      const d2 = props.api.onDidTitleChange((e) => setTitle(e.title));
+      const syncEdge = () =>
+        setInEdge(props.api.group.id === DOCUMENT_EDGE_ID || props.api.location?.type === "edge");
+      const d1 = props.api.onDidGroupChange(syncEdge);
+      const d2 = props.api.onDidLocationChange?.(syncEdge);
+      const d3 = props.api.onDidTitleChange((e) => setTitle(e.title));
       return () => {
         d1.dispose();
-        d2.dispose();
+        d2?.dispose();
+        d3.dispose();
       };
     }, [props.api]);
     const content = <Component {...props} />;

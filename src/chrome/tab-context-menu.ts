@@ -6,7 +6,7 @@ import type {
 } from "dockview-react";
 import { panelBase } from "../osc/describe.ts";
 import {
-  getPanelControlsInfo,
+  getPanelControlsState,
   getPanesVisibility,
   type PanelControlsInfo,
 } from "../panes-visibility.ts";
@@ -220,8 +220,8 @@ export function buildTabContextMenuItems(
 
   items.push("separator");
 
-  // Controls section (seam for M3 per-panel control toggles + legacy pre-M3 support).
-  const controlsInfo = (deps.getControlsInfo ?? getPanelControlsInfo)(panel.id);
+  // Controls section (M3 per-panel control toggles + legacy pre-M3 support).
+  const controlsInfo = (deps.getControlsInfo ?? getPanelControlsState)(panel.id);
   if (controlsInfo) {
     items.push({
       label: controlsInfo.visible ? "Hide controls" : "Show controls",
