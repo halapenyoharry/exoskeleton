@@ -25,6 +25,7 @@ import {
 import { CURRENT_VERSION } from "./storage.ts";
 import { ensureInitialBundle } from "../bundle/sample-bundles.ts";
 import { DEFAULT_SYNTH_PATCH } from "../panels/synth/synth-presets.ts";
+import { DEFAULT_INSTRUMENT_PARAMS } from "../panels/instrument/soundfonts.ts";
 import { DEFAULT_EXPRESSIVE_PLAYER_PARAMS } from "../panels/expressive-player/player-surface.ts";
 import { DEFAULT_CLIP_SEQUENCER_PARAMS } from "../panels/clip-sequencer/sequencer-model.ts";
 import { DEFAULT_WHEELZ_PARAMS } from "../panels/wheelz/wheelz-client.ts";
@@ -368,6 +369,18 @@ export const panelRegistry: RegistryEntry[] = [
     title: "synth",
     position: { referencePanel: "scope", direction: "within" },
     params: DEFAULT_SYNTH_PATCH,
+    introducedAt: CURRENT_VERSION,
+    capabilities: ["persistence"],
+  },
+  // instrument: lazy SoundFont & local audio sample loader with dynamic
+  // plain-word descriptor controls and hostAudio output.
+  {
+    id: "instrument",
+    component: "instrument",
+    title: "instrument",
+    position: { referencePanel: "synth", direction: "within" },
+    renderer: "always",
+    params: DEFAULT_INSTRUMENT_PARAMS,
     introducedAt: CURRENT_VERSION,
     capabilities: ["persistence"],
   },
@@ -822,6 +835,7 @@ export function spawnPanelInstance(
       component: entry?.component ?? componentId,
       title: entry?.title ?? componentId,
       position,
+      ...(entry?.renderer ? { renderer: entry.renderer } : {}),
       ...(mergedParams ? { params: mergedParams } : {}),
     });
     ensureCompanions(api, componentId, panel?.id);
@@ -1079,12 +1093,14 @@ export function repairLayout(api: DockviewApi): boolean {
   // Leftovers (ids the registry doesn't know): back into the main grid.
   for (const c of byId.values()) {
     const anchor = mainGridAnchor(api);
+    const compEntry = getRegistryEntry(c.component);
     try {
       api.addPanel({
         id: c.id,
         component: c.component,
         title: c.title,
         params: c.params,
+        ...(compEntry?.renderer ? { renderer: compEntry.renderer } : {}),
         position: anchor
           ? { referencePanel: anchor.id, direction: "within" }
           : { direction: "right" },

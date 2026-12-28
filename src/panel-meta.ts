@@ -189,6 +189,11 @@ export const PANEL_META: Record<string, PanelMeta> = {
     description:
       "Pure Web Audio polyphonic synthesizer with dual morphing oscillators, FM/ring mod, resonant multimode filter with dedicated envelope, LFO, drive, stereo delay and reverb, plain-word macros up front, deeper R3 sound-design panels, and OSC/expression input outputting to hostAudio.",
   },
+  instrument: {
+    title: "instrument",
+    description:
+      "Free SoundFont instrument and audio sample loader with lazy WebAudioFont decoding, chromatic root-note sample pitching, plain-word descriptor-driven controls, nested Dockview tone and routing panes, and OSC/expression input outputting to hostAudio.",
+  },
   "expressive-player": {
     title: "player",
     description:

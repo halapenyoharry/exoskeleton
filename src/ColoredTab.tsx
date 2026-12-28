@@ -59,6 +59,7 @@ const accents: Record<string, string> = {
   "rmix-bae": "var(--accent-rmix-bae)",
   wheelz: "var(--accent-wheelz)",
   synth: "var(--accent-synth)",
+  instrument: "var(--accent-instrument)",
   "expressive-player": "var(--accent-expressive-player)",
   "clip-sequencer": "var(--accent-clip-sequencer)",
 };
@@ -97,6 +98,7 @@ const glyphs: Record<string, string> = {
   "rmix-bae": '"≋"',
   wheelz: '"◎"',
   synth: '"◈"',
+  instrument: '"♪"',
   "expressive-player": '"〰"',
   "clip-sequencer": '"▦"',
 };

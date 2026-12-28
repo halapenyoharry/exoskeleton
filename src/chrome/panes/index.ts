@@ -15,5 +15,6 @@ import "./textual-graph.panes.ts";
 import "./pipeline-graph.panes.ts";
 import "./wheelz.panes.ts";
 import "./synth.panes.ts";
+import "./instrument.panes.ts";
 import "./expressive-player.panes.ts";
 import "./clip-sequencer.panes.ts";

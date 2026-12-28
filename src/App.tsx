@@ -112,6 +112,7 @@ const TextViewerPanel = lazy(() => import("./panels/text-viewer/TextViewerPanel"
 const RmixBaePanel = lazy(() => import("./panels/rmix-bae/RmixBaePanel"));
 const WheelzPanel = lazy(() => import("./panels/wheelz/WheelzPanel"));
 const SynthPanel = lazy(() => import("./panels/synth/SynthPanel"));
+const InstrumentPanel = lazy(() => import("./panels/instrument/InstrumentPanel"));
 const ExpressivePlayerPanel = lazy(
   () => import("./panels/expressive-player/ExpressivePlayerPanel"),
 );
@@ -175,6 +176,7 @@ const components = {
   "rmix-bae": lazyPanel(RmixBaePanel, "var(--accent-rmix-bae)"),
   wheelz: lazyPanel(WheelzPanel, "var(--accent-wheelz)"),
   synth: lazyPanel(SynthPanel, "var(--accent-synth)"),
+  instrument: lazyPanel(InstrumentPanel, "var(--accent-instrument)"),
   "expressive-player": lazyPanel(ExpressivePlayerPanel, "var(--accent-expressive-player)"),
   "clip-sequencer": lazyPanel(ClipSequencerPanel, "var(--accent-clip-sequencer)"),
 };
