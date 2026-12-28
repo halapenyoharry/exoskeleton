@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DockviewDefaultTab, type IDockviewPanelHeaderProps } from "dockview-react";
 import { DOCUMENT_EDGE_ID } from "./persistence/document-edge";
 import "./ColoredTab.css";
@@ -119,6 +119,32 @@ export default function ColoredTab(props: IDockviewPanelHeaderProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   // Phone tap-to-focus: was this tab already active when the press began?
   const wasActiveRef = useRef(false);
+  const [apiPinned, setApiPinned] = useState(() => Boolean(props.api.isPinned));
+
+  useEffect(() => {
+    setApiPinned(Boolean(props.api.isPinned));
+    const d = props.api.onDidChangePinned?.((ev) => setApiPinned(ev.isPinned));
+    return () => d?.dispose();
+  }, [props.api]);
+
+  const isPinned = !isDocEdge && (apiPinned || props.params?.pinned === true);
+
+  // Sync .dv-tab--pinned onto Dockview's outer .dv-tab when using the host
+  // params.pinned fallback (on mount, update, or workspace restore).
+  useEffect(() => {
+    const tab = rootRef.current?.closest(".dv-tab") as HTMLElement | null;
+    if (!tab) return;
+    if (isPinned) {
+      tab.classList.add("dv-tab--pinned");
+    } else if (!props.api.isPinned) {
+      tab.classList.remove("dv-tab--pinned");
+    }
+    return () => {
+      if (!props.api.isPinned) {
+        tab.classList.remove("dv-tab--pinned");
+      }
+    };
+  }, [isPinned, props.api]);
 
   // Document edge: the active tab's accent bar is drawn on Dockview's tab
   // element, which sits outside this wrapper, so hand it the accent too.
@@ -181,14 +207,14 @@ export default function ColoredTab(props: IDockviewPanelHeaderProps) {
     // biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: outer wrapper around DockviewDefaultTab (which contains buttons); keyboard tab navigation is handled by Dockview
     <div
       ref={rootRef}
-      className={`exo-tab${isDocEdge ? " exo-tab--doc" : ""}`}
+      className={`exo-tab${isDocEdge ? " exo-tab--doc" : ""}${isPinned ? " exo-tab--pinned" : ""}`}
       style={{ color: accent, "--tab-glyph": glyph, "--tab-accent": accent } as React.CSSProperties}
       onPointerDownCapture={() => {
         wasActiveRef.current = props.api.group.activePanel?.id === props.api.id;
       }}
       onClick={onClick}
     >
-      <DockviewDefaultTab {...props} hideClose={isDocEdge} />
+      <DockviewDefaultTab {...props} hideClose={isDocEdge || isPinned} />
     </div>
   );
 }

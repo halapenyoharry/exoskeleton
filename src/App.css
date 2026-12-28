@@ -428,3 +428,26 @@
   min-height: 20px;
 }
 /* (editor-status sits below the slim toolbar row; no pill padding needed) */
+
+/* Keep Dockview's tab context menu within mobile/desktop viewport bounds. */
+.dv-context-menu {
+  max-height: calc(100vh - 32px);
+  /* biome-ignore lint/suspicious/noDuplicateProperties: 100vh fallback before 100dvh */
+  max-height: calc(100dvh - 32px);
+  max-width: calc(100vw - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.dv-context-menu-item {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (pointer: coarse) {
+  .dv-context-menu-item {
+    min-height: 36px;
+    height: auto;
+    padding: 6px 12px;
+  }
+}

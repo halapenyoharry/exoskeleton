@@ -5,11 +5,14 @@ import {
   themeGithubDark,
   type DockviewApi,
   type DockviewReadyEvent,
+  type IDockviewPanel,
 } from "dockview-react";
 import { listen } from "@tauri-apps/api/event";
-import ColoredTab from "./ColoredTab";
+import ColoredTab, { resolveComponentKey } from "./ColoredTab";
 import Watermark from "./Watermark";
 import { LeftHeaderActions, RightHeaderActions, closeBackClosers } from "./HeaderActions";
+import { buildTabContextMenuItems, extractDuplicateOptions } from "./chrome/tab-context-menu";
+import { getDefaultBundleId } from "./bundle/bundle-bus";
 import EditorPanel from "./panels/EditorPanel";
 import LanWebview from "./panels/LanWebview";
 import SettingsPanel from "./panels/settings/SettingsPanel";
@@ -1010,6 +1013,28 @@ export default function App() {
     resetAllSettings,
   };
 
+  function duplicatePanelFromMenu(api: DockviewApi, panel: IDockviewPanel) {
+    const dup = extractDuplicateOptions(panel, {
+      bundleDrawerDriver,
+      resolveComponentKey,
+    });
+    if (dup.componentId === "blank") {
+      const id = `blank-${Math.random().toString(36).slice(2, 6)}`;
+      api.addPanel({
+        id,
+        component: "blank",
+        title: "new",
+        position: { referencePanel: panel.id, direction: "right" },
+      });
+      return;
+    }
+    spawnPanelInstance(api, dup.componentId, {
+      ...(dup.bundleId !== undefined ? { bundleId: dup.bundleId } : {}),
+      params: dup.params,
+      newGroup: true,
+    });
+  }
+
   return (
     <MenuContext.Provider value={menuActions}>
       <BundleDrawerContext.Provider value={bundleDrawerDriver}>
@@ -1023,6 +1048,15 @@ export default function App() {
             watermarkComponent={Watermark}
             rightHeaderActionsComponent={RightHeaderActions}
             floatingGroupBounds="boundedWithinViewport"
+            popoutUrl="/popout.html"
+            getTabContextMenuItems={(params) =>
+              buildTabContextMenuItems(params, {
+                bundleDrawerDriver,
+                duplicatePanel: (panel) => duplicatePanelFromMenu(params.api, panel),
+                resolveComponentKey,
+                getDefaultBundleId,
+              })
+            }
             onReady={onMainReady}
           />
           {!isStatusBarVisible && !deckMode && mainApiRef.current && (
