@@ -80,17 +80,22 @@
 
 .json-containment-blob {
   fill-opacity: 0.1;
-  stroke-opacity: 0.75;
+  stroke-opacity: 0.7;
   stroke-width: 1.5;
-  stroke-linejoin: round;
+  cursor: grab;
+  transition:
+    fill-opacity 120ms,
+    stroke-opacity 120ms;
 }
 
-.json-containment-blob.is-secondary {
-  stroke-dasharray: 6 4;
-  fill-opacity: 0.06;
+.json-containment-blob.is-lit {
+  fill-opacity: 0.2;
+  stroke-opacity: 1;
+  stroke-width: 2.2;
 }
 
 .json-containment-link {
+  pointer-events: none;
   stroke: rgba(160, 176, 230, 0.28);
   stroke-width: 1;
 }
@@ -148,9 +153,13 @@
   stroke-width: 1.5;
 }
 
-.json-containment-tile.is-pinned rect {
-  stroke-dasharray: none;
-  filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.45));
+.json-containment-tile.is-held rect {
+  filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.55));
+}
+
+.json-containment-svg.is-moving,
+.json-containment-svg.is-moving * {
+  cursor: grabbing;
 }
 
 .json-containment-tile.is-active rect {
