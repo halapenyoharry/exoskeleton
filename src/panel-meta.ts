@@ -204,6 +204,11 @@ export const PANEL_META: Record<string, PanelMeta> = {
     description:
       "Quantized Live-Loops clip grid with track rows routed to synth, rmix-BAE, or OSC, 4 scene launch columns, inline 8/16-step pattern editor, and 24 PPQ tempo-clock sync with stop watchdog.",
   },
+  "signal-patchbay": {
+    title: "signals",
+    description:
+      "Live modular audio and signal routing patch bay showing players, clocks, sound makers, audio buses, and brane modulation routes with instant rewiring.",
+  },
 };
 
 export function getPanelMeta(componentKey: string): PanelMeta | undefined {

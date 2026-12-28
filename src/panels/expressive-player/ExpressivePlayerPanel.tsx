@@ -1,6 +1,7 @@
 import type { IDockviewPanelProps } from "dockview-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { hostAudio, midiToFrequency } from "../../audio/host-audio.ts";
+import { registerSoundNode, updateSoundNode } from "../../audio/signal-registry.ts";
 import { sendOsc } from "../../osc/index.ts";
 import { createDirectBusAudio, type DirectBusAudio } from "./player-audio.ts";
 import {
@@ -106,6 +107,23 @@ export default function ExpressivePlayerPanel(
       monitor: params.monitor,
     });
   }, [params.audioChannel, params.monitor]);
+
+  // Register in shared signal-registry.ts for Sound Suite routing discovery.
+  useEffect(() => {
+    return registerSoundNode({
+      panelId,
+      kind: "expressive-player",
+      title: "player",
+      params: paramsRef.current as unknown as Record<string, unknown>,
+      updateParams: (patch) => api.updateParameters(patch),
+    });
+  }, [panelId, api]);
+
+  useEffect(() => {
+    updateSoundNode(panelId, {
+      params: params as unknown as Record<string, unknown>,
+    });
+  }, [panelId, params]);
 
   const wakeAudioContext = useCallback(() => {
     const ctx = hostAudio.ensureContext();

@@ -1,6 +1,7 @@
 import type { IDockviewPanelProps } from "dockview-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { hostAudio } from "../../audio/host-audio.ts";
+import { registerSoundNode, updateSoundNode } from "../../audio/signal-registry.ts";
 import { panelBase, type OscNode } from "../../osc/describe.ts";
 import { publishDescription, withdrawDescription } from "../../osc/described.ts";
 import { subscribeOsc, type OscArg } from "../../osc/index.ts";
@@ -62,6 +63,30 @@ export default function SynthPanel(props: IDockviewPanelProps<Partial<SynthPatch
   useEffect(() => {
     engineRef.current?.updatePatch(patch);
   }, [patch]);
+
+  // Register in shared signal-registry.ts with all 6 macro modulatable params (0..1).
+  useEffect(() => {
+    const base = panelBase(panelId);
+    return registerSoundNode({
+      panelId,
+      kind: "synth",
+      title: "synth",
+      params: patchRef.current as unknown as Record<string, unknown>,
+      updateParams: (nextPatch) => api.updateParameters(nextPatch),
+      modulatableParams: SYNTH_MACRO_DEFS.map((m) => ({
+        address: `${base}/macro/${m.id}`,
+        label: m.label,
+        min: m.min,
+        max: m.max,
+      })),
+    });
+  }, [panelId, api]);
+
+  useEffect(() => {
+    updateSoundNode(panelId, {
+      params: patch as unknown as Record<string, unknown>,
+    });
+  }, [panelId, patch]);
 
   // Publish `panel` OSCQuery description (macros, preset, all-notes-off).
   // PanelPanes publishes the `host` part (`osc`, `filter`, `mod` parameters) automatically.

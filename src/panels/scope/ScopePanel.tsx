@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { ensureHostAudioContext, getHostBraneInput, hostAudio } from "../../audio/host-audio.ts";
+import { registerSoundNode, updateSoundNode } from "../../audio/signal-registry.ts";
 import { subscribeOsc } from "../../osc";
 import "./ScopePanel.css";
 
@@ -64,6 +65,23 @@ export default function ScopePanel(props: IDockviewPanelProps<ScopeParams>) {
   useEffect(() => {
     props.api.updateParameters({ logVisible });
   }, [logVisible, props.api]);
+
+  // Register in shared signal-registry.ts for live audio bus routing discovery.
+  useEffect(() => {
+    return registerSoundNode({
+      panelId: props.api.id,
+      kind: "scope",
+      title: "scope",
+      params: { audioChannel, logVisible },
+      updateParams: (patch) => props.api.updateParameters(patch),
+    });
+  }, [props.api]);
+
+  useEffect(() => {
+    updateSoundNode(props.api.id, {
+      params: { audioChannel, logVisible },
+    });
+  }, [props.api.id, audioChannel, logVisible]);
 
   // Wire ScopePanel to the shared host AudioContext + channel AnalyserNode.
   // Never close the shared AudioContext on unmount.

@@ -17,6 +17,7 @@ const scripts = [
   "smoke-instrument.mjs",
   "smoke-expressive-player.mjs",
   "smoke-clip-sequencer.mjs",
+  "smoke-sound-suite.mjs",
   "smoke-pipeline-graph.mjs",
   "smoke-settings-preferences.mjs",
 ];

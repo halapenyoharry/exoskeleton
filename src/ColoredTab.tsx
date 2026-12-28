@@ -62,6 +62,7 @@ const accents: Record<string, string> = {
   instrument: "var(--accent-instrument)",
   "expressive-player": "var(--accent-expressive-player)",
   "clip-sequencer": "var(--accent-clip-sequencer)",
+  "signal-patchbay": "var(--accent-signal-patchbay)",
 };
 
 const glyphs: Record<string, string> = {
@@ -101,6 +102,7 @@ const glyphs: Record<string, string> = {
   instrument: '"♪"',
   "expressive-player": '"〰"',
   "clip-sequencer": '"▦"',
+  "signal-patchbay": '"⇄"',
 };
 
 /** Resolve a panel id to the component key used by metadata, accent, and glyph maps.
