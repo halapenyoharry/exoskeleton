@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   createHostAudioBus,
   midiToFrequency,
+  type AnalyserNodeLike,
   type AudioContextLike,
   type AudioNodeLike,
   type AudioParamLike,
@@ -174,4 +175,87 @@ test("retainBraneConsumer gates OSC piano voice synthesis and releases active no
   assert.equal(bus.consumerCount(), 0);
   assert.notEqual(osc.stoppedAt, null);
   assert.equal(fakeCtx.closed, false);
+});
+
+test("getChannelAnalyser returns null when createAnalyser is absent and lazily taps GainNode when present", () => {
+  const noAnalyserCtx = makeFakeAudioContext();
+  const busWithout = createHostAudioBus(() => noAnalyserCtx);
+  const inputWithout = busWithout.getChannelInput("main");
+  assert.equal(busWithout.getChannelAnalyser("main"), null);
+  assert.equal(busWithout.getChannelInput("main"), inputWithout);
+
+  const createdAnalysers: (AnalyserNodeLike & { connections: AudioNodeLike[] })[] = [];
+  const baseCtx = makeFakeAudioContext();
+  const ctxWithAnalyser: AudioContextLike = {
+    get state() {
+      return baseCtx.state;
+    },
+    get currentTime() {
+      return baseCtx.currentTime;
+    },
+    get destination() {
+      return baseCtx.destination;
+    },
+    resume: () => baseCtx.resume(),
+    createGain: () => baseCtx.createGain(),
+    createOscillator: () => baseCtx.createOscillator(),
+    createAnalyser() {
+      const connections: AudioNodeLike[] = [];
+      const node: AnalyserNodeLike & { connections: AudioNodeLike[] } = {
+        fftSize: 2048,
+        smoothingTimeConstant: 0.8,
+        connections,
+        connect(dest: AudioNodeLike) {
+          connections.push(dest);
+          return dest;
+        },
+        disconnect(dest?: AudioNodeLike) {
+          if (!dest) {
+            connections.length = 0;
+            return;
+          }
+          const idx = connections.indexOf(dest);
+          if (idx >= 0) connections.splice(idx, 1);
+        },
+      };
+      createdAnalysers.push(node);
+      return node;
+    },
+  };
+
+  const busWith = createHostAudioBus(() => ctxWithAnalyser);
+  const inputBefore = busWith.getChannelInput("main");
+  const a1 = busWith.getChannelAnalyser("main");
+  const a2 = busWith.getChannelAnalyser("main");
+  const inputAfter = busWith.getChannelInput("main");
+
+  assert.ok(a1);
+  assert.equal(a1, a2, "same channel returns cached AnalyserNode");
+  assert.equal(inputBefore, inputAfter, "GainNode identity must not change");
+  assert.equal(createdAnalysers.length, 1);
+  assert.equal(createdAnalysers[0].fftSize, 2048);
+  assert.equal(createdAnalysers[0].smoothingTimeConstant, 0);
+  const inputConnections = (inputBefore as GainNodeLike & { connections: AudioNodeLike[] })
+    .connections;
+  assert.ok(
+    inputConnections.includes(createdAnalysers[0]),
+    "channel GainNode must tap into the channel AnalyserNode",
+  );
+});
+
+test("retainSynthConsumer refcounts active synth instances idempotently", () => {
+  const fakeCtx = makeFakeAudioContext();
+  const bus = createHostAudioBus(() => fakeCtx);
+  assert.equal(bus.synthCount(), 0);
+
+  const rel1 = bus.retainSynthConsumer();
+  const rel2 = bus.retainSynthConsumer();
+  assert.equal(bus.synthCount(), 2);
+
+  rel1();
+  rel1(); // idempotent double-release
+  assert.equal(bus.synthCount(), 1);
+
+  rel2();
+  assert.equal(bus.synthCount(), 0);
 });

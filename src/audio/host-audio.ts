@@ -10,6 +10,7 @@ export interface AudioParamLike {
   setValueAtTime(value: number, startTime: number): void;
   linearRampToValueAtTime(value: number, endTime: number): void;
   exponentialRampToValueAtTime(value: number, endTime: number): void;
+  setTargetAtTime?(target: number, startTime: number, timeConstant: number): void;
   cancelScheduledValues(startTime: number): void;
 }
 
@@ -25,9 +26,16 @@ export interface GainNodeLike extends AudioNodeLike {
   readonly gain: AudioParamLike;
 }
 
+export interface AnalyserNodeLike extends AudioNodeLike {
+  fftSize: number;
+  smoothingTimeConstant: number;
+  getFloatTimeDomainData?(array: Float32Array): void;
+}
+
 export interface OscillatorNodeLike extends AudioNodeLike {
   type: OscillatorType;
   readonly frequency: AudioParamLike;
+  readonly detune?: AudioParamLike;
   start(when?: number): void;
   stop(when?: number): void;
   onended: (() => void) | null;
@@ -36,10 +44,12 @@ export interface OscillatorNodeLike extends AudioNodeLike {
 export interface AudioContextLike {
   readonly state: AudioContextState;
   readonly currentTime: number;
+  readonly sampleRate?: number;
   readonly destination: AudioNodeLike;
   resume(): Promise<void>;
   createGain(): GainNodeLike;
   createOscillator(): OscillatorNodeLike;
+  createAnalyser?(): AnalyserNodeLike;
 }
 
 export interface HostAudioBus {
@@ -47,10 +57,16 @@ export interface HostAudioBus {
   ensureContext(): AudioContextLike | null;
   /** Return the shared stereo input GainNode for `channel` (defaults to `"main"`). */
   getChannelInput(channel?: string): GainNodeLike | null;
+  /** Lazily tap a 2048-FFT AnalyserNode onto `getChannelInput(channel)` without altering GainNode identity. */
+  getChannelAnalyser(channel?: string): AnalyserNode | null;
   /** Track active brane consumers so OSC piano notes only synthesize when at least one brane listens. */
   retainBraneConsumer(): () => void;
   /** Number of currently mounted brane consumers. */
   consumerCount(): number;
+  /** Track active synth panel consumers so fallback sine bridges yield without double-triggering. */
+  retainSynthConsumer(): () => void;
+  /** Number of currently mounted synth panel consumers. */
+  synthCount(): number;
   /** Synthesize an OSC piano note into `getChannelInput(channel)` (and speakers when `toDestination` is true). */
   noteOn(
     midi: number,
@@ -87,8 +103,10 @@ export function createHostAudioBus(
   let ctx: AudioContextLike | null = null;
   let gestureHooked = false;
   const channels = new Map<string, GainNodeLike>();
+  const analysers = new Map<string, AnalyserNodeLike>();
   const voices = new Map<number, { osc: OscillatorNodeLike; gain: GainNodeLike }>();
   let consumers = 0;
+  let synthConsumers = 0;
 
   function hookUserGestureResume(targetCtx: AudioContextLike) {
     if (gestureHooked || typeof window === "undefined") return;
@@ -144,6 +162,28 @@ export function createHostAudioBus(
     return node;
   }
 
+  function getChannelAnalyser(channel = "main"): AnalyserNode | null {
+    const key = channel.trim() || "main";
+    const existing = analysers.get(key);
+    if (existing) return existing as unknown as AnalyserNode;
+    const audioCtx = ensureContext();
+    if (!audioCtx || typeof audioCtx.createAnalyser !== "function") return null;
+    const bus = getChannelInput(key);
+    if (!bus) return null;
+    const analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 2048;
+    analyser.smoothingTimeConstant = 0;
+    bus.connect(analyser);
+    // Keep the analyser scheduled in Chromium's Web Audio pull graph even when
+    // no speaker monitor or downstream brane connects to destination.
+    const silentSink = audioCtx.createGain();
+    silentSink.gain.value = 0;
+    analyser.connect(silentSink);
+    silentSink.connect(audioCtx.destination);
+    analysers.set(key, analyser);
+    return analyser as unknown as AnalyserNode;
+  }
+
   function releaseVoice(midi: number, releaseSec = RELEASE_SEC) {
     const voice = voices.get(midi);
     if (!voice || !ctx) return;
@@ -180,6 +220,16 @@ export function createHostAudioBus(
       if (consumers === 0) {
         allNotesOff();
       }
+    };
+  }
+
+  function retainSynthConsumer(): () => void {
+    synthConsumers += 1;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      synthConsumers = Math.max(0, synthConsumers - 1);
     };
   }
 
@@ -245,8 +295,11 @@ export function createHostAudioBus(
   return {
     ensureContext,
     getChannelInput,
+    getChannelAnalyser,
     retainBraneConsumer,
     consumerCount: () => consumers,
+    retainSynthConsumer,
+    synthCount: () => synthConsumers,
     noteOn,
     noteOff,
     allNotesOff,
