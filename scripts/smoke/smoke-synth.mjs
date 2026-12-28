@@ -87,9 +87,13 @@ try {
   const synthTab = page
     .locator('.dv-groupview:not(.exo-doc-edge) .dv-tab[data-tab-panel-id="synth"]')
     .first();
-  if ((await synthTab.count()) > 0 && (await page.locator(".synth-root").count()) === 0) {
+  const synthLoc = page.locator(".synth-root").first();
+  if (
+    (await synthTab.count()) > 0 &&
+    ((await synthLoc.count()) === 0 || !(await synthLoc.isVisible()))
+  ) {
     await synthTab.click();
-    await page.waitForSelector(".synth-root", { timeout: 5000 });
+    await page.waitForSelector(".synth-root", { state: "visible", timeout: 5000 });
   }
 
   // Place center ball in rmix-bae so membrane responds to incoming hostAudio synth signal
@@ -299,7 +303,7 @@ try {
 
   // Return to synth tab, verify audition trigger & panic stop, take screenshot
   await synthTab.click();
-  await page.waitForSelector(".synth-root", { timeout: 5000 });
+  await page.waitForSelector(".synth-root", { state: "visible", timeout: 5000 });
   if (hasViteDevModules) {
     await page.evaluate(async () => {
       const osc = await import("/src/osc/index.ts");

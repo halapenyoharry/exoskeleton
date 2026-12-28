@@ -76,9 +76,13 @@ try {
   const instrumentTab = page
     .locator('.dv-groupview:not(.exo-doc-edge) .dv-tab[data-tab-panel-id="instrument"]')
     .first();
-  if ((await instrumentTab.count()) > 0 && (await page.locator(".instrument-root").count()) === 0) {
+  const instLoc = page.locator(".instrument-root").first();
+  if (
+    (await instrumentTab.count()) > 0 &&
+    ((await instLoc.count()) === 0 || !(await instLoc.isVisible()))
+  ) {
     await instrumentTab.click();
-    await page.waitForSelector(".instrument-root", { timeout: 5000 });
+    await page.waitForSelector(".instrument-root", { state: "visible", timeout: 5000 });
   }
 
   // Place center ball in rmix-bae so membrane responds to incoming hostAudio instrument audio
@@ -302,12 +306,13 @@ try {
     );
 
     // Verify scope waveform + note log (click scope tab only if not already visible)
-    if ((await page.locator(".scope-canvas").count()) === 0) {
+    const scopeLoc = page.locator(".scope-canvas").first();
+    if ((await scopeLoc.count()) === 0 || !(await scopeLoc.isVisible())) {
       const scopeTab = page
         .locator('.dv-groupview:not(.exo-doc-edge) .dv-tab[data-tab-panel-id="scope"]')
         .first();
       await scopeTab.click();
-      await page.waitForSelector(".scope-canvas", { timeout: 5000 });
+      await page.waitForSelector(".scope-canvas", { state: "visible", timeout: 5000 });
     }
     await page.waitForTimeout(300);
 
@@ -347,9 +352,9 @@ try {
     });
 
     // Return to instrument tab only if it is not already active in its group
-    if ((await page.locator(".instrument-root").count()) === 0) {
+    if ((await instLoc.count()) === 0 || !(await instLoc.isVisible())) {
       await instrumentTab.click();
-      await page.waitForSelector(".instrument-root", { timeout: 5000 });
+      await page.waitForSelector(".instrument-root", { state: "visible", timeout: 5000 });
     }
   }
 
