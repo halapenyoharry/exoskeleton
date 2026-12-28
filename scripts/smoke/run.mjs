@@ -15,6 +15,7 @@ const scripts = [
   "smoke-wheelz-rmix.mjs",
   "smoke-synth.mjs",
   "smoke-expressive-player.mjs",
+  "smoke-clip-sequencer.mjs",
   "smoke-pipeline-graph.mjs",
   "smoke-settings-preferences.mjs",
 ];

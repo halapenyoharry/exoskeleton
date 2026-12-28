@@ -115,6 +115,7 @@ const SynthPanel = lazy(() => import("./panels/synth/SynthPanel"));
 const ExpressivePlayerPanel = lazy(
   () => import("./panels/expressive-player/ExpressivePlayerPanel"),
 );
+const ClipSequencerPanel = lazy(() => import("./panels/clip-sequencer/ClipSequencerPanel"));
 
 function lazyPanel(Component: React.ComponentType<any>, accent: string) {
   const Wrapped = exoPanel(Component, accent);
@@ -175,6 +176,7 @@ const components = {
   wheelz: lazyPanel(WheelzPanel, "var(--accent-wheelz)"),
   synth: lazyPanel(SynthPanel, "var(--accent-synth)"),
   "expressive-player": lazyPanel(ExpressivePlayerPanel, "var(--accent-expressive-player)"),
+  "clip-sequencer": lazyPanel(ClipSequencerPanel, "var(--accent-clip-sequencer)"),
 };
 
 // Persistence backend for this runtime: the Tauri store in the desktop app,

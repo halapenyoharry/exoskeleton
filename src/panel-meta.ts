@@ -194,6 +194,11 @@ export const PANEL_META: Record<string, PanelMeta> = {
     description:
       "Continuous slide and theremin X/Y performance surface with scale snapping, cross-destination glide, multi-touch, QWERTY keyboard play, destination routing (synth, rmix-BAE, or OSC), and a live hostAudio oscilloscope.",
   },
+  "clip-sequencer": {
+    title: "clips",
+    description:
+      "Quantized Live-Loops clip grid with track rows routed to synth, rmix-BAE, or OSC, 4 scene launch columns, inline 8/16-step pattern editor, and 24 PPQ tempo-clock sync with stop watchdog.",
+  },
 };
 
 export function getPanelMeta(componentKey: string): PanelMeta | undefined {

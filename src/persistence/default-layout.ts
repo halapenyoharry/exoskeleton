@@ -26,6 +26,7 @@ import { CURRENT_VERSION } from "./storage.ts";
 import { ensureInitialBundle } from "../bundle/sample-bundles.ts";
 import { DEFAULT_SYNTH_PATCH } from "../panels/synth/synth-presets.ts";
 import { DEFAULT_EXPRESSIVE_PLAYER_PARAMS } from "../panels/expressive-player/player-surface.ts";
+import { DEFAULT_CLIP_SEQUENCER_PARAMS } from "../panels/clip-sequencer/sequencer-model.ts";
 import { leaves, pruneRoot, type GridNode, type LeafData } from "./deck.ts";
 import {
   DOCUMENT_EDGE_ID,
@@ -376,6 +377,17 @@ export const panelRegistry: RegistryEntry[] = [
     title: "player",
     position: { referencePanel: "synth", direction: "within" },
     params: DEFAULT_EXPRESSIVE_PLAYER_PARAMS,
+    introducedAt: CURRENT_VERSION,
+    capabilities: ["persistence"],
+  },
+  // clip-sequencer: quantized Live-Loops style clip grid synced to tempo-clock.
+  {
+    id: "clip-sequencer",
+    component: "clip-sequencer",
+    title: "clips",
+    position: { referencePanel: "tempo-clock", direction: "right" },
+    params: DEFAULT_CLIP_SEQUENCER_PARAMS,
+    companions: ["tempo-clock", "synth"],
     introducedAt: CURRENT_VERSION,
     capabilities: ["persistence"],
   },
