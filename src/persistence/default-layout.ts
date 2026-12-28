@@ -24,6 +24,7 @@ import {
 } from "./presets.ts";
 import { CURRENT_VERSION } from "./storage.ts";
 import { ensureInitialBundle } from "../bundle/sample-bundles.ts";
+import { DEFAULT_SYNTH_PATCH } from "../panels/synth/synth-presets.ts";
 import { leaves, pruneRoot, type GridNode, type LeafData } from "./deck.ts";
 import {
   DOCUMENT_EDGE_ID,
@@ -353,6 +354,17 @@ export const panelRegistry: RegistryEntry[] = [
     title: "wheelz",
     companions: ["rmix-bae"],
     introducedAt: 12,
+    capabilities: ["persistence"],
+  },
+  // synth: pure Web Audio polyphonic synthesizer with macros up front,
+  // deeper R3 panels, and OSC/expression input feeding hostAudio.
+  {
+    id: "synth",
+    component: "synth",
+    title: "synth",
+    position: { referencePanel: "scope", direction: "within" },
+    params: DEFAULT_SYNTH_PATCH,
+    introducedAt: CURRENT_VERSION,
     capabilities: ["persistence"],
   },
 ];

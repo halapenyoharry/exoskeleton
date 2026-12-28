@@ -184,6 +184,11 @@ export const PANEL_META: Record<string, PanelMeta> = {
     description:
       "1st-gen wireframe scroll-wheel and compact audio player that streams from the local wheelz server (/__wheelz) or plays built-in tones and local audio files straight into rmix-BAE over the shared host Web Audio bus and OSC.",
   },
+  synth: {
+    title: "synth",
+    description:
+      "Pure Web Audio polyphonic synthesizer with dual morphing oscillators, FM/ring mod, resonant multimode filter with dedicated envelope, LFO, drive, stereo delay and reverb, plain-word macros up front, deeper R3 sound-design panels, and OSC/expression input outputting to hostAudio.",
+  },
 };
 
 export function getPanelMeta(componentKey: string): PanelMeta | undefined {

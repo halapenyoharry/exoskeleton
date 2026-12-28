@@ -43,6 +43,8 @@ function retainPianoOscBridge(): () => void {
   pianoBridgeRefs += 1;
   if (pianoBridgeRefs === 1) {
     pianoUnsubOn = subscribeOsc("/exoskeleton/piano/note-on", (_addr, args) => {
+      // Yield to mounted synth panel(s) so rmix-BAE does not double-trigger sine waves over synth.
+      if (hostAudio.synthCount() > 0) return;
       const midi = args[0]?.value;
       const velocity = args[1]?.value;
       if (typeof midi !== "number") return;

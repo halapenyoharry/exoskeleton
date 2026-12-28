@@ -58,6 +58,7 @@ const accents: Record<string, string> = {
   "pipeline-graph": "var(--accent-pipeline-graph)",
   "rmix-bae": "var(--accent-rmix-bae)",
   wheelz: "var(--accent-wheelz)",
+  synth: "var(--accent-synth)",
 };
 
 const glyphs: Record<string, string> = {
@@ -93,6 +94,7 @@ const glyphs: Record<string, string> = {
   "pipeline-graph": '"⇢"',
   "rmix-bae": '"≋"',
   wheelz: '"◎"',
+  synth: '"◈"',
 };
 
 /** Resolve a panel id to the component key used by metadata, accent, and glyph maps.

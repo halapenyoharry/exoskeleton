@@ -13,6 +13,7 @@ const scripts = [
   "smoke-procedural-webview.mjs",
   "smoke-rmix-bae.mjs",
   "smoke-wheelz-rmix.mjs",
+  "smoke-synth.mjs",
   "smoke-pipeline-graph.mjs",
   "smoke-settings-preferences.mjs",
 ];
