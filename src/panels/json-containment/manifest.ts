@@ -10,7 +10,7 @@ const manifest: PanelManifest<JsonContainmentParams> = {
   title: "containment",
   component: JsonContainmentPanel,
   description:
-    "One bundle as tiles that never overlap, with every container drawn as a blob round whatever it holds and its name as a tile on the blob's outline. Blobs nest, and overlap where a node is held by more than one container. Relations that are not containment are lines across the blobs. Drag a tile and it stays; the mark on a name tile closes the container into that one tile or opens it again.",
+    "One bundle as tiles that never overlap, with every container drawn as a shape round whatever it holds and its name on the top edge. Drag a container anywhere and all it holds comes along while its neighbours make room; drag a tile and only the tile moves. Containers nest, and overlap only where they hold something in common. Relations that are not containment are lines across. The mark on a name closes the container into that one tile, or opens it with everything back where it was.",
 
   accent: "#5ad1f0",
   glyph: "◍",

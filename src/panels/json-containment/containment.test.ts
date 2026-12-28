@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { CanonicalHypergraph } from "../../bundle/types.ts";
-import { edgePoint, nearestOn, outline } from "./geometry.ts";
+import { type Body, createField, type Field } from "./bodies.ts";
+import { clearance, corners, edgePoint, type Point } from "./geometry.ts";
 import { buildModel } from "./model.ts";
-import { createField } from "./physics.ts";
 import { faceOf, wrapLabel } from "./tiles.ts";
 
 const load = (slug: string): CanonicalHypergraph =>
@@ -118,18 +118,11 @@ test("a containment loop does not hang the model", () => {
   assert.equal(buildModel(loop, []).blobs.length, 2);
 });
 
-test("geometry: an outline clears its boxes, and the nearest point and edge point land where they should", () => {
-  const boxes = [
-    { x: 0, y: 0, w: 40, h: 20 },
-    { x: 100, y: 10, w: 40, h: 20 },
-  ];
-  const poly = outline(boxes, 10);
-  const xs = poly.map((p) => p[0]);
-  const ys = poly.map((p) => p[1]);
-  assert.ok(Math.min(...xs) <= -30 && Math.max(...xs) >= 130);
-  assert.ok(Math.min(...ys) <= -20 && Math.max(...ys) >= 30);
-  const q = nearestOn(poly, [50, -200]);
-  assert.ok(q[1] < 0 && q[1] > -30);
+test("geometry: two shapes that touch are told the shortest way apart, and an edge point lands on the edge", () => {
+  const a = corners({ x: 0, y: 0, w: 40, h: 20 });
+  const b = corners({ x: 35, y: 2, w: 40, h: 20 });
+  assert.deepEqual(clearance(a, b, 0), [5, 0]);
+  assert.equal(clearance(a, corners({ x: 60, y: 0, w: 40, h: 20 }), 0), null);
   assert.deepEqual(edgePoint({ x: 0, y: 0, w: 40, h: 20 }, [100, 0]), [20, 0]);
   assert.deepEqual(edgePoint({ x: 0, y: 0, w: 40, h: 20 }, [0, -50]), [0, -10]);
 });
@@ -147,45 +140,139 @@ test("labels wrap to a few short lines", () => {
   );
 });
 
+const overlapping = (bodies: Body[]) => {
+  let n = 0;
+  for (let i = 0; i < bodies.length; i++) {
+    for (let j = i + 1; j < bodies.length; j++) {
+      const a = bodies[i];
+      const b = bodies[j];
+      const ox = (a.w + b.w) / 2 - Math.abs(a.x - b.x);
+      const oy = (a.h + b.h) / 2 - Math.abs(a.y - b.y);
+      if (ox > 1 && oy > 1) n++;
+    }
+  }
+  return n;
+};
+const where = (f: Field) => new Map<string, Point>(f.bodies.map((b) => [b.id, [b.x, b.y]]));
+const quiet = (f: Field) => {
+  let n = 0;
+  while (f.step() > 0.05 && n < 400) n++;
+  return n;
+};
+const face = (t: Parameters<typeof faceOf>[0]) => faceOf(t);
+
 for (const slug of ["exoskeleton-system", "berry-thief", "state-chain"]) {
-  test(`${slug}: after settling no two tiles overlap and every name tile is at its blob's outline`, () => {
+  test(`${slug}: no tile overlaps another, and containers overlap only where they share`, () => {
     const model = buildModel(load(slug), []);
-    const field = createField(model, (t) => faceOf(t));
-    for (let i = 0; i < 500; i++) field.step();
-    let overlaps = 0;
-    for (let i = 0; i < field.bodies.length; i++) {
-      for (let j = i + 1; j < field.bodies.length; j++) {
-        const a = field.bodies[i];
-        const b = field.bodies[j];
-        const ox = (a.w + b.w) / 2 - Math.abs(a.x - b.x);
-        const oy = (a.h + b.h) / 2 - Math.abs(a.y - b.y);
-        if (ox > 1 && oy > 1) overlaps++;
-      }
-    }
-    const strays = field.strays();
-    let far = 0;
-    for (const blob of model.blobs) {
-      if (blob.secondary) continue;
-      const poly = field.outlines.get(blob.id);
-      const c = field.body(blob.containerId);
-      if (!poly || !c) continue;
-      const q = nearestOn(poly, [c.x, c.y]);
-      if (Math.hypot(q[0] - c.x, q[1] - c.y) > Math.max(c.w, c.h)) far++;
-    }
+    const t0 = performance.now();
+    const f = createField(model, face);
+    const ms = Math.round(performance.now() - t0);
+    const steps = quiet(f);
     console.log(
-      `  ${slug}: ${field.bodies.length} tiles, ${model.blobs.length} blobs, ${model.shared} shared, overlaps ${overlaps}, strays ${strays.length}, names off the outline ${far}`,
+      `  ${slug}: ${f.bodies.length} tiles, ${f.groups.length} containers, laid out in ${ms} ms, ${steps} more steps to rest, tiles overlapping ${overlapping(f.bodies)}, false overlaps ${JSON.stringify(f.crossings())}`,
     );
-    assert.equal(overlaps, 0);
-    assert.equal(far, 0);
-    for (const b of field.bodies) assert.ok(Number.isFinite(b.x) && Number.isFinite(b.y));
+    assert.equal(overlapping(f.bodies), 0);
+    assert.deepEqual(f.crossings(), []);
+    assert.ok(steps < 400, "it comes to rest");
+  });
+
+  test(`${slug}: moving a container moves all it holds together, and the rest makes room`, () => {
+    const f = createField(buildModel(load(slug), []), face);
+    quiet(f);
+    const g = f.groups[f.groups.length - 1];
+    const before = where(f);
+    f.grab(g.id);
+    for (let i = 0; i < 40; i++) {
+      f.dragBy(9, 4);
+      f.step();
+    }
+    f.letGo();
+    quiet(f);
+    const inside = [...f.carriedBy(g.id)];
+    assert.ok(inside.length > 1);
+    // Once let go it may give way a little; what it holds keeps its arrangement.
+    const moves = inside.map((id) => {
+      const b = f.body(id);
+      const was = before.get(id);
+      return b && was ? [b.x - was[0], b.y - was[1]] : [0, 0];
+    });
+    for (const m of moves) {
+      assert.ok(Math.hypot(m[0] - moves[0][0], m[1] - moves[0][1]) < 12, `${slug} ${g.id}`);
+    }
+    assert.ok(Math.hypot(moves[0][0], moves[0][1]) > 200);
+    assert.equal(overlapping(f.bodies), 0);
+    assert.deepEqual(f.crossings(), []);
+  });
+
+  test(`${slug}: whatever is dragged, and however far, nothing is flung away`, () => {
+    const f = createField(buildModel(load(slug), []), face);
+    quiet(f);
+    const things = [
+      ...f.groups.map((g) => g.id),
+      ...f.bodies.filter((b) => b.tile.heldBy.length > 0).map((b) => b.id),
+    ];
+    for (const id of things) {
+      const reach = () => Math.max(...f.bodies.map((b) => Math.hypot(b.x, b.y)));
+      const before = reach();
+      f.grab(id);
+      for (let i = 0; i < 30; i++) {
+        f.dragBy(i < 15 ? -20 : 20, i < 15 ? 12 : -12);
+        f.step();
+      }
+      f.letGo();
+      assert.ok(quiet(f) < 400, `${id} does not come to rest`);
+      assert.ok(
+        reach() < before + 500,
+        `dragging ${id} threw something from ${before} to ${reach()}`,
+      );
+      assert.deepEqual(f.crossings(), [], id);
+      assert.equal(overlapping(f.bodies), 0, id);
+    }
+  });
+
+  test(`${slug}: closing a container moves nothing else, and opening it puts everything back`, () => {
+    const doc = load(slug);
+    const open = createField(buildModel(doc, []), face);
+    quiet(open);
+    const start = where(open);
+    const g = open.groups[open.groups.length - 1];
+    const closed = createField(buildModel(doc, g.edgeIds), face, start);
+    quiet(closed);
+    const names = new Set(open.groups.map((x) => x.id));
+    for (const b of closed.bodies) {
+      const was = start.get(b.id);
+      if (!was || names.has(b.id)) continue; // an outer container's name follows its shape
+      assert.ok(Math.hypot(b.x - was[0], b.y - was[1]) < 1, `${b.id} moved on close`);
+    }
+    const again = createField(buildModel(doc, []), face, where(closed), open.offsets());
+    quiet(again);
+    for (const b of again.bodies) {
+      const was = start.get(b.id);
+      assert.ok(was && Math.hypot(b.x - was[0], b.y - was[1]) < 2, `${b.id} did not come back`);
+    }
   });
 }
 
-test("the same bundle settles the same way twice", () => {
-  const run = () => {
-    const field = createField(buildModel(load("state-chain"), []), (t) => faceOf(t));
-    for (let i = 0; i < 200; i++) field.step();
-    return field.bodies.map((b) => [b.id, Math.round(b.x), Math.round(b.y)]);
-  };
+test("closing everything and opening it again puts everything back", () => {
+  for (const slug of ["exoskeleton-system", "berry-thief", "state-chain"]) {
+    const doc = load(slug);
+    const model = buildModel(doc, []);
+    const open = createField(model, face);
+    quiet(open);
+    const start = where(open);
+    const closed = createField(buildModel(doc, model.allEdgeIds), face, start);
+    quiet(closed);
+    const again = createField(model, face, where(closed), open.offsets());
+    quiet(again);
+    for (const b of again.bodies) {
+      const was = start.get(b.id);
+      const d = was ? Math.hypot(b.x - was[0], b.y - was[1]) : 0;
+      assert.ok(d < 12, `${slug}: ${b.id} came back ${Math.round(d)} away`);
+    }
+  }
+});
+
+test("the same bundle is laid out the same way twice", () => {
+  const run = () => [...where(createField(buildModel(load("berry-thief"), []), face))];
   assert.deepEqual(run(), run());
 });
