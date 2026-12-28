@@ -11,6 +11,7 @@ import {
 import type { LoadedBundle, PaneBinding } from "./bundle/types";
 import { resolvePaneBundleId } from "./bundle/useBundleView";
 import { formatTabHoverText, getPanelMeta, resolvePanelMetaKey } from "./panel-meta";
+import { togglePanelControls } from "./panes-visibility";
 import { getRegistryEntry } from "./persistence/default-layout";
 import { DOCUMENT_EDGE_ID } from "./persistence/document-edge";
 import "./ColoredTab.css";
@@ -122,8 +123,9 @@ export default function ColoredTab(props: IDockviewPanelHeaderProps) {
   // Document-edge tabs are names only: no glyph (they read differently on purpose).
   const glyph = isDocEdge ? '""' : (glyphs[key] ?? '"·"');
   const rootRef = useRef<HTMLDivElement | null>(null);
-  // Phone tap-to-focus: was this tab already active when the press began?
+  // Active-tab toggle: was this tab already active when a primary press began?
   const wasActiveRef = useRef(false);
+  const pressStartRef = useRef<{ time: number; x: number; y: number } | null>(null);
   const [apiPinned, setApiPinned] = useState(() => Boolean(props.api.isPinned));
   const [binding, setBinding] = useState<PaneBinding | undefined>(() =>
     listPaneBindings().find((b) => b.panelId === id),
@@ -351,15 +353,30 @@ export default function ColoredTab(props: IDockviewPanelHeaderProps) {
     };
   }, [isDocEdge, props.api]);
 
-  function onClick() {
+  function onClick(e: React.MouseEvent<HTMLDivElement>) {
+    const wasActive = wasActiveRef.current;
+    const start = pressStartRef.current;
+    wasActiveRef.current = false;
+    pressStartRef.current = null;
+
     if (isDocEdge) return; // Dockview expands/collapses the edge on tab click
-    if (!wasActiveRef.current) return;
-    const el = rootRef.current;
-    // Phone grid only: tap the active tab to maximize, tap again to restore.
-    if (!el?.closest(".exo-phone") || el.closest(".exo-deck")) return;
-    const g = props.api.group.api;
-    if (g.isMaximized()) g.exitMaximized();
-    else g.maximize();
+    if (!wasActive) return;
+
+    const target = e.target as HTMLElement | null;
+    if (target?.closest(".dv-default-tab-action")) return;
+
+    if (start) {
+      // Long-press (>= 450ms) opens context menu on touch; drag (> 10px) is not a tap/click.
+      if (Date.now() - start.time >= 450) return;
+      if (
+        (e.clientX !== 0 || e.clientY !== 0) &&
+        Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10
+      ) {
+        return;
+      }
+    }
+
+    togglePanelControls(props.api.id);
   }
 
   return (
@@ -368,8 +385,14 @@ export default function ColoredTab(props: IDockviewPanelHeaderProps) {
       ref={rootRef}
       className={`exo-tab${isDocEdge ? " exo-tab--doc" : ""}${isPinned ? " exo-tab--pinned" : ""}`}
       style={{ color: accent, "--tab-glyph": glyph, "--tab-accent": accent } as React.CSSProperties}
-      onPointerDownCapture={() => {
+      onPointerDownCapture={(e) => {
+        if (e.button !== 0 || (e.target as HTMLElement | null)?.closest(".dv-default-tab-action")) {
+          wasActiveRef.current = false;
+          pressStartRef.current = null;
+          return;
+        }
         wasActiveRef.current = props.api.group.activePanel?.id === props.api.id;
+        pressStartRef.current = { time: Date.now(), x: e.clientX, y: e.clientY };
       }}
       onClick={onClick}
     >

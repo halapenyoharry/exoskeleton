@@ -9,6 +9,7 @@ const scripts = [
   "smoke-bundles-editor-phone.mjs",
   "smoke-tab-context-menu.mjs",
   "smoke-tab-hover.mjs",
+  "smoke-controls-panels.mjs",
   "smoke-procedural-webview.mjs",
   "smoke-rmix-bae.mjs",
   "smoke-wheelz-rmix.mjs",

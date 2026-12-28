@@ -5,7 +5,11 @@ import { DOCUMENT_EDGE_ID } from "./persistence/document-edge";
 import { emitPanelMenu, getPanelMenu, registerPanelMenu } from "./panel-menu";
 import { getPanes } from "./chrome/panes-registry";
 import { resolveComponentKey } from "./ColoredTab";
-import { getPanesVisibility, subscribePanesVisibility } from "./panes-visibility";
+import {
+  getPanelControlsState,
+  getPanesVisibility,
+  subscribePanesVisibility,
+} from "./panes-visibility";
 import { PanelMenuButton, panelHasMenuCell } from "./PanelMenuButton";
 import editorManifest from "./panels/editor.manifest";
 import webviewManifest from "./panels/webview.manifest";
@@ -39,7 +43,15 @@ export function LeftHeaderActions(props: IDockviewHeaderActionsProps) {
   const showMenu = !!getPanelMenu(key) && !panelHasMenuCell(panes);
   const paneActions = (panes ?? []).filter((p) => p.kind === "action");
   const isDocEdge = props.group.id === DOCUMENT_EDGE_ID || props.group.api.location.type === "edge";
-  const panesVis = getPanesVisibility(id);
+  const controlsState = getPanelControlsState(id);
+  const panesVis = controlsState
+    ? {
+        visible: controlsState.visible,
+        show: () => {
+          if (!controlsState.visible) controlsState.toggleAll();
+        },
+      }
+    : getPanesVisibility(id);
   const showRestore = !!panesVis && !panesVis.visible;
   if (!showMenu && paneActions.length === 0 && !showRestore) return null;
 
@@ -60,7 +72,7 @@ export function LeftHeaderActions(props: IDockviewHeaderActionsProps) {
           className="header-btn header-btn--icon"
           aria-label="Show controls"
           title="Show controls"
-          onClick={() => panesVis!.show()}
+          onClick={() => panesVis?.show()}
         >
           ▤
         </button>

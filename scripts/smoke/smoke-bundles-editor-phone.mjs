@@ -46,6 +46,38 @@ try {
   await page.waitForSelector(".bundle-drawer", { timeout: 10000 });
   await page.waitForTimeout(1200);
 
+  // 0. Verify json-tree control panels render by default and active-tab click toggles them
+  const initialTreeControls = await page.evaluate(() => {
+    const ppRoot = document.querySelector(".json-tree-body")?.closest(".pp-root");
+    return Boolean(ppRoot?.querySelector('.pp-pane[data-controls-tab="layout"] button'));
+  });
+  assert.equal(initialTreeControls, true, "json-tree control panels must be shown by default");
+
+  const initialJsonTreeTab = page
+    .locator(
+      '.dv-groupview:not(.dv-groupview-edge):has(.json-tree-body) > .dv-tabs-and-actions-container .dv-tab[data-tab-panel-id="json-tree"]',
+    )
+    .first();
+  await initialJsonTreeTab.click();
+  await page.waitForTimeout(250);
+  const treeControlsHidden = await page.evaluate(() => {
+    const ppRoot = document.querySelector(".json-tree-body")?.closest(".pp-root");
+    return Boolean(ppRoot?.querySelector('.pp-pane[data-controls-tab="layout"]'));
+  });
+  assert.equal(treeControlsHidden, false, "Clicking active json-tree tab must hide controls");
+
+  await initialJsonTreeTab.click();
+  await page.waitForTimeout(250);
+  const treeControlsRestored = await page.evaluate(() => {
+    const ppRoot = document.querySelector(".json-tree-body")?.closest(".pp-root");
+    return Boolean(ppRoot?.querySelector('.pp-pane[data-controls-tab="layout"] button'));
+  });
+  assert.equal(
+    treeControlsRestored,
+    true,
+    "Clicking active json-tree tab again must restore controls",
+  );
+
   // 0a. Patch bay verification: two-column layout on desktop
   const patchbayCols = await page.evaluate(() => {
     const b = document.querySelector(".bundle-drawer__col--bundles")?.getBoundingClientRect();
@@ -262,22 +294,18 @@ try {
     "Clicking node in json-tree must highlight matching circle in json-mass via OSC",
   );
 
-  // Expand the active json-tree panel's "> Controls" Paneview header first, then exercise cluster/tidy and RL/TB/BT/LR!
-  await page.evaluate(() => {
-    const activeTreeView = Array.from(document.querySelectorAll(".dv-view.visible")).find((v) =>
-      v.querySelector(".json-tree-body"),
-    );
-    const controlsHeader = activeTreeView?.querySelector(".dv-pane-header");
-    if (controlsHeader instanceof HTMLElement) controlsHeader.click();
+  // Control panels are already visible by default (no .dv-pane-header click needed);
+  // exercise cluster/tidy and RL/TB/BT/LR directly!
+  const controlsVisibleByDefault = await page.evaluate(() => {
+    const ppRoot = document.querySelector(".json-tree-body")?.closest(".pp-root");
+    return Boolean(ppRoot?.querySelector('.pp-pane[data-controls-tab="layout"] button'));
   });
-  await page.waitForTimeout(300);
+  assert.equal(controlsVisibleByDefault, true, "json-tree control panels must be shown by default");
 
   for (const layoutChoice of ["cluster", "tidy"]) {
     await page.evaluate((choice) => {
-      const activeTreeView = Array.from(document.querySelectorAll(".dv-view.visible")).find((v) =>
-        v.querySelector(".json-tree-body"),
-      );
-      const btn = Array.from(activeTreeView?.querySelectorAll(".pp-pane button") ?? []).find(
+      const ppRoot = document.querySelector(".json-tree-body")?.closest(".pp-root");
+      const btn = Array.from(ppRoot?.querySelectorAll(".pp-pane button") ?? []).find(
         (b) => b.textContent?.trim() === choice,
       );
       if (btn instanceof HTMLElement) btn.click();
@@ -286,10 +314,8 @@ try {
   }
   for (const dirChoice of ["RL", "TB", "BT", "LR"]) {
     await page.evaluate((choice) => {
-      const activeTreeView = Array.from(document.querySelectorAll(".dv-view.visible")).find((v) =>
-        v.querySelector(".json-tree-body"),
-      );
-      const btn = Array.from(activeTreeView?.querySelectorAll(".pp-pane button") ?? []).find(
+      const ppRoot = document.querySelector(".json-tree-body")?.closest(".pp-root");
+      const btn = Array.from(ppRoot?.querySelectorAll(".pp-pane button") ?? []).find(
         (b) => b.textContent?.trim() === choice,
       );
       if (btn instanceof HTMLElement) btn.click();
@@ -298,10 +324,8 @@ try {
   }
   // Leave tree in "cluster" + "TB" before reload so we also verify saved workspace with layout: "cluster" restores!
   await page.evaluate(() => {
-    const activeTreeView = Array.from(document.querySelectorAll(".dv-view.visible")).find((v) =>
-      v.querySelector(".json-tree-body"),
-    );
-    const clusterBtn = Array.from(activeTreeView?.querySelectorAll(".pp-pane button") ?? []).find(
+    const ppRoot = document.querySelector(".json-tree-body")?.closest(".pp-root");
+    const clusterBtn = Array.from(ppRoot?.querySelectorAll(".pp-pane button") ?? []).find(
       (b) => b.textContent?.trim() === "cluster",
     );
     if (clusterBtn instanceof HTMLElement) clusterBtn.click();
@@ -498,6 +522,35 @@ try {
 
   await pPage.goto(URL, { waitUntil: "networkidle" });
   await pPage.waitForTimeout(1200);
+
+  // Verify tapping an active grid tab on iPhone 15 toggles controls (does NOT maximize)
+  const phoneFirstTab = pPage
+    .locator(".dv-groupview:not(.dv-groupview-edge) .dv-tab.dv-active-tab")
+    .first();
+  const phonePanelId = await phoneFirstTab.getAttribute("data-tab-panel-id");
+  const phoneHadControlsBefore = await pPage.evaluate((pid) => {
+    const panelView = document
+      .querySelector(`.dv-tab[data-tab-panel-id="${pid}"]`)
+      ?.closest(".dv-groupview")
+      ?.querySelector(".pp-root");
+    return Boolean(panelView?.querySelector(".pp-pane"));
+  }, phonePanelId);
+  if (phoneHadControlsBefore) {
+    await phoneFirstTab.tap();
+    await pPage.waitForTimeout(250);
+    const maxBtnCount = await pPage.locator(".header-btn--all").count();
+    assert.equal(maxBtnCount, 0, "Tapping active tab on phone must NOT maximize");
+    const hasControlsAfterTap = await pPage.evaluate((pid) => {
+      const panelView = document
+        .querySelector(`.dv-tab[data-tab-panel-id="${pid}"]`)
+        ?.closest(".dv-groupview")
+        ?.querySelector(".pp-root");
+      return Boolean(panelView?.querySelector(".pp-pane"));
+    }, phonePanelId);
+    assert.equal(hasControlsAfterTap, false, "Tapping active tab on phone must hide controls");
+    await phoneFirstTab.tap();
+    await pPage.waitForTimeout(250);
+  }
 
   // Check patch bay on iPhone 15 (0px overflow & visible columns)
   await pPage.locator(".exo-doc-edge .dv-tab", { hasText: "bundles" }).tap();

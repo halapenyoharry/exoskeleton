@@ -167,21 +167,17 @@ test("scrollable panels follow Dockview Panel 3 outer overflow:hidden + inner ov
   assertOuterPanel3(scopeCss, ".scope-body", "scope", false);
   assertInnerScroll(scopeCss, ".scope-log", "scope");
 
-  // 10. PanelPanes Controls
+  // 10. PanelPanes Controls (nested Dockview)
   const panesCss = readSrc("PanelPanes.css");
   const panesTsx = readSrc("PanelPanes.tsx");
-  assertOuterPanel3(panesCss, ".pp-panes-cell", "PanelPanes");
+  assertOuterPanel3(panesCss, ".pp-root", "PanelPanes");
+  assertOuterPanel3(panesCss, ".pp-view-cell", "PanelPanes view cell");
   assertOuterPanel3(panesCss, ".pp-controls", "PanelPanes controls");
   assertInnerScroll(panesCss, ".pp-pane-scroll", "PanelPanes controls scroll");
-  assert.match(
-    ruleBody(panesCss, ".pp-controls .dv-content-container"),
-    /\boverflow\s*:\s*auto\s*;/,
-    "PanelPanes .pp-controls .dv-content-container must set overflow: auto",
-  );
   assert.doesNotMatch(
     ruleBody(panesCss, ".pp-pane"),
     /\b(?:overflow|height)\s*:/,
-    ".pp-pane ([data-controls-tab]) must stay unconstrained so PanesCell.fit() measures scrollHeight accurately",
+    ".pp-pane ([data-controls-tab]) must stay unconstrained inside .pp-pane-scroll",
   );
   assert.match(
     panesTsx,
