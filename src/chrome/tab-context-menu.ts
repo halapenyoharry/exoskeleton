@@ -16,6 +16,139 @@ import { DOCUMENT_EDGE_ID, isPhoneWidth } from "../persistence/document-edge.ts"
 
 export type TabContextMenuItem = BuiltInContextMenuItem | ReactContextMenuItemConfig;
 
+interface TouchWatcherWindow {
+  addEventListener: (type: string, listener: (ev: Event) => void, capture?: boolean) => void;
+  removeEventListener: (type: string, listener: (ev: Event) => void, capture?: boolean) => void;
+  setTimeout: typeof setTimeout;
+  clearTimeout: typeof clearTimeout;
+}
+
+const TOUCH_RELEASE_GHOST_MS = 450;
+let touchWatcherInstalled = false;
+const activeTouchPointers = new Set<number>();
+let activeTouchesCount = 0;
+let activeGhostGuardCleanup: (() => void) | null = null;
+
+function ensureActiveTouchWatcher(): void {
+  if (touchWatcherInstalled || typeof window === "undefined") return;
+  touchWatcherInstalled = true;
+  window.addEventListener(
+    "pointerdown",
+    (e) => {
+      if (e.pointerType === "touch" || e.pointerType === "pen") {
+        activeTouchPointers.add(e.pointerId);
+      }
+    },
+    true,
+  );
+  const clearPointer = (e: PointerEvent) => {
+    activeTouchPointers.delete(e.pointerId);
+  };
+  window.addEventListener("pointerup", clearPointer, true);
+  window.addEventListener("pointercancel", clearPointer, true);
+  window.addEventListener(
+    "touchstart",
+    (e) => {
+      activeTouchesCount = e.touches.length;
+    },
+    true,
+  );
+  const syncTouches = (e: TouchEvent) => {
+    activeTouchesCount = e.touches.length;
+  };
+  window.addEventListener("touchend", syncTouches, true);
+  window.addEventListener("touchcancel", syncTouches, true);
+}
+
+export function isTouchOpeningEvent(event: unknown): boolean {
+  if (activeTouchPointers.size > 0 || activeTouchesCount > 0) return true;
+  if (!event || typeof event !== "object") return false;
+  const ev = event as { type?: string; pointerType?: string };
+  return ev.type === "pointerdown" && (ev.pointerType === "touch" || ev.pointerType === "pen");
+}
+
+/**
+ * When a long-press opens `.dv-context-menu` while the finger is still down,
+ * `shiftAbsoluteElementIntoView` can move a menu item directly beneath the
+ * pressed finger. Swallows the synthetic `mouseup` / `click` emitted when that
+ * opening touch lifts, while immediately disarming on any new `pointerdown` /
+ * `touchstart` so the user's next tap on a menu item works without delay.
+ */
+export function armTouchReleaseGhostClickGuard(
+  win: TouchWatcherWindow | undefined = typeof window !== "undefined"
+    ? (window as unknown as TouchWatcherWindow)
+    : undefined,
+  now: () => number = Date.now,
+): () => void {
+  activeGhostGuardCleanup?.();
+  if (!win) return () => {};
+
+  let phase: "waiting-release" | "released" = "waiting-release";
+  let releasedAt = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let disposed = false;
+
+  const disarm = () => {
+    if (disposed) return;
+    disposed = true;
+    if (timer !== undefined) {
+      win.clearTimeout(timer);
+      timer = undefined;
+    }
+    win.removeEventListener("pointerdown", onNewPress, true);
+    win.removeEventListener("touchstart", onNewPress, true);
+    win.removeEventListener("pointerup", onRelease, true);
+    win.removeEventListener("touchend", onRelease, true);
+    win.removeEventListener("pointercancel", onRelease, true);
+    win.removeEventListener("mouseup", onMenuReleaseClick, true);
+    win.removeEventListener("click", onMenuReleaseClick, true);
+    if (activeGhostGuardCleanup === disarm) {
+      activeGhostGuardCleanup = null;
+    }
+  };
+
+  const onNewPress = () => {
+    disarm();
+  };
+
+  const onRelease = () => {
+    if (phase === "waiting-release") {
+      phase = "released";
+      releasedAt = now();
+      timer = win.setTimeout(disarm, TOUCH_RELEASE_GHOST_MS);
+    }
+  };
+
+  const onMenuReleaseClick = (event: Event) => {
+    const target = event.target as { closest?: (sel: string) => unknown } | null;
+    if (!target?.closest?.(".dv-context-menu")) return;
+    const withinWindow =
+      phase === "waiting-release" ||
+      (phase === "released" && now() - releasedAt <= TOUCH_RELEASE_GHOST_MS);
+    if (!withinWindow) {
+      disarm();
+      return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation?.();
+    event.stopPropagation();
+    if (event.type === "click") {
+      disarm();
+    }
+  };
+
+  win.addEventListener("pointerdown", onNewPress, true);
+  win.addEventListener("touchstart", onNewPress, true);
+  win.addEventListener("pointerup", onRelease, true);
+  win.addEventListener("touchend", onRelease, true);
+  win.addEventListener("pointercancel", onRelease, true);
+  win.addEventListener("mouseup", onMenuReleaseClick, true);
+  win.addEventListener("click", onMenuReleaseClick, true);
+
+  activeGhostGuardCleanup = disarm;
+  return disarm;
+}
+
 export interface TabContextMenuDeps {
   bundleDrawerDriver: Pick<
     BundleDrawerDriver,
@@ -144,6 +277,10 @@ export function buildTabContextMenuItems(
   params: GetTabContextMenuItemsParams,
   deps: TabContextMenuDeps,
 ): TabContextMenuItem[] {
+  ensureActiveTouchWatcher();
+  if (isTouchOpeningEvent(params.event)) {
+    armTouchReleaseGhostClickGuard();
+  }
   const { panel, group, api } = params;
   const copyText = deps.copyText ?? copyTextToClipboard;
   const oscAddress = panelBase(panel.id);

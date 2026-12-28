@@ -417,6 +417,55 @@ try {
     "Clicking active procedural-image tab after reload must restore all 3 control panels",
   );
 
+  // Verify PanelMenuButton (≡) remains reachable in editor header while controls are hidden
+  const editorMenuBtn = page.locator(".menu-panel button", { hasText: "editor" }).first();
+  if (!(await editorMenuBtn.isVisible())) {
+    await page.locator(".exo-doc-edge .dv-tab", { hasText: "Exo-skeleton" }).click();
+    await editorMenuBtn.waitFor({ state: "visible", timeout: 5000 });
+  }
+  await editorMenuBtn.click();
+  await page.waitForSelector('.dv-tab[data-tab-panel-id="editor"]', { timeout: 10000 });
+  await page.waitForTimeout(400);
+  if (await editorMenuBtn.isVisible()) {
+    await page.locator(".exo-doc-edge .dv-tab", { hasText: "Exo-skeleton" }).click();
+    await page.waitForTimeout(200);
+  }
+
+  const editorTab = page
+    .locator('.dv-groupview:not(.dv-groupview-edge) .dv-tab[data-tab-panel-id="editor"]')
+    .first();
+  await editorTab.click();
+  await page.waitForTimeout(300);
+
+  const editorMenuState = await page.evaluate(() => {
+    const tab = document.querySelector(
+      '.dv-groupview:not(.dv-groupview-edge) .dv-tab[data-tab-panel-id="editor"]',
+    );
+    const grp = tab?.closest(".dv-groupview");
+    return {
+      controlsCount: grp?.querySelectorAll(".pp-root [data-controls-tab]").length ?? -1,
+      menuBtnVisible: Boolean(grp?.querySelector(".header-actions--left .exo-menu-btn")),
+      restoreBtnVisible: Boolean(grp?.querySelector('.header-btn[aria-label="Show controls"]')),
+    };
+  });
+  console.log("EDITOR_HIDDEN_MENU_STATE:", editorMenuState);
+  assert.equal(editorMenuState.controlsCount, 0, "editor controls should be hidden");
+  assert.equal(
+    editorMenuState.menuBtnVisible,
+    true,
+    "PanelMenuButton (≡) must stay reachable on editor while controls are hidden",
+  );
+  assert.equal(editorMenuState.restoreBtnVisible, true, "Restore ▤ button must show on editor");
+  await page
+    .locator(
+      '.dv-groupview:not(.dv-groupview-edge):has(.dv-tab[data-tab-panel-id="editor"]) .header-actions--left .exo-menu-btn',
+    )
+    .first()
+    .click();
+  await page.waitForSelector(".exo-menu", { state: "visible", timeout: 3000 });
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(150);
+
   console.log("DESKTOP_CONSOLE_ERRORS:", JSON.stringify(consoleErrors));
   console.log("DESKTOP_OFF_HOST:", JSON.stringify(offHost));
   assert.equal(consoleErrors.length, 0, `Console errors: ${JSON.stringify(consoleErrors)}`);
@@ -522,6 +571,62 @@ try {
     );
   });
   assert.equal(phoneRestoredCount, 4, "Second phone tap on active tab must restore controls");
+
+  // Regression: touch long-press on mid-viewport tab (json-graph3d-inspect) must keep
+  // .dv-context-menu open on finger release (NOT ghost-click "Hide controls"), and
+  // tapping "Maximize" inside that menu must maximize cleanly with 0px overflow.
+  const tabBox = await phoneOuterTab.boundingBox();
+  assert(tabBox, "Expected bounding box for json-graph3d-inspect tab on iPhone 15");
+  const cdp = await phoneCtx.newCDPSession(pPage);
+  const tx = Math.round(tabBox.x + tabBox.width / 2);
+  const ty = Math.round(tabBox.y + tabBox.height / 2);
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x: tx, y: ty, id: 1 }],
+  });
+  await pPage.waitForTimeout(700);
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+  await pPage.waitForTimeout(250);
+
+  const afterLongPressRelease = await pPage.evaluate(() => {
+    const menuVisible = Boolean(document.querySelector(".dv-context-menu"));
+    const inspectGroup = document
+      .querySelector(
+        '.dv-groupview:not(.dv-groupview-edge) .dv-tab[data-tab-panel-id="json-graph3d-inspect"]',
+      )
+      ?.closest(".dv-groupview");
+    const lookVisible = Boolean(
+      inspectGroup?.querySelector('.pp-root .dv-tab[data-tab-panel-id="look"]'),
+    );
+    return { menuVisible, lookVisible };
+  });
+  console.log("PHONE_LONG_PRESS_AFTER_RELEASE:", afterLongPressRelease);
+  assert.equal(
+    afterLongPressRelease.menuVisible,
+    true,
+    "R1 context menu must remain open after finger release on mid-viewport tab",
+  );
+  assert.equal(
+    afterLongPressRelease.lookVisible,
+    true,
+    "Finger release after long-press must NOT ghost-click 'Hide controls'",
+  );
+
+  // Now tap "Maximize" inside the open menu -> group maximizes cleanly!
+  await pPage.locator(".dv-context-menu-item", { hasText: /^Maximize$/ }).tap();
+  await pPage.waitForTimeout(300);
+  const afterMax = await pPage.evaluate(() => ({
+    maxRestoreCount: document.querySelectorAll(".header-btn--all").length,
+    overflow: document.documentElement.scrollWidth - window.innerWidth,
+  }));
+  console.log("PHONE_LONG_PRESS_MAXIMIZE:", afterMax);
+  assert.equal(afterMax.maxRestoreCount, 1, "Tapping Maximize in long-press menu must maximize");
+  assert.equal(afterMax.overflow, 0, "Maximized phone layout must have 0px overflow");
+  await pPage.locator(".header-btn--all").first().tap();
+  await pPage.waitForTimeout(200);
 
   assert.equal(pErrors.length, 0, `Phone console errors: ${JSON.stringify(pErrors)}`);
   assert.equal(pOffHost.length, 0, `Phone off-host requests: ${JSON.stringify(pOffHost)}`);
