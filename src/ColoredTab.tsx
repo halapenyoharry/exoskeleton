@@ -1,5 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { DockviewDefaultTab, type IDockviewPanelHeaderProps } from "dockview-react";
+import {
+  getBundle,
+  getDefaultBundleId,
+  listPaneBindings,
+  onBundleChange,
+  onBundleListChange,
+  onPaneBindingsChange,
+} from "./bundle/bundle-bus";
+import type { LoadedBundle, PaneBinding } from "./bundle/types";
+import { resolvePaneBundleId } from "./bundle/useBundleView";
+import { formatTabHoverText, getPanelMeta } from "./panel-meta";
+import { getRegistryEntry } from "./persistence/default-layout";
 import { DOCUMENT_EDGE_ID } from "./persistence/document-edge";
 import "./ColoredTab.css";
 import "./DocumentEdge.css";
@@ -120,12 +132,122 @@ export default function ColoredTab(props: IDockviewPanelHeaderProps) {
   // Phone tap-to-focus: was this tab already active when the press began?
   const wasActiveRef = useRef(false);
   const [apiPinned, setApiPinned] = useState(() => Boolean(props.api.isPinned));
+  const [binding, setBinding] = useState<PaneBinding | undefined>(() =>
+    listPaneBindings().find((b) => b.panelId === id),
+  );
+  const [defaultBundleId, setDefaultBundleId] = useState<string | undefined>(() =>
+    getDefaultBundleId(),
+  );
+  const rawParamBundleId =
+    typeof props.params?.bundleId === "string" ? props.params.bundleId : undefined;
+  const [paramBundleId, setParamBundleId] = useState<string | undefined>(rawParamBundleId);
+  const [apiTitle, setApiTitle] = useState<string | undefined>(() => props.api.title);
 
   useEffect(() => {
     setApiPinned(Boolean(props.api.isPinned));
     const d = props.api.onDidChangePinned?.((ev) => setApiPinned(ev.isPinned));
     return () => d?.dispose();
   }, [props.api]);
+
+  useEffect(() => {
+    setParamBundleId(rawParamBundleId);
+  }, [rawParamBundleId]);
+
+  useEffect(() => {
+    const onParams = (
+      props.api as unknown as {
+        onDidParametersChange?: (fn: (p: Record<string, unknown>) => void) => {
+          dispose: () => void;
+        };
+      }
+    ).onDidParametersChange;
+    const d = onParams?.((next) => {
+      setParamBundleId(typeof next?.bundleId === "string" ? next.bundleId : undefined);
+    });
+    return () => d?.dispose();
+  }, [props.api]);
+
+  useEffect(() => {
+    setApiTitle(props.api.title);
+    const d = props.api.onDidTitleChange?.((ev) => setApiTitle(ev.title));
+    return () => d?.dispose();
+  }, [props.api]);
+
+  useEffect(() => {
+    const syncBinding = () => setBinding(listPaneBindings().find((b) => b.panelId === id));
+    syncBinding();
+    const offBindings = onPaneBindingsChange(syncBinding);
+    const syncDefault = () => setDefaultBundleId(getDefaultBundleId());
+    syncDefault();
+    const offList = onBundleListChange(syncDefault);
+    return () => {
+      offBindings();
+      offList();
+    };
+  }, [id]);
+
+  const isBundleViewer = getRegistryEntry(key)?.bundleView === true || binding !== undefined;
+  const boundBundleId = isBundleViewer
+    ? resolvePaneBundleId(paramBundleId, binding ? binding.bundleId || undefined : defaultBundleId)
+    : undefined;
+
+  const [bundle, setBundle] = useState<LoadedBundle | undefined>(() =>
+    boundBundleId ? getBundle(boundBundleId) : undefined,
+  );
+
+  useEffect(() => {
+    if (!boundBundleId) {
+      setBundle(undefined);
+      return;
+    }
+    setBundle(getBundle(boundBundleId));
+    const offBundle = onBundleChange(boundBundleId, (next) => setBundle(next));
+    const offList = onBundleListChange(() => setBundle(getBundle(boundBundleId)));
+    return () => {
+      offBundle();
+      offList();
+    };
+  }, [boundBundleId]);
+
+  const meta = getPanelMeta(key);
+  const componentTitle = meta?.title ?? (apiTitle || key);
+  const bundleTitle = bundle ? bundle.title || bundle.slug : undefined;
+  const hoverText = formatTabHoverText({
+    componentTitle,
+    bundleTitle,
+    description: meta?.description,
+  });
+
+  // Sync hover tooltip (`title`) and accessible name (`aria-label`) onto
+  // Dockview's outer `.dv-tab` element, guarding against Dockview's internal
+  // `onDidTitleChange` handler resetting `aria-label` to just the slug.
+  useEffect(() => {
+    const tab = rootRef.current?.closest(".dv-tab") as HTMLElement | null;
+    if (!tab) return;
+    const applyTabHover = () => {
+      if (tab.getAttribute("title") !== hoverText) {
+        tab.setAttribute("title", hoverText);
+      }
+      if (tab.getAttribute("aria-label") !== hoverText) {
+        tab.setAttribute("aria-label", hoverText);
+      }
+    };
+    applyTabHover();
+    const titleSub = props.api.onDidTitleChange?.(() => {
+      applyTabHover();
+    });
+    const observer =
+      typeof MutationObserver !== "undefined"
+        ? new MutationObserver(() => {
+            applyTabHover();
+          })
+        : null;
+    observer?.observe(tab, { attributes: true, attributeFilter: ["aria-label", "title"] });
+    return () => {
+      titleSub?.dispose();
+      observer?.disconnect();
+    };
+  }, [hoverText, props.api]);
 
   const isPinned = !isDocEdge && (apiPinned || props.params?.pinned === true);
 
@@ -214,7 +336,7 @@ export default function ColoredTab(props: IDockviewPanelHeaderProps) {
       }}
       onClick={onClick}
     >
-      <DockviewDefaultTab {...props} hideClose={isDocEdge || isPinned} />
+      <DockviewDefaultTab {...props} title={hoverText} hideClose={isDocEdge || isPinned} />
     </div>
   );
 }
