@@ -9,6 +9,11 @@
   background: #0d1326;
   color: #e4f5ee;
   box-sizing: border-box;
+  outline: none;
+}
+
+.clip-seq-root:focus-visible {
+  box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.55);
 }
 
 .clip-seq-scroll {
@@ -180,6 +185,8 @@
   flex: 1 1 auto;
   min-width: 0;
   max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   padding: 2px 4px;
   border-radius: 4px;
   border: 1px solid rgba(52, 211, 153, 0.3);
@@ -373,8 +380,20 @@
   white-space: nowrap;
 }
 
-.clip-seq-mini-btn:hover {
+.clip-seq-mini-btn:hover:not(:disabled) {
   background: rgba(52, 211, 153, 0.24);
+}
+
+.clip-seq-mini-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.clip-seq-record-btn.is-armed {
+  border-color: rgba(248, 113, 113, 0.85);
+  background: rgba(248, 113, 113, 0.24);
+  color: #fee2e2;
+  font-weight: 600;
 }
 
 .clip-seq-steps {
@@ -479,6 +498,14 @@
 .exo-phone .clip-seq-cell .clip-seq-cell-tag,
 .exo-phone .clip-seq-step-note {
   font-size: 10px;
+}
+
+.exo-phone .clip-seq-editor-actions {
+  gap: 4px;
+}
+
+.exo-phone .clip-seq-dest-select {
+  font-size: 12px;
 }
 
 @media (pointer: coarse) {

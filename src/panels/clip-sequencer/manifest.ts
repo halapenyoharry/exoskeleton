@@ -32,6 +32,17 @@ const manifest: PanelManifest<Partial<ClipSequencerParams>> = {
         description:
           "Quarter-note beat pulse triggering quantized beat/bar clip launches and stops.",
       },
+      {
+        address: "/exoskeleton/piano/note-on",
+        args: ["int", "int"],
+        description: "Live MIDI note-on recorded into the armed clip when Record is enabled.",
+      },
+      {
+        address: "/exoskeleton/player/voice",
+        args: ["int", "bool", "float", "float", "float"],
+        description:
+          "Continuous expressive player voice; rising gate transitions record quantized notes when Record is armed.",
+      },
     ],
     emits: [
       {
@@ -54,6 +65,17 @@ const manifest: PanelManifest<Partial<ClipSequencerParams>> = {
         address: "/exo/panel/synth/note-off",
         args: ["int"],
         description: "Direct synth note-off fallback when no synth panel is mounted.",
+      },
+      {
+        address: "/exo/panel/instrument/note-on",
+        args: ["int", "int"],
+        description:
+          "Direct instrument note-on emitted for instrument tracks without double-triggering synth.",
+      },
+      {
+        address: "/exo/panel/instrument/note-off",
+        args: ["int"],
+        description: "Direct instrument note-off emitted before the next step or on clock stop.",
       },
     ],
   },

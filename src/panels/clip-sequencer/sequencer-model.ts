@@ -1,25 +1,39 @@
-// Pure clip-sequencer model, 24 PPQ clock sync, quantization, and routing helpers.
+// Pure clip-sequencer model, 24 PPQ clock sync, quantization, live recording, and routing helpers.
 // Zero DOM or React imports so `node --test` can execute directly.
 
+import type { SoundNodeDescriptor } from "../../audio/signal-registry.ts";
+import { panelBase } from "../../osc/describe.ts";
 import type { OscArg } from "../../osc/types.ts";
 
-export type ClipDestination = "synth" | "rmix-bae" | "osc";
+export type ClipDestination = "synth" | "instrument" | "rmix-bae" | "osc" | `panel:${string}`;
 export type QuantizeBoundary = "beat" | "bar";
 
 export const PPQ = 24;
 export const TICKS_PER_STEP = 6; // 24 PPQ -> 6 ticks per 16th-note step
 export const DEFAULT_SCENES = ["Intro", "Groove", "Lift", "Break"] as const;
 
+export interface ClipNote {
+  midi: number;
+  velocity: number;
+}
+
 export interface ClipStep {
   on: boolean;
   midi: number;
   velocity: number;
+  notes?: ClipNote[];
 }
 
 export interface ClipPattern {
   id: string;
   name: string;
   steps: ClipStep[];
+}
+
+export interface ClipTakeSnapshot {
+  trackId: string;
+  sceneIndex: number;
+  clip: ClipPattern;
 }
 
 export interface ClipTrack {
@@ -361,6 +375,77 @@ export function createStarterClipSequencerParams(): ClipSequencerParams {
           },
         ],
       },
+      {
+        id: "instrument-keys",
+        name: "Instrument Keys",
+        destination: "instrument",
+        channel: "main",
+        stepsCount: 16,
+        clips: [
+          {
+            id: "inst-intro",
+            name: "Chords",
+            steps: makeSteps(
+              16,
+              [
+                [0, 64, 98],
+                [4, 67, 94],
+                [8, 72, 100],
+                [12, 71, 92],
+              ],
+              64,
+            ),
+          },
+          {
+            id: "inst-groove",
+            name: "Keys",
+            steps: makeSteps(
+              16,
+              [
+                [0, 64, 104],
+                [2, 67, 92],
+                [4, 71, 98],
+                [6, 72, 102],
+                [8, 65, 104],
+                [10, 69, 94],
+                [12, 72, 100],
+                [14, 74, 96],
+              ],
+              64,
+            ),
+          },
+          {
+            id: "inst-lift",
+            name: "Arp",
+            steps: makeSteps(
+              16,
+              [
+                [0, 72, 108],
+                [2, 76, 98],
+                [4, 79, 106],
+                [6, 83, 100],
+                [8, 74, 108],
+                [10, 77, 98],
+                [12, 81, 104],
+                [14, 84, 100],
+              ],
+              72,
+            ),
+          },
+          {
+            id: "inst-break",
+            name: "Pad",
+            steps: makeSteps(
+              16,
+              [
+                [0, 64, 90],
+                [8, 69, 86],
+              ],
+              64,
+            ),
+          },
+        ],
+      },
     ],
   };
 }
@@ -368,8 +453,28 @@ export function createStarterClipSequencerParams(): ClipSequencerParams {
 export const DEFAULT_CLIP_SEQUENCER_PARAMS: ClipSequencerParams =
   createStarterClipSequencerParams();
 
+export function clampMidi(midi: number): number {
+  return clampInt(midi, 12, 120, 60);
+}
+
 export function normalizeDestination(raw: unknown): ClipDestination {
-  if (raw === "rmix-bae" || raw === "osc") return raw;
+  if (raw === "rmix-bae" || raw === "osc" || raw === "instrument" || raw === "synth") {
+    return raw;
+  }
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (
+      trimmed === "rmix-bae" ||
+      trimmed === "osc" ||
+      trimmed === "instrument" ||
+      trimmed === "synth"
+    ) {
+      return trimmed;
+    }
+    if (trimmed.startsWith("panel:") && trimmed.slice("panel:".length).trim().length > 0) {
+      return trimmed as `panel:${string}`;
+    }
+  }
   return "synth";
 }
 
@@ -377,12 +482,54 @@ export function normalizeQuantize(raw: unknown): QuantizeBoundary {
   return raw === "bar" ? "bar" : "beat";
 }
 
+function normalizeStepNotes(
+  rawNotes: unknown,
+  primaryMidi: number,
+  primaryVel: number,
+): ClipNote[] | undefined {
+  if (!Array.isArray(rawNotes) || rawNotes.length === 0) return undefined;
+  const byMidi = new Map<number, number>();
+  for (const item of rawNotes) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const midi = clampInt(rec.midi, 12, 120, primaryMidi);
+    const vel = clampInt(rec.velocity, 1, 127, primaryVel);
+    byMidi.set(midi, vel);
+    if (byMidi.size >= 8) break;
+  }
+  if (byMidi.size <= 1) return undefined;
+  return Array.from(byMidi.entries(), ([midi, velocity]) => ({ midi, velocity }));
+}
+
+function cloneStep(step: ClipStep): ClipStep {
+  return {
+    on: Boolean(step.on),
+    midi: clampInt(step.midi, 12, 120, 60),
+    velocity: clampInt(step.velocity, 1, 127, 100),
+    ...(step.notes && step.notes.length > 1
+      ? { notes: step.notes.map((n) => ({ midi: n.midi, velocity: n.velocity })) }
+      : {}),
+  };
+}
+
+export function cloneClipPattern(clip: ClipPattern): ClipPattern {
+  return {
+    id: clip.id,
+    name: clip.name,
+    steps: clip.steps.map(cloneStep),
+  };
+}
+
 function normalizeStep(raw: unknown, fallbackMidi: number): ClipStep {
   const rec = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const midi = clampInt(rec.midi, 12, 120, fallbackMidi);
+  const velocity = clampInt(rec.velocity, 1, 127, 100);
+  const notes = normalizeStepNotes(rec.notes, midi, velocity);
   return {
     on: Boolean(rec.on),
-    midi: clampInt(rec.midi, 12, 120, fallbackMidi),
-    velocity: clampInt(rec.velocity, 1, 127, 100),
+    midi,
+    velocity,
+    ...(notes ? { notes } : {}),
   };
 }
 
@@ -395,10 +542,14 @@ export function resizeClipSteps(
   for (let i = 0; i < nextCount; i++) {
     const src = steps[i];
     if (src) {
+      const midi = clampInt(src.midi, 12, 120, fallbackMidi);
+      const velocity = clampInt(src.velocity, 1, 127, 100);
+      const notes = normalizeStepNotes(src.notes, midi, velocity);
       out.push({
         on: Boolean(src.on),
-        midi: clampInt(src.midi, 12, 120, fallbackMidi),
-        velocity: clampInt(src.velocity, 1, 127, 100),
+        midi,
+        velocity,
+        ...(notes ? { notes } : {}),
       });
     } else {
       out.push({ on: false, midi: fallbackMidi, velocity: 96 });
@@ -622,24 +773,28 @@ export function isQuantizeBoundary(
   return (beatNumber - 1) % beatsPerBar === 0;
 }
 
-function collectTriggerForTrack(
+function collectTriggersForTrack(
   track: ClipTrack,
   sceneIndex: number,
   stepIndex: number,
   gateMs: number,
-): ScheduledNoteDispatch | null {
+): ScheduledNoteDispatch[] {
   const clip = track.clips[sceneIndex];
-  if (!clip || clip.steps.length === 0) return null;
+  if (!clip || clip.steps.length === 0) return [];
   const step = clip.steps[stepIndex % clip.steps.length];
-  if (!step?.on) return null;
-  return {
+  if (!step?.on) return [];
+  const noteList =
+    step.notes && step.notes.length > 0
+      ? step.notes
+      : [{ midi: step.midi, velocity: step.velocity }];
+  return noteList.map((n) => ({
     trackId: track.id,
     destination: track.destination,
     channel: track.channel,
-    midi: step.midi,
-    velocity: step.velocity,
+    midi: n.midi,
+    velocity: n.velocity,
     gateMs,
-  };
+  }));
 }
 
 /**
@@ -674,8 +829,8 @@ export function advanceClockTick(
     const track = params.tracks[idx];
     if (!track) return tb;
     const nextStep = (tb.currentStep + 1) % track.stepsCount;
-    const note = collectTriggerForTrack(track, tb.playingScene, nextStep, gateMs);
-    if (note) notes.push(note);
+    const triggered = collectTriggersForTrack(track, tb.playingScene, nextStep, gateMs);
+    for (const note of triggered) notes.push(note);
     return { ...tb, currentStep: nextStep };
   });
 
@@ -734,8 +889,8 @@ export function handleClockBeat(
     }
 
     // Newly launched clip begins cleanly on step 0 at the beat/bar boundary
-    const note = collectTriggerForTrack(track, launchScene, 0, gateMs);
-    if (note) notes.push(note);
+    const triggered = collectTriggersForTrack(track, launchScene, 0, gateMs);
+    for (const note of triggered) notes.push(note);
     return {
       playingScene: launchScene,
       queuedScene: null,
@@ -800,45 +955,313 @@ export function getCellVisualState(
   return "idle";
 }
 
-export function buildNoteOnOscMessages(
+export interface DestinationOption {
+  value: ClipDestination;
+  label: string;
+}
+
+export function buildDestinationOptions(
+  soundNodes: readonly SoundNodeDescriptor[],
+  currentDest?: ClipDestination,
+): DestinationOption[] {
+  const options: DestinationOption[] = [
+    { value: "synth", label: "synth" },
+    { value: "instrument", label: "instrument" },
+    { value: "rmix-bae", label: "rmix" },
+    { value: "osc", label: "osc" },
+  ];
+  const seen = new Set<string>(options.map((o) => o.value));
+
+  for (const node of soundNodes) {
+    if (node.kind !== "synth" && node.kind !== "instrument" && node.kind !== "rmix-bae") {
+      continue;
+    }
+    const value = `panel:${node.panelId}` as ClipDestination;
+    if (seen.has(value)) continue;
+    seen.add(value);
+    options.push({
+      value,
+      label: `${node.title} (${node.panelId})`,
+    });
+  }
+
+  if (currentDest?.startsWith("panel:") && !seen.has(currentDest)) {
+    const rawId = currentDest.slice("panel:".length);
+    options.push({
+      value: currentDest,
+      label: `${rawId} (offline)`,
+    });
+  }
+
+  return options;
+}
+
+export interface TargetDispatchPlan {
+  osc: OscMessageSpec[];
+  hostAudioChannel: string | null;
+}
+
+export function buildTargetOscMessages(
   destination: ClipDestination,
+  event: "note-on" | "note-off",
   midi: number,
   velocity: number,
-  synthCount: number,
-): OscMessageSpec[] {
-  const args: OscArg[] = [
-    { type: "int", value: midi },
-    { type: "int", value: velocity },
-  ];
+  options?: {
+    synthCount?: number;
+    soundNodes?: readonly SoundNodeDescriptor[];
+    fallbackChannel?: string;
+  },
+): TargetDispatchPlan {
+  const cleanMidi = Math.max(0, Math.min(127, Math.round(midi)));
+  const cleanVel = Math.max(1, Math.min(127, Math.round(velocity)));
+  const args: OscArg[] =
+    event === "note-on"
+      ? [
+          { type: "int", value: cleanMidi },
+          { type: "int", value: cleanVel },
+        ]
+      : [{ type: "int", value: cleanMidi }];
+  const fallbackChannel = options?.fallbackChannel?.trim() || "main";
+
+  if (destination.startsWith("panel:")) {
+    const targetId = destination.slice("panel:".length);
+    const targetNode = options?.soundNodes?.find((n) => n.panelId === targetId);
+    const isBrane =
+      targetNode?.kind === "rmix-bae" || targetId === "rmix-bae" || targetId.startsWith("rmix-bae");
+    if (isBrane) {
+      const rawCh = targetNode?.params?.audioChannel;
+      const channel =
+        typeof rawCh === "string" && rawCh.trim().length > 0 ? rawCh.trim() : fallbackChannel;
+      return { osc: [], hostAudioChannel: channel };
+    }
+    return {
+      osc: [{ address: `${panelBase(targetId)}/${event}`, args }],
+      hostAudioChannel: null,
+    };
+  }
+
+  if (destination === "rmix-bae") {
+    return { osc: [], hostAudioChannel: fallbackChannel };
+  }
+
+  if (destination === "instrument") {
+    const instNodes = (options?.soundNodes ?? []).filter((n) => n.kind === "instrument");
+    if (instNodes.length > 0) {
+      return {
+        osc: instNodes.map((n) => ({
+          address: `${panelBase(n.panelId)}/${event}`,
+          args,
+        })),
+        hostAudioChannel: null,
+      };
+    }
+    return {
+      osc: [{ address: `/exo/panel/instrument/${event}`, args }],
+      hostAudioChannel: null,
+    };
+  }
+
   if (destination === "synth") {
     // When synth is mounted, its retainSynthConsumer() causes RmixBaePanel's
     // /exoskeleton/piano/note-on bridge to yield, avoiding double-triggering.
     // When no synth is mounted, target /exo/panel/synth/note-on directly so we
     // never unintentionally trigger RmixBaePanel's fallback sine synthesis.
-    const address = synthCount > 0 ? "/exoskeleton/piano/note-on" : "/exo/panel/synth/note-on";
-    return [{ address, args }];
+    const synthCount = options?.synthCount ?? 0;
+    const address = synthCount > 0 ? `/exoskeleton/piano/${event}` : `/exo/panel/synth/${event}`;
+    return { osc: [{ address, args }], hostAudioChannel: null };
   }
+
   if (destination === "osc") {
-    return [{ address: "/exoskeleton/piano/note-on", args }];
+    return {
+      osc: [{ address: `/exoskeleton/piano/${event}`, args }],
+      hostAudioChannel: null,
+    };
   }
-  // "rmix-bae" uses hostAudio.noteOn directly, never /exoskeleton/piano/note-on
-  return [];
+
+  return { osc: [], hostAudioChannel: null };
+}
+
+export function buildNoteOnOscMessages(
+  destination: ClipDestination,
+  midi: number,
+  velocity: number,
+  synthCount: number,
+  soundNodes?: readonly SoundNodeDescriptor[],
+): OscMessageSpec[] {
+  return buildTargetOscMessages(destination, "note-on", midi, velocity, {
+    synthCount,
+    soundNodes,
+  }).osc;
 }
 
 export function buildNoteOffOscMessages(
   destination: ClipDestination,
   midi: number,
   synthCount: number,
+  soundNodes?: readonly SoundNodeDescriptor[],
 ): OscMessageSpec[] {
-  const args: OscArg[] = [{ type: "int", value: midi }];
-  if (destination === "synth") {
-    const address = synthCount > 0 ? "/exoskeleton/piano/note-off" : "/exo/panel/synth/note-off";
-    return [{ address, args }];
+  return buildTargetOscMessages(destination, "note-off", midi, 100, {
+    synthCount,
+    soundNodes,
+  }).osc;
+}
+
+/**
+ * Quantize an incoming live note to a step index.
+ * - While clock is running and the armed track is actively playing, snaps to nearest step
+ *   around `tb.currentStep` using tick remainder (`tickCount % 6 >= 3` rounds up).
+ * - While clock is running and the armed track is idle (`playingScene === null`), falls back
+ *   to global `runtime.tickCount` instead of reading `tb.currentStep` (which stays 0).
+ * - While clock is stopped, uses the step-input cursor `stoppedStepIndex`.
+ */
+export function quantizeStepIndex(
+  runtime: SequencerRuntimeState,
+  trackIndex: number,
+  stepsCount: number,
+  stoppedStepIndex = 0,
+): number {
+  const safeCount = Math.max(1, stepsCount);
+  if (!runtime.clockRunning) {
+    return ((stoppedStepIndex % safeCount) + safeCount) % safeCount;
   }
-  if (destination === "osc") {
-    return [{ address: "/exoskeleton/piano/note-off", args }];
+  const tb = runtime.tracks[trackIndex];
+  if (tb && tb.playingScene !== null) {
+    const roundUp = runtime.tickCount % TICKS_PER_STEP >= TICKS_PER_STEP / 2 ? 1 : 0;
+    return (tb.currentStep + roundUp) % safeCount;
   }
-  return [];
+  return Math.round(runtime.tickCount / TICKS_PER_STEP) % safeCount;
+}
+
+/**
+ * Overdub a note onto `stepIndex` of `clip` without erasing unrelated steps
+ * or existing notes on the same step (supporting polyphonic chord overdub).
+ */
+export function overdubNoteIntoClip(
+  clip: ClipPattern,
+  stepIndex: number,
+  midi: number,
+  velocity = 100,
+): ClipPattern {
+  if (clip.steps.length === 0) return clip;
+  const idx = ((stepIndex % clip.steps.length) + clip.steps.length) % clip.steps.length;
+  const cleanMidi = clampMidi(midi);
+  const cleanVel = clampInt(velocity, 1, 127, 100);
+
+  return {
+    ...clip,
+    steps: clip.steps.map((step, i) => {
+      if (i !== idx) return step;
+      if (!step.on) {
+        return { on: true, midi: cleanMidi, velocity: cleanVel };
+      }
+      const existing: ClipNote[] =
+        step.notes && step.notes.length > 0
+          ? step.notes.map((n) => ({ midi: n.midi, velocity: n.velocity }))
+          : [{ midi: step.midi, velocity: step.velocity }];
+      const found = existing.find((n) => n.midi === cleanMidi);
+      if (found) {
+        found.velocity = cleanVel;
+      } else if (existing.length < 8) {
+        existing.push({ midi: cleanMidi, velocity: cleanVel });
+      }
+      if (existing.length <= 1) {
+        return {
+          on: true,
+          midi: existing[0]?.midi ?? cleanMidi,
+          velocity: existing[0]?.velocity ?? cleanVel,
+        };
+      }
+      return {
+        on: true,
+        midi: step.midi,
+        velocity: step.velocity,
+        notes: existing,
+      };
+    }),
+  };
+}
+
+export function clearClipSteps(clip: ClipPattern): ClipPattern {
+  return {
+    ...clip,
+    steps: clip.steps.map((st) => ({
+      on: false,
+      midi: st.midi,
+      velocity: st.velocity,
+    })),
+  };
+}
+
+/** Restore a recorded take snapshot only if it matches the exact `{ trackId, sceneIndex }`. */
+export function undoClipTake(
+  tracks: readonly ClipTrack[],
+  snapshot: ClipTakeSnapshot | null,
+  trackId: string,
+  sceneIndex: number,
+): ClipTrack[] | null {
+  if (!snapshot || snapshot.trackId !== trackId || snapshot.sceneIndex !== sceneIndex) {
+    return null;
+  }
+  let matched = false;
+  const next = tracks.map((t) => {
+    if (t.id !== trackId) return t;
+    if (sceneIndex < 0 || sceneIndex >= t.clips.length) return t;
+    matched = true;
+    return {
+      ...t,
+      clips: t.clips.map((c, idx) => (idx === sceneIndex ? cloneClipPattern(snapshot.clip) : c)),
+    };
+  });
+  return matched ? next : null;
+}
+
+export function formatStepNotesLabel(step: ClipStep): string {
+  if (step.notes && step.notes.length > 1) {
+    return `${midiToNoteLabel(step.midi)}+${step.notes.length - 1}`;
+  }
+  return midiToNoteLabel(step.midi);
+}
+
+export function formatStepPitchDetail(step: ClipStep): string {
+  if (step.notes && step.notes.length > 1) {
+    return step.notes.map((n) => midiToNoteLabel(n.midi)).join(" ");
+  }
+  return midiToNoteLabel(step.midi);
+}
+
+const QWERTY_PIANO_OFFSETS: Readonly<Record<string, number>> = {
+  // Lower row (C3..B3)
+  z: -12,
+  x: -10,
+  c: -8,
+  v: -7,
+  b: -5,
+  n: -3,
+  m: -1,
+  // Standard Exoskeleton piano-key map (C4..E5)
+  a: 0,
+  w: 1,
+  s: 2,
+  e: 3,
+  d: 4,
+  f: 5,
+  t: 6,
+  g: 7,
+  y: 8,
+  h: 9,
+  u: 10,
+  j: 11,
+  k: 12,
+  o: 13,
+  l: 14,
+  p: 15,
+  ";": 16,
+};
+
+export function qwertyKeyToMidi(key: string, baseMidi = 60): number | null {
+  const offset = QWERTY_PIANO_OFFSETS[key.toLowerCase()];
+  if (offset === undefined) return null;
+  return clampMidi(baseMidi + offset);
 }
 
 export function formatClockStatusLabel(state: SequencerRuntimeState): string {
