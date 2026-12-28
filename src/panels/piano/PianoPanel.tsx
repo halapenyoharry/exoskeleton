@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
+import { registerSoundNode } from "../../audio/signal-registry.ts";
 import { sendOsc } from "../../osc";
 import "./PianoPanel.css";
 
@@ -33,7 +34,20 @@ const BLACK_LEFT_COL: Record<number, number> = {
 // biome-ignore lint/suspicious/noEmptyInterface: empty panel params contract
 export interface PianoParams {}
 
-export default function PianoPanel(_props: IDockviewPanelProps<PianoParams>) {
+export default function PianoPanel(props: IDockviewPanelProps<PianoParams>) {
+  const { api } = props;
+  const panelId = api.id;
+
+  useEffect(() => {
+    return registerSoundNode({
+      panelId,
+      kind: "piano",
+      title: "piano",
+      params: {},
+      updateParams: (patch) => api.updateParameters(patch),
+    });
+  }, [panelId, api]);
+
   // Active notes: midi numbers currently being held. Used so a global
   // pointerup or window blur can release any in-flight notes that didn't
   // get their own pointerup (cursor dragged off, system stole focus, etc.).

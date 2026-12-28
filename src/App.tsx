@@ -78,6 +78,14 @@ import { createDebounce } from "./utils/debounce";
 import { errorText, inTauri, saveTextFile } from "./utils/file-io";
 import { DEFAULT_PRESET_ID, isWebRuntime, presets } from "./persistence/presets";
 import { parseWorkspaceDocument, serializeWorkspaceDocument } from "./persistence/workspace-file";
+import {
+  defaultSoundNodeTitle,
+  isSoundNodeKind,
+  registerDockviewSoundNode,
+  removeDockviewSoundNode,
+  syncDockviewSoundNodes,
+  type SoundNodeDescriptor,
+} from "./audio/signal-registry";
 import "./App.css";
 
 // Lazy-loaded heavy visualization panels for optimal initial startup performance
@@ -117,6 +125,7 @@ const ExpressivePlayerPanel = lazy(
   () => import("./panels/expressive-player/ExpressivePlayerPanel"),
 );
 const ClipSequencerPanel = lazy(() => import("./panels/clip-sequencer/ClipSequencerPanel"));
+const SignalPatchbayPanel = lazy(() => import("./panels/signal-patchbay/SignalPatchbayPanel"));
 
 function lazyPanel(Component: React.ComponentType<any>, accent: string) {
   const Wrapped = exoPanel(Component, accent);
@@ -179,6 +188,7 @@ const components = {
   instrument: lazyPanel(InstrumentPanel, "var(--accent-instrument)"),
   "expressive-player": lazyPanel(ExpressivePlayerPanel, "var(--accent-expressive-player)"),
   "clip-sequencer": lazyPanel(ClipSequencerPanel, "var(--accent-clip-sequencer)"),
+  "signal-patchbay": lazyPanel(SignalPatchbayPanel, "var(--accent-signal-patchbay)"),
 };
 
 // Persistence backend for this runtime: the Tauri store in the desktop app,
@@ -270,6 +280,85 @@ export default function App() {
 
   // Single debounced save.
   const save = useRef(createDebounce(commitLive, 400)).current;
+
+  const soundPanelDisposablesRef = useRef<Map<string, () => void>>(new Map());
+
+  function toDockviewSoundNode(
+    panel: IDockviewPanel,
+    paramOverride?: Record<string, unknown>,
+  ): SoundNodeDescriptor | null {
+    const rawComp =
+      (panel.view as { contentComponent?: string } | undefined)?.contentComponent ?? panel.id;
+    const key = resolveComponentKey(rawComp) ?? resolveComponentKey(panel.id);
+    if (!isSoundNodeKind(key)) return null;
+    const mergedParams: Record<string, unknown> = {
+      ...(panel.params && typeof panel.params === "object" ? panel.params : {}),
+      ...(paramOverride && typeof paramOverride === "object" ? paramOverride : {}),
+    };
+    return {
+      panelId: panel.id,
+      kind: key,
+      title: panel.title || defaultSoundNodeTitle(key),
+      params: mergedParams,
+      updateParams: (patch) => {
+        panel.api.updateParameters(patch);
+        save();
+      },
+    };
+  }
+
+  function attachDockviewSoundListener(panel: IDockviewPanel) {
+    soundPanelDisposablesRef.current.get(panel.id)?.();
+    soundPanelDisposablesRef.current.delete(panel.id);
+
+    const initial = toDockviewSoundNode(panel);
+    if (!initial) return;
+
+    const apiAny = panel.api as unknown as {
+      onDidParametersChange?: (fn: (p: Record<string, unknown>) => void) => {
+        dispose: () => void;
+      };
+    };
+    const dParams = apiAny.onDidParametersChange?.((patch) => {
+      const updated = toDockviewSoundNode(panel, patch);
+      if (updated) registerDockviewSoundNode(updated);
+      save();
+    });
+    const dTitle = panel.api.onDidTitleChange?.(() => {
+      const updated = toDockviewSoundNode(panel);
+      if (updated) registerDockviewSoundNode(updated);
+    });
+    soundPanelDisposablesRef.current.set(panel.id, () => {
+      dParams?.dispose();
+      dTitle?.dispose();
+    });
+  }
+
+  function syncDockviewSoundNodesFromApi(api: DockviewApi) {
+    const liveIds = new Set(api.panels.map((p) => p.id));
+    for (const [id, dispose] of [...soundPanelDisposablesRef.current.entries()]) {
+      if (!liveIds.has(id)) {
+        dispose();
+        soundPanelDisposablesRef.current.delete(id);
+      }
+    }
+    const nodes: SoundNodeDescriptor[] = [];
+    for (const panel of api.panels) {
+      attachDockviewSoundListener(panel);
+      const node = toDockviewSoundNode(panel);
+      if (node) nodes.push(node);
+    }
+    syncDockviewSoundNodes(nodes);
+  }
+
+  useEffect(() => {
+    return () => {
+      for (const dispose of soundPanelDisposablesRef.current.values()) {
+        dispose();
+      }
+      soundPanelDisposablesRef.current.clear();
+    };
+  }, []);
 
   /** The saved state with the open workspace as it is on screen right now.
    *  Handlers that leave, copy or export the workspace build from this, not
@@ -388,6 +477,7 @@ export default function App() {
         removeStatusBar(api);
       }
     }
+    syncDockviewSoundNodesFromApi(api);
   }
 
   /** The status bar is restored by fromJSON with a visible header; (re)hide it,
@@ -425,6 +515,7 @@ export default function App() {
         removeStatusBar(api);
       }
     }
+    syncDockviewSoundNodesFromApi(api);
   }
 
   /** Deck keeps exactly one main group: anything that opened a second group
@@ -713,6 +804,18 @@ export default function App() {
     // group, empty main grid). No-op when the layout is healthy; the
     // repaired arrangement is persisted by the next debounced save.
     repairLayout(event.api);
+    syncDockviewSoundNodesFromApi(event.api);
+
+    event.api.onDidAddPanel((panel) => {
+      attachDockviewSoundListener(panel);
+      const node = toDockviewSoundNode(panel);
+      if (node) registerDockviewSoundNode(node);
+    });
+    event.api.onDidRemovePanel((panel) => {
+      soundPanelDisposablesRef.current.get(panel.id)?.();
+      soundPanelDisposablesRef.current.delete(panel.id);
+      removeDockviewSoundNode(panel.id);
+    });
 
     // Check if status bar is in the restored panel list and honored by preferences.
     const statusBarPanel = event.api.getPanel("status-bar");
@@ -965,6 +1068,7 @@ export default function App() {
         )
       ) {
         resetLayout(api);
+        syncDockviewSoundNodesFromApi(api);
         if (deckModeRef.current && appStateRef.current) {
           // The preset is a grid: it becomes the desktop layout, and the
           // deck is rebuilt from it.

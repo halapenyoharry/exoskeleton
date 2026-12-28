@@ -27,6 +27,33 @@
 .pp-root .dv-default-tab .dv-default-tab-content::before {
   display: none;
 }
+
+/* Background `renderer: "always"` panels stay mounted with ancestor `visibility: hidden`,
+   which dockview's `.dv-default-tab-action { visibility: visible }` overrides unless
+   suppressed at higher specificity. */
+.panel-pad[data-panel-visible="false"],
+.panel-pad[data-panel-visible="false"] * {
+  pointer-events: none;
+}
+.panel-pad[data-panel-visible="false"] .pp-root .dv-tab .dv-default-tab .dv-default-tab-action,
+.panel-pad[data-panel-visible="false"]
+  .pp-root
+  .dv-tab.dv-active-tab
+  .dv-default-tab
+  .dv-default-tab-action,
+.panel-pad[data-panel-visible="false"]
+  .pp-root
+  .dv-tab.dv-inactive-tab
+  .dv-default-tab
+  .dv-default-tab-action,
+.panel-pad[data-panel-visible="false"]
+  .pp-root
+  .dv-tab.dv-inactive-tab
+  .dv-default-tab:hover
+  .dv-default-tab-action {
+  visibility: hidden;
+  pointer-events: none;
+}
 .pp-view-cell {
   position: relative;
   width: 100%;

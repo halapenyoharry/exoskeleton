@@ -125,20 +125,31 @@ export const presets: LayoutPreset[] = [
   },
   {
     id: "av-lab",
-    name: "AV Lab",
-    description: "Tempo clock, piano, and oscilloscope over the OSC bus.",
-    panelIds: ["tempo-clock", "piano", "scope"],
+    name: "Sound Suite",
+    description:
+      "Full modular music suite: tempo clock, clip sequencer, expressive player, synth, instrument, rmix-BAE membrane, scope, and signal patch bay.",
+    panelIds: [
+      "tempo-clock",
+      "clip-sequencer",
+      "expressive-player",
+      "synth",
+      "instrument",
+      "rmix-bae",
+      "scope",
+      "signal-patchbay",
+    ],
     layouts: {
       desktop: [
-        { id: "piano", direction: "right" },
-        { id: "scope", reference: "piano", direction: "right" },
-        { id: "tempo-clock", reference: "scope", direction: "right" },
+        { id: "tempo-clock", direction: "right" },
+        { id: "expressive-player", reference: "tempo-clock", direction: "right" },
+        { id: "rmix-bae", reference: "expressive-player", direction: "right" },
+        { id: "signal-patchbay", reference: "tempo-clock", direction: "below" },
+        { id: "clip-sequencer", reference: "expressive-player", direction: "within" },
+        { id: "synth", reference: "expressive-player", direction: "below" },
+        { id: "instrument", reference: "synth", direction: "within" },
+        { id: "scope", reference: "rmix-bae", direction: "below", size: 220 },
       ],
-      phone: [
-        { id: "tempo-clock", direction: "right", size: 140 },
-        { id: "piano", reference: "tempo-clock", direction: "below" },
-        { id: "scope", reference: "piano", direction: "below" },
-      ],
+      phone: "tabs",
     },
   },
   {

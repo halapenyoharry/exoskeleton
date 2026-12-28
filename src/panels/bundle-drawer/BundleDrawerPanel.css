@@ -28,6 +28,41 @@
   gap: 8px;
 }
 
+.bundle-drawer__mode-switch {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+  flex: none;
+}
+
+.bundle-drawer__mode-btn {
+  box-sizing: border-box;
+  min-height: 32px;
+  min-width: 0;
+  padding: 4px 8px;
+  background: transparent;
+  border: 1px solid #2a3a45;
+  border-radius: 3px;
+  color: #8896a0;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.bundle-drawer__mode-btn.is-active {
+  border-color: var(--bundle-drawer-accent);
+  color: var(--bundle-drawer-accent);
+  background: rgba(89, 184, 255, 0.1);
+}
+
+.bundle-drawer__mode-btn:hover,
+.bundle-drawer__mode-btn:focus-visible {
+  border-color: var(--bundle-drawer-accent);
+  outline: none;
+}
+
 .bundle-drawer__toolbar {
   display: flex;
   flex-wrap: wrap;

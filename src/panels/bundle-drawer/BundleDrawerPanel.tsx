@@ -21,6 +21,7 @@ import {
   toggleClosedEdge,
 } from "./drawer-model";
 import type { BundleDrawerDriver, LoadedBundle, PaneBinding } from "./types";
+import SignalPatchbayView from "../signal-patchbay/SignalPatchbayView";
 import "./BundleDrawerPanel.css";
 
 export { BundleDrawerContext } from "./context";
@@ -70,6 +71,7 @@ function useDriverSnapshot(driver: BundleDrawerDriver) {
 
 function DrawerBody({ driver }: { driver: BundleDrawerDriver }) {
   const { bundles, bindings } = useDriverSnapshot(driver);
+  const [mode, setMode] = useState<"bundles" | "signals">("bundles");
   const [openBundleId, setOpenBundleId] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [statusOk, setStatusOk] = useState(false);
@@ -207,32 +209,61 @@ function DrawerBody({ driver }: { driver: BundleDrawerDriver }) {
       onPaste={onPaste}
     >
       <div className="bundle-drawer__scroll">
-        {dragging && <p className="bundle-drawer__drop-note">Drop to add as bundles</p>}
-        {status && (
-          <p
-            className={`bundle-drawer__status${statusOk ? " bundle-drawer__status--ok" : ""}`}
-            role="status"
+        <div className="bundle-drawer__mode-switch" role="tablist" aria-label="Drawer view mode">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "bundles"}
+            data-testid="bundle-drawer-mode-bundles"
+            className={`bundle-drawer__mode-btn${mode === "bundles" ? " is-active" : ""}`}
+            onClick={() => setMode("bundles")}
           >
-            {status}
-          </p>
-        )}
-        {openBundle ? (
-          <DrillDownView
-            driver={driver}
-            bundle={openBundle}
-            bindings={bindings}
-            onBack={() => setOpenBundleId(null)}
-            run={run}
-          />
+            Bundles
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "signals"}
+            data-testid="bundle-drawer-mode-signals"
+            className={`bundle-drawer__mode-btn${mode === "signals" ? " is-active" : ""}`}
+            onClick={() => setMode("signals")}
+          >
+            Signals
+          </button>
+        </div>
+
+        {mode === "signals" ? (
+          <SignalPatchbayView compact onFocusPanel={(panelId) => driver.focusPane(panelId)} />
         ) : (
-          <PatchbayViewPanel
-            driver={driver}
-            bundles={bundles}
-            bindings={bindings}
-            onOpen={setOpenBundleId}
-            run={run}
-            say={say}
-          />
+          <>
+            {dragging && <p className="bundle-drawer__drop-note">Drop to add as bundles</p>}
+            {status && (
+              <p
+                className={`bundle-drawer__status${statusOk ? " bundle-drawer__status--ok" : ""}`}
+                role="status"
+              >
+                {status}
+              </p>
+            )}
+            {openBundle ? (
+              <DrillDownView
+                driver={driver}
+                bundle={openBundle}
+                bindings={bindings}
+                onBack={() => setOpenBundleId(null)}
+                run={run}
+              />
+            ) : (
+              <PatchbayViewPanel
+                driver={driver}
+                bundles={bundles}
+                bindings={bindings}
+                onOpen={setOpenBundleId}
+                run={run}
+                say={say}
+              />
+            )}
+          </>
         )}
       </div>
     </div>

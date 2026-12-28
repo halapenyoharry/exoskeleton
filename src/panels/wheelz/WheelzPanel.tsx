@@ -1,6 +1,7 @@
 import type { IDockviewPanelProps } from "dockview-react";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { hostAudio } from "../../audio/host-audio.ts";
+import { registerSoundNode, updateSoundNode } from "../../audio/signal-registry.ts";
 import { panelBase, type OscNode } from "../../osc/describe.ts";
 import { publishDescription, withdrawDescription } from "../../osc/described.ts";
 import { subscribeOsc, type OscArg } from "../../osc/index.ts";
@@ -462,6 +463,39 @@ export default function WheelzPanel(props: IDockviewPanelProps<WheelzParams>) {
       volume,
     });
   }, [session, audioChannel, braneDrive, monitor, volume]);
+
+  // Register in shared signal-registry.ts for Sound Suite routing discovery.
+  useEffect(() => {
+    return registerSoundNode({
+      panelId,
+      kind: "wheelz",
+      title: "audio player",
+      params: {
+        audioChannel: audioChannelRef.current,
+        braneDrive: braneDriveRef.current,
+        monitor: monitorRef.current,
+        volume: volumeRef.current,
+        loop,
+        scope,
+        activeTrackId: session.activeTrackId,
+      },
+      updateParams: (patch) => api.updateParameters(patch),
+    });
+  }, [panelId, api]);
+
+  useEffect(() => {
+    updateSoundNode(panelId, {
+      params: {
+        audioChannel,
+        braneDrive,
+        monitor,
+        volume,
+        loop,
+        scope,
+        activeTrackId: session.activeTrackId,
+      },
+    });
+  }, [panelId, audioChannel, braneDrive, monitor, volume, loop, scope, session.activeTrackId]);
 
   // Keep <audio> loop flag synced for local files.
   useEffect(() => {
