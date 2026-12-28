@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { SerializedDockview } from "dockview-react";
+import { armTouchReleaseGhostClickGuard, isTouchOpeningEvent } from "./tab-context-menu.ts";
 import {
   arrangeDefaultControlsLayout,
   buildControlSectionsState,
@@ -355,4 +356,76 @@ test("hideSingleControlPanel snapshots BEFORE removing the last control panel", 
     { id: "look", label: "look", visible: true },
     { id: SETTINGS_PANEL_ID, label: SETTINGS_PANEL_TITLE, visible: false },
   ]);
+});
+
+test("armTouchReleaseGhostClickGuard swallows opening touch-release click but allows subsequent tap", () => {
+  const listeners = new Map<string, Set<(ev: Event) => void>>();
+  let t = 500;
+  const fakeWin = {
+    addEventListener(type: string, fn: (ev: Event) => void) {
+      let set = listeners.get(type);
+      if (!set) {
+        set = new Set();
+        listeners.set(type, set);
+      }
+      set.add(fn);
+    },
+    removeEventListener(type: string, fn: (ev: Event) => void) {
+      listeners.get(type)?.delete(fn);
+    },
+    setTimeout,
+    clearTimeout,
+  };
+
+  assert.equal(isTouchOpeningEvent({ type: "pointerdown", pointerType: "touch" }), true);
+  assert.equal(isTouchOpeningEvent({ type: "contextmenu", pointerType: "mouse" }), false);
+
+  const disarm = armTouchReleaseGhostClickGuard(fakeWin, () => t);
+  const dispatch = (type: string, inMenu: boolean) => {
+    let stopped = false;
+    let prevented = false;
+    const ev = {
+      type,
+      target: {
+        closest: (sel: string) => (inMenu && sel === ".dv-context-menu" ? {} : null),
+      },
+      preventDefault() {
+        prevented = true;
+      },
+      stopPropagation() {
+        stopped = true;
+      },
+      stopImmediatePropagation() {
+        stopped = true;
+      },
+    } as unknown as Event;
+    for (const fn of [...(listeners.get(type) ?? [])]) {
+      fn(ev);
+    }
+    return { stopped, prevented };
+  };
+
+  // Finger lifts at t = 700ms -> synthetic mouseup + click on menu item MUST be swallowed
+  t = 700;
+  dispatch("touchend", false);
+  const ghostUp = dispatch("mouseup", true);
+  const ghostClick = dispatch("click", true);
+  assert.equal(ghostUp.stopped, true);
+  assert.equal(ghostUp.prevented, true);
+  assert.equal(ghostClick.stopped, true);
+  assert.equal(ghostClick.prevented, true);
+
+  // Subsequent real tap (pointerdown -> touchend -> click) MUST NOT be swallowed
+  const disarm2 = armTouchReleaseGhostClickGuard(fakeWin, () => t);
+  t = 700;
+  dispatch("touchend", false);
+  t = 750;
+  dispatch("pointerdown", true);
+  dispatch("touchend", true);
+  const realClick = dispatch("click", true);
+  assert.equal(realClick.stopped, false);
+  assert.equal(realClick.prevented, false);
+
+  disarm();
+  disarm2();
 });

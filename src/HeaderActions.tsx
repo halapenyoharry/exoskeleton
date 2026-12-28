@@ -40,9 +40,6 @@ export function LeftHeaderActions(props: IDockviewHeaderActionsProps) {
   const id = active.id;
   const key = resolveComponentKey(id) ?? id;
   const panes = getPanes(key);
-  const showMenu = !!getPanelMenu(key) && !panelHasMenuCell(panes);
-  const paneActions = (panes ?? []).filter((p) => p.kind === "action");
-  const isDocEdge = props.group.id === DOCUMENT_EDGE_ID || props.group.api.location.type === "edge";
   const controlsState = getPanelControlsState(id);
   const panesVis = controlsState
     ? {
@@ -52,7 +49,15 @@ export function LeftHeaderActions(props: IDockviewHeaderActionsProps) {
         },
       }
     : getPanesVisibility(id);
-  const showRestore = !!panesVis && !panesVis.visible;
+  const controlsHidden = !!panesVis && !panesVis.visible;
+  const menuPane = panes?.find((p) => p.body?.cells.some((c) => c.type === "menu"));
+  const menuPaneHidden =
+    controlsHidden ||
+    (!!menuPane && !!controlsState?.sections?.some((s) => s.id === menuPane.id && !s.visible));
+  const showMenu = !!getPanelMenu(key) && (!panelHasMenuCell(panes) || menuPaneHidden);
+  const paneActions = (panes ?? []).filter((p) => p.kind === "action");
+  const isDocEdge = props.group.id === DOCUMENT_EDGE_ID || props.group.api.location.type === "edge";
+  const showRestore = controlsHidden;
   if (!showMenu && paneActions.length === 0 && !showRestore) return null;
 
   return (
