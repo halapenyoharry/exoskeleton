@@ -166,10 +166,40 @@ test("checkDistMedia fails cleanly when dist directory is missing", () => {
   }
 });
 
+test("checkDistMedia fails cleanly when dist directory is empty", () => {
+  const emptyDir = makeTempDist();
+  try {
+    const res = checkDistMedia(emptyDir);
+    assert.equal(res.ok, false);
+    assert.equal(res.allowed.length, 0);
+    assert.equal(res.violations.length, 1);
+    assert.match(res.violations[0], /dist directory is empty/i);
+  } finally {
+    fs.rmSync(emptyDir, { recursive: true, force: true });
+  }
+});
+
+test("checkDistMedia flags dangling symlinks with blocked media extensions", () => {
+  const tmpDir = makeTempDist();
+  try {
+    writeTempFile(tmpDir, "index.html", "<!doctype html>");
+    const linkDir = path.join(tmpDir, "audiobooks");
+    fs.mkdirSync(linkDir, { recursive: true });
+    fs.symlinkSync("/nonexistent/target.m4b", path.join(linkDir, "dangling.m4b"));
+
+    const res = checkDistMedia(tmpDir);
+    assert.equal(res.ok, false);
+    assert.deepEqual(res.violations, ["audiobooks/dangling.m4b"]);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
 test("check-dist-media CLI exits 1 on violations and 0 when clean", () => {
   const scriptPath = path.resolve(import.meta.dirname, "../../scripts/check-dist-media.mjs");
   const cleanDir = makeTempDist();
   const dirtyDir = makeTempDist();
+  const emptyDir = makeTempDist();
   try {
     writeTempFile(cleanDir, "assets/bass-qxXicXKm.wav");
     writeTempFile(cleanDir, "assets/index-abc12345.js");
@@ -189,8 +219,13 @@ test("check-dist-media CLI exits 1 on violations and 0 when clean", () => {
     });
     assert.equal(missingRun.status, 1);
     assert.match(missingRun.stderr, /missing dist directory/i);
+
+    const emptyRun = spawnSync(process.execPath, [scriptPath, emptyDir], { encoding: "utf8" });
+    assert.equal(emptyRun.status, 1);
+    assert.match(emptyRun.stderr, /dist directory is empty/i);
   } finally {
     fs.rmSync(cleanDir, { recursive: true, force: true });
     fs.rmSync(dirtyDir, { recursive: true, force: true });
+    fs.rmSync(emptyDir, { recursive: true, force: true });
   }
 });

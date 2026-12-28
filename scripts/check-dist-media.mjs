@@ -85,7 +85,8 @@ function collectFiles(rootDir, currentDir, visitedRealDirs, outFiles) {
           outFiles.push(path.relative(rootDir, fullPath));
         }
       } catch {
-        // Ignore broken symlinks
+        // Still record broken symlinks so blocked media names are never silently skipped
+        outFiles.push(path.relative(rootDir, fullPath));
       }
     }
   }
@@ -115,6 +116,14 @@ export function checkDistMedia(distDir) {
   const visitedRealDirs = new Set([fs.realpathSync(resolvedDir)]);
   const relFiles = [];
   collectFiles(resolvedDir, resolvedDir, visitedRealDirs, relFiles);
+
+  if (relFiles.length === 0) {
+    return {
+      ok: false,
+      violations: [`dist directory is empty: ${resolvedDir}`],
+      allowed: [],
+    };
+  }
 
   const violations = [];
   const allowed = [];
