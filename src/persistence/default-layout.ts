@@ -25,6 +25,7 @@ import {
 import { CURRENT_VERSION } from "./storage.ts";
 import { ensureInitialBundle } from "../bundle/sample-bundles.ts";
 import { DEFAULT_SYNTH_PATCH } from "../panels/synth/synth-presets.ts";
+import { DEFAULT_EXPRESSIVE_PLAYER_PARAMS } from "../panels/expressive-player/player-surface.ts";
 import { leaves, pruneRoot, type GridNode, type LeafData } from "./deck.ts";
 import {
   DOCUMENT_EDGE_ID,
@@ -364,6 +365,17 @@ export const panelRegistry: RegistryEntry[] = [
     title: "synth",
     position: { referencePanel: "scope", direction: "within" },
     params: DEFAULT_SYNTH_PATCH,
+    introducedAt: CURRENT_VERSION,
+    capabilities: ["persistence"],
+  },
+  // expressive-player: continuous slide / theremin surface with scale snapping,
+  // glide, multi-touch, QWERTY play, destination routing, and live oscilloscope.
+  {
+    id: "expressive-player",
+    component: "expressive-player",
+    title: "player",
+    position: { referencePanel: "synth", direction: "within" },
+    params: DEFAULT_EXPRESSIVE_PLAYER_PARAMS,
     introducedAt: CURRENT_VERSION,
     capabilities: ["persistence"],
   },
