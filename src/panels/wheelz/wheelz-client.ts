@@ -1,12 +1,10 @@
 // Pure HTTP client, types, built-in offline tracks, and player state helpers
-// for the Exoskeleton-native `wheelz` panel. Zero DOM/React imports so
-// `node --experimental-strip-types --test` imports it directly.
+// for the Exoskeleton-native audio player (`component: "wheelz"`). Zero
+// DOM/React imports so `node --experimental-strip-types --test` imports it directly.
 
 export const WHEELZ_PROXY_PREFIX = "/__wheelz";
 
-export type WheelzView = "full" | "compact";
 export type WheelzScope = "audiobooks" | "all";
-export type WheelzScreenMode = "now-playing" | "library" | "chapters";
 
 export interface WheelzChapter {
   index: number;
@@ -140,12 +138,27 @@ export function builtInPlayableItems(): WheelzPlayableItem[] {
   }));
 }
 
-export function normalizeWheelzView(raw: unknown): WheelzView {
-  return raw === "compact" ? "compact" : "full";
+export interface WheelzParams {
+  audioChannel?: string;
+  braneDrive?: number;
+  monitor?: boolean;
+  volume?: number;
+  loop?: boolean;
+  scope?: WheelzScope;
+  activeTrackId?: string;
 }
 
-export function toggleWheelzView(current: WheelzView): WheelzView {
-  return current === "compact" ? "full" : "compact";
+export const DEFAULT_WHEELZ_PARAMS: Required<Omit<WheelzParams, "activeTrackId">> = {
+  audioChannel: "main",
+  braneDrive: 1,
+  monitor: true,
+  volume: 0.85,
+  loop: false,
+  scope: "audiobooks",
+};
+
+export function normalizeLoop(raw: unknown): boolean {
+  return raw === true;
 }
 
 export function normalizeAudioChannel(raw: unknown): string {
@@ -178,13 +191,6 @@ export function formatTime(seconds: number): string {
     return `${hrs}:${String(mins).padStart(2, "0")}:${ss}`;
   }
   return `${mins}:${ss}`;
-}
-
-export function bookMonogram(title: string): string {
-  const words = title.trim().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return "W";
-  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
-  return `${words[0][0] ?? ""}${words[1][0] ?? ""}`.toUpperCase();
 }
 
 export function prefixWheelzUrl(
@@ -227,7 +233,7 @@ export function wheelzCoverUrl(bookId: string, prefix: string = WHEELZ_PROXY_PRE
 }
 
 export function isJsonContentType(contentType: string | null | undefined): boolean {
-  return Boolean(contentType && contentType.toLowerCase().includes("application/json"));
+  return Boolean(contentType?.toLowerCase().includes("application/json"));
 }
 
 /**
@@ -288,10 +294,10 @@ export async function fetchLibrary(
     signal: opts?.signal,
   });
   if (!res.ok) {
-    throw new Error(`wheelz library returned HTTP ${res.status}`);
+    throw new Error(`Local audio server :2002 library returned HTTP ${res.status}`);
   }
   if (!isJsonContentType(res.headers.get("content-type"))) {
-    throw new Error("wheelz library response was not JSON");
+    throw new Error("Local audio server :2002 library response was not JSON");
   }
   const data = (await res.json()) as {
     books?: WheelzBookSummary[];
@@ -325,10 +331,10 @@ export async function fetchBook(
     signal: opts?.signal,
   });
   if (!res.ok) {
-    throw new Error(`wheelz book ${bookId} returned HTTP ${res.status}`);
+    throw new Error(`Local audio server :2002 book ${bookId} returned HTTP ${res.status}`);
   }
   if (!isJsonContentType(res.headers.get("content-type"))) {
-    throw new Error("wheelz book response was not JSON");
+    throw new Error("Local audio server :2002 book response was not JSON");
   }
   const detail = (await res.json()) as WheelzBookDetail;
   return {
@@ -363,7 +369,7 @@ export async function savePosition(
     body: JSON.stringify(pos),
   });
   if (!res.ok) {
-    throw new Error(`wheelz savePosition returned HTTP ${res.status}`);
+    throw new Error(`Local audio server :2002 savePosition returned HTTP ${res.status}`);
   }
 }
 

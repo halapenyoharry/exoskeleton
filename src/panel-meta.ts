@@ -180,9 +180,9 @@ export const PANEL_META: Record<string, PanelMeta> = {
       "2D wave-equation membrane audio and visual environment hosted directly as a component: actuator spheres coupled to a Three.js membrane mesh, shared Web Audio input bus, OSCQuery-described controls, hidden-tab frame pause, and clean WebGL teardown.",
   },
   wheelz: {
-    title: "wheelz",
+    title: "audio player",
     description:
-      "1st-gen wireframe scroll-wheel and compact audio player that streams from the local wheelz server (/__wheelz) or plays built-in tones and local audio files straight into rmix-BAE over the shared host Web Audio bus and OSC.",
+      "Simple audio player for built-in harmonic test tones, local audio files, and streams from the local audio server :2002, with a live hostAudio visualizer and nested Dockview routing controls feeding rmix-BAE.",
   },
   synth: {
     title: "synth",
