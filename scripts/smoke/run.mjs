@@ -7,6 +7,7 @@ const port = process.env.PORT ?? process.argv[2] ?? "3807";
 
 const scripts = [
   "smoke-bundles-editor-phone.mjs",
+  "smoke-tab-context-menu.mjs",
   "smoke-procedural-webview.mjs",
   "smoke-rmix-bae.mjs",
   "smoke-wheelz-rmix.mjs",

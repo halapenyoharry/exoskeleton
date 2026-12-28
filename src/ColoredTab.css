@@ -14,6 +14,14 @@
 .exo-phone .dv-default-tab .dv-default-tab-content::before {
   font-size: 12px;
 }
+/* Prevent iOS Safari text selection and link callouts on long-press so
+   Dockview's LongPressDetector opens the tab context menu cleanly. */
+.dv-tab {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
 /* The accent color is carried on the wrapper's style attribute, so
    currentColor cascades through tab content + close X. */
 .dv-tab.dv-active-tab .exo-tab .dv-default-tab {
@@ -21,4 +29,17 @@
 }
 .dv-tab.dv-inactive-tab .exo-tab .dv-default-tab {
   color: color-mix(in srgb, var(--tab-accent, currentColor) 70%, transparent);
+}
+
+/* Host-pinned tab marker (close button is hidden via hideClose + .dv-tab--pinned). */
+.exo-tab--pinned .dv-default-tab-content::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 6px;
+  background: currentColor;
+  opacity: 0.85;
+  transform: rotate(45deg);
+  vertical-align: middle;
 }
