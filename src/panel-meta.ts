@@ -215,6 +215,10 @@ export function getPanelMeta(componentKey: string): PanelMeta | undefined {
   return PANEL_META[componentKey];
 }
 
+export function registerPanelMeta(id: string, meta: PanelMeta): void {
+  PANEL_META[id] = meta;
+}
+
 /**
  * Resolve a panel id (exact or cloned `${key}-${suffix}`) to its canonical
  * component key across `PANEL_META` (plus any optional extra keys such as

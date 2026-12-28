@@ -12,7 +12,7 @@ import type { LoadedBundle, PaneBinding } from "./bundle/types";
 import { resolvePaneBundleId } from "./bundle/useBundleView";
 import { formatTabHoverText, getPanelMeta, resolvePanelMetaKey } from "./panel-meta";
 import { togglePanelControls } from "./panes-visibility";
-import { getRegistryEntry } from "./persistence/default-layout";
+import { getRegistryEntry } from "./persistence/layout-engine";
 import { DOCUMENT_EDGE_ID } from "./persistence/document-edge";
 import "./ColoredTab.css";
 import "./DocumentEdge.css";
@@ -104,6 +104,16 @@ const glyphs: Record<string, string> = {
   "clip-sequencer": '"▦"',
   "signal-patchbay": '"⇄"',
 };
+
+/** Register a panel's tab accent color and glyph at runtime (used by ExoskeletonShell). */
+export function registerPanelChrome(id: string, opts: { accent?: string; glyph?: string }): void {
+  if (opts.accent) accents[id] = opts.accent;
+  if (opts.glyph !== undefined) {
+    const trimmed = opts.glyph;
+    glyphs[id] =
+      trimmed.startsWith('"') && trimmed.endsWith('"') ? trimmed : JSON.stringify(trimmed);
+  }
+}
 
 /** Resolve a panel id to the component key used by metadata, accent, and glyph maps.
  *  Exact match first; then longest-prefix match across `PANEL_META` and chrome

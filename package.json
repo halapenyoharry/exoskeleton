@@ -4,6 +4,15 @@
   "version": "2.0.0-beta",
   "license": "AGPL-3.0-or-later",
   "type": "module",
+  "exports": {
+    ".": "./src/shell/index.ts",
+    "./shell": "./src/shell/index.ts",
+    "./shell.css": "./src/shell/shell.css",
+    "./osc": "./src/osc/index.ts",
+    "./bundle": "./src/bundle/index.ts",
+    "./panel-manifest": "./src/panel-manifest.ts",
+    "./package.json": "./package.json"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build && npm run check:dist-media",

@@ -39,12 +39,13 @@ today versus what the architecture merely makes possible.
 
 A running Exoskeleton gives you:
 
-- **Dockable Workspace Grid (Desktop & Phone)**: Drag, dock, tab, split, resize, and pop out panel groups into separate browser windows. On phones (`<= 600px`), the grid supports tap-on-active-tab to maximize/restore any pane plus an opt-in **Deck** mode ("One pane at a time" in the **Exo-skeleton** menu) with horizontally scrollable tabs and back-gesture navigation.
+- **Dockable Workspace Grid (Desktop & Phone)**: Drag, dock, tab, split, resize, and pop out panel groups into separate browser windows. Tabs show their component glyph, accent color, hover tooltip naming both the component and any bound bundle, and a right-click / touch long-press context menu (pin/unpin, close, controls toggle, bundle switch/unplug, duplicate, copy OSC path). On phones (`<= 600px`), the grid supports tap-on-active-tab to maximize/restore any pane plus an opt-in **Deck** mode ("One pane at a time" in the **Exo-skeleton** menu) with horizontally scrollable tabs and back-gesture navigation.
+- **Reusable `ExoskeletonShell` (`exoskeleton/shell`)**: The pure Dockview 8 chassis (grid, left/bottom edge groups, tabs, context menu, nested-Dockview control panels, schema-v8 workspaces, `.exo.json` export/import, phone Deck mode, Settings, Menu, and in-process OSC/OSCQuery bus) is exported from [src/shell/index.ts](src/shell/index.ts) with zero heavy graph, 3D, editor, or audio dependencies. Exoskeleton itself mounts through `ExoskeletonShell` in [src/App.tsx](src/App.tsx).
 - **Workspaces (Schema v8)**: Create, rename, delete, and switch between named workspaces (each storing both a desktop `layout` and a phone `mobileLayout`), export/import standalone `.exo.json` workspace documents, and (on the desktop shell) open independent workspaces in separate OS windows.
-- **Layout Presets**: Five built-in presets in [src/persistence/presets.ts](src/persistence/presets.ts) — **Blank Canvas** (`blank`), **JSON Lab** (`json-lab`), **AV Lab** (`av-lab`), **Procedural Lab** (`procedural-lab`), and **Everything** (`everything`) — each with its own desktop and phone arrangement.
-- **24 Built-in Panels in `panelRegistry` (28 Registered Components in `src/App.tsx`)**:
-  - **JSON Document & Graph Viewers (11 panels)** — share documents over the in-process `json-bus` ([src/data/json-bus.ts](src/data/json-bus.ts)) and coordinate hover/click selection over [src/osc/channels/](src/osc/channels/):
-    - **JSON Edit** (`json-edit`): CodeMirror 6 JSON editor (Midnight Alaska theme) with file open/save, live validation, and a **Library** menu of 12 bundled sample graphs; docked in the collapsible left document edge (**⌘J** / **Ctrl+J**).
+- **Layout Presets**: Six built-in presets in [src/persistence/presets.ts](src/persistence/presets.ts) — **Blank Canvas** (`blank`), **JSON Lab** (`json-lab`), **3D Inspect with full text** (`inspect-text`), **Sound Suite** (`av-lab`), **Procedural Lab** (`procedural-lab`), and **Everything** (`everything`) — each with its own desktop and phone arrangement.
+- **35 Panels in `panelRegistry` (30 Active, 5 Deprecated; 39 Registered Components in `src/App.tsx`)**:
+  - **Bundle & Graph Viewers (14 `bundleView` panels)** — read canonical TopoThink `src-bundle` documents from the in-process bundle bus ([src/bundle/](src/bundle/)) via `useBundleView` and coordinate hover/click selection over [src/osc/channels/](src/osc/channels/):
+    - **Bundles Drawer** (`bundle-drawer`, tab title `bundles`): Left-edge two-column **Bundles | Signals** patch bay. Open or drop `.src-bundle` folders, drop or paste graph `.json` files (wrapped into bundles on the fly), or open a plain folder to build a structure-only bundle; inspect manifests, locks, projections, and containment groups; combine bundles; and wire or unplug individual viewer panes.
     - **JSON Tree** (`json-tree`, tab title `tree`): D3 collapsible hierarchy and node tree inspector.
     - **JSON Circles** (`json-circles`, `circles`): D3 SVG radial cluster and circle-packing hierarchy view.
     - **JSON Mass** (`json-mass`, `mass`): Circle packing weighted by substrate mass (text lines, image weight).
@@ -55,28 +56,34 @@ A running Exoskeleton gives you:
     - **JSON Cosmos** (`json-cosmos`, `cosmos`): GPU WebGL2 force-graph viewer (`@cosmos.gl/graph` + `@luma.gl/*`) built for large graphs (tens of thousands of nodes and links).
     - **JSON Dyadic** (`json-dyadic`, `dyadic`): Categorical layer viewer for TopoThink normalized-dyadic JSON (`containment` as nested spatial enclosures, `state_change` as directed flows, `interactivity` as shared fields, `reference` as lightweight tags — rendered without point-to-point connector lines).
     - **JSON Attention** (`json-attention`, `attention`): Rapier 2D (`@dimforge/rapier2d-compat` WASM) rigid-body field where nodes earn mass from connection and an attention token walks the edges, making the paths it takes heavier.
-  - **Text & Extraction (2 panels)**:
+    - **JSON Containment** (`json-containment`, `containment`): Container blobs holding loose items and nested groups that move together, with images shown inline.
+    - **Textual Graph** (`textual-graph`): 2D pan/zoom graph where every node renders directly as its source passage box with drag-to-resize and discrete reveal levels.
+    - **Pipeline Graph** (`pipeline-graph`, `pipeline graph`): Renders a `src-bundle`'s ordered steps, containment phases, and actors directly from its graph edges.
     - **Text Viewer** (`text-viewer`): Read-only Markdown flow (`react-markdown`) that renders each graph node as a text block and syncs selection both ways with the graph panels. Its `scroll` controls pane includes a **scroll on hover** switch (`scrollOnHover`, on by default): when turned off, the text flow scrolls only on click or tap.
-    - **Topology Extract** (`topology-extract`): Turns a passage of source text (pasted or loaded from a `.txt`/`.md` file) into a normalized-dyadic TopoThink graph using a language model — via **OpenRouter** (cloud API key) or a local **Ollama** server (plus an optional desktop-only local CLI adapter) — with configurable chunking and multi-pass extraction, then pushes the resulting graph onto the `json-bus` document bus and into the session library.
-  - **AV Suite (3 panels, communicating over the in-process OSC bus)**:
+  - **Extraction & Procedural Image (2 active panels + 5 deprecated legacy panels)**:
+    - **Topology Extract** (`topology-extract`): Turns a passage of source text (pasted or loaded from a `.txt`/`.md` file) into a normalized-dyadic TopoThink graph using a language model — via **OpenRouter** (cloud API key) or a local **Ollama** server (plus an optional desktop-only local CLI adapter) — then publishes the resulting bundle onto the canonical bundle bus.
+    - **Procedural Image** (`procedural-image`, `procedural image`): Applies layered patterns (greebles, life, manifold shaders, sketches) onto parametric surfaces (flat, cylinder, torus, sphere, Möbius strip, Klein bottle) with movable nested control panels; recipes save as TopoThink hypergraphs. Replaces the 5 deprecated `procedural-visuals-*` panels (`proc-control`, `manifold`, `balls`, `fountain`, `recursive`), which stay registered so older saved layouts still restore.
+  - **Music & Sound Suite (10 panels, communicating over `hostAudio` and the in-process OSC bus)**:
     - **Tempo Clock** (`tempo-clock`, `tempo`): Visual tempo and beat ticker (24 PPQ over OSC).
-    - **Piano** (`piano`): Interactive Web Audio synthesizer keyboard.
+    - **Piano** (`piano`): Interactive Web Audio keyboard emitting OSC notes.
     - **Oscilloscope** (`scope`): Real-time Web Audio API frequency/waveform scope.
-  - **Procedural Visuals Suite (5 panels, driven over the OSC bus)**:
-    - **Procedural Control** (`procedural-visuals-control`, `proc-control`): Central OSC instrument rack controlling the four visualizers below.
-    - **Procedural Manifold** (`procedural-visuals-manifold`, `manifold`): 3D parametric topological surfaces (sphere, torus, Möbius strip, Klein bottle, trefoil knot) with GLSL shaders and palettes.
-    - **Procedural Balls** (`procedural-visuals-balls`, `balls`): 2D bouncing-balls physics canvas.
-    - **Procedural Fountain** (`procedural-visuals-fountain`, `fountain`): Multi-source particle fountain canvas.
-    - **Procedural Recursive** (`procedural-visuals-recursive`, `recursive`): Recursive subdivision generative canvas.
+    - **Synth** (`synth`): Polyphonic Web Audio synthesizer with plain-word macros up front, deeper nested control panels, and `hostAudio` output.
+    - **Instrument** (`instrument`): Lazy SoundFont and local audio sample loader with chromatic root-note pitching and plain-word descriptor controls.
+    - **Expressive Player** (`expressive-player`, `player`): Continuous slide / theremin X/Y performance surface with scale snapping, glide, multi-touch, QWERTY play, routing, and live oscilloscope.
+    - **Clip Sequencer** (`clip-sequencer`, `clips`): Quantized Live-Loops clip grid with dynamic per-panel track targeting (`synth`, `instrument`, `rmix-bae`) and live quantized overdub recording.
+    - **rmix-BAE** (`rmix-bae`): 2D wave-equation membrane audio and visual environment hosted as an ES module with active-tab tile hiding and live wave-energy modulation outputs.
+    - **Audio Player** (`wheelz`, titled `audio player`): Simple audio player for built-in harmonic tones, local audio files, and optional local audio server streams (`:2002`) feeding `rmix-BAE`.
+    - **Signals** (`signal-patchbay`, `signals`): Standalone modular routing and brane modulation patch bay (also available inside the left drawer via the **Bundles | Signals** switch).
   - **General & Desktop Host Panels (3 panels)**:
-    - **Web Viewport** (`webview`): In-app iframe browser viewport with URL bar (defaults to `https://dockview.dev`).
+    - **Web Viewport** (`webview`): In-app iframe browser viewport with URL bar (defaults to `https://dockview.dev`) and an Open beside button for sites that refuse framing.
     - **Editor** (`editor`): Markdown text editor with native file save/open (requires the `fs` capability on the Tauri desktop host).
     - **Terminal** (`terminal`): Real-shell terminal powered by `@xterm/xterm` v6 + `tauri-plugin-pty` with shell auto-resolution (requires the `pty` capability on the Tauri desktop host).
   - **Shell Components (4 additional components in `src/App.tsx`, not in `panelRegistry`)**:
     - **Blank Panel** (`blank`): Opened by the `+` button in any group header; displays the component picker and replaces itself in place when you pick a panel.
     - **Menu Panel** (`menu`, tab title **Exo-skeleton** in the left edge): Workspace switcher/manager, Document edge toggle, Add panel picker, phone Deck toggle, Reset layout action, and About dialog.
-    - **Settings Panel** (`settings`, tab title **Settings** in the left edge, toggled with **⌘B** / **Ctrl+B**): Raw JSON inspector and editor for the active workspace state.
-    - **Status Bar Panel** (`status-bar-panel`, mounted as `status-bar` in the bottom edge): Displays the cross-panel sync link toggle (connected/decoupled), active document ID, selected node label, and graph node/edge counts.
+    - **Settings Panel** (`settings`, tab title **Settings** in the left edge, toggled with **⌘B** / **Ctrl+B**): **Readable** view (default: workspaces, preferences for `onePaneAtATime`, `statusBarVisible`, `textSizePx` 12–16 px, and two-step **Reset all settings**) alongside the raw **JSON** state editor.
+    - **Status Bar Panel** (`status-bar-panel`, mounted as `status-bar` in the bottom edge): Displays the bundle drawer toggle and count, active bundle, selected node label, and graph node/edge counts.
+- **Nested-Dockview Control Panels**: Every panel declaring `panes` renders its control sections as movable Dockview panels inside itself (shown by default). Click or tap the active outer tab to hide or restore them while keeping their saved arrangement.
 - **Fault-Tolerant Panel Error Boundaries**: Any uncaught JS error in a panel is caught by [src/PanelRoot.tsx](src/PanelRoot.tsx), preserving the workspace grid and offering **Retry** and **Close Panel** options.
 - **Persistence & Auto-Save**: Debounced flush on state changes, window close, and page unload. Saved workspaces live in the browser's `localStorage` (`exoskeleton_web_state_v8_1`) on the web ([src/persistence/web-storage.ts](src/persistence/web-storage.ts)), and in `exoskeleton.json` in the app's data folder on the desktop ([src/persistence/tauri-storage.ts](src/persistence/tauri-storage.ts)).
 
@@ -156,9 +163,9 @@ First Rust compile is **5–15 min**; subsequent runs are seconds. The desktop s
 
 On a **first visit in a browser** (when no saved state exists in `localStorage`), Exoskeleton opens the **JSON Lab** preset (`WEB_DEFAULT_PRESET_ID = "json-lab"` in [src/persistence/presets.ts](src/persistence/presets.ts)) with the bundled sample document **Berry Thief** (`library-berry-thief`, 70 entities and 117 relations) already loaded on the document bus — so the left document edge and the synchronized graph views (`json-tree`, `json-graph`, `json-graph3d`, and `json-cytoscape` on desktop; `text-viewer` and `json-graph3d-inspect` on a phone) show a live graph immediately. (On the Tauri desktop shell, first launch opens `DEFAULT_PRESET_ID = "blank"`.)
 
-On the left edge of the workspace, the **JSON Edit** (**⌘J** / **Ctrl+J**), **Settings** (**⌘B** / **Ctrl+B**), and **Exo-skeleton** tabs are always present; click or tap an inactive tab to open the left edge to that tab, or click the active tab (or its `×` button) to collapse the edge back. The **Exo-skeleton** tab lets you:
+On the left edge of the workspace, the **bundles** (**⌘J** / **Ctrl+J**), **Settings** (**⌘B** / **Ctrl+B**), and **Exo-skeleton** tabs are always present; click or tap an inactive tab to open the left edge to that tab, or click the active tab (or its `×` button) to collapse the edge back. The **Exo-skeleton** tab lets you:
 
-- add any panel from the 24-panel registry,
+- add any active panel from the 30-panel offered registry,
 - switch between saved workspaces, or create, rename, and delete them,
 - export or import a workspace as a portable `.exo.json` file,
 - toggle the left **Document** edge or (on a phone) toggle **One pane at a time** (Deck mode),
@@ -166,7 +173,7 @@ On the left edge of the workspace, the **JSON Edit** (**⌘J** / **Ctrl+J**), **
 
 <img src="docs/images/screenshot-menu.png" alt="The floating panel menu, showing several JSON viewers and a Reset layout action" width="360" />
 
-Whenever the active workspace's grid is empty (after **↺ Reset layout...** or when choosing **Blank Canvas**), the **Watermark** screen appears in the empty grid with clickable preset cards (**Blank Canvas**, **JSON Lab**, **AV Lab**, **Procedural Lab**, **Everything**) and buttons for every panel in the registry.
+Whenever the active workspace's grid is empty (after **↺ Reset layout...** or when choosing **Blank Canvas**), the **Watermark** screen appears in the empty grid with clickable preset cards (**JSON Lab**, **3D Inspect with full text**, **Sound Suite**, **Procedural Lab**, **Everything**) and buttons for every active panel in the registry.
 
 ### Resetting to a known-good layout
 
@@ -219,7 +226,13 @@ exoskeleton/
 ├── .github/
 │   └── workflows/ci.yml             GitHub Actions CI pipeline
 ├── src/                             React frontend
-│   ├── App.tsx                      Main application manifest (28 components) & workspace coordinator
+│   ├── App.tsx                      Main application manifest (39 components) mounting ExoskeletonShell
+│   ├── shell/                       Reusable Dockview 8 workspace chassis (`exoskeleton/shell`)
+│   │   ├── index.ts                 Public barrel export (zero heavy domain dependencies)
+│   │   ├── ExoskeletonShell.tsx     Host shell component (grid, edges, tabs, workspaces, Deck, OSC)
+│   │   ├── shell-config.ts          Shell runtime config context & panel definition types
+│   │   ├── MinimalShellDemo.tsx     Two-panel OSC demo (`/?exoShellDemo=minimal`)
+│   │   └── shell.css                Shell theme & layout styles (`exoskeleton/shell.css`)
 │   ├── PanelRoot.tsx                PanelErrorBoundary + capability guard + PanelPanes wrapper
 │   ├── PanelPanes.tsx               Per-panel collapsible control panes bar
 │   ├── ColoredTab.tsx               Tab glyph, accent stripe & edge-collapse renderer
@@ -267,7 +280,8 @@ exoskeleton/
 │   │   ├── deck.ts                  Phone single-group Deck mode conversion
 │   │   ├── workspace-file.ts        .exo.json document export/import validation & sanitization
 │   │   ├── presets.ts               Blank Canvas, JSON Lab, AV Lab, Procedural Lab, Everything
-│   │   └── default-layout.ts        panelRegistry (24 panels), first-run seeding & resetLayout()
+│   │   ├── layout-engine.ts         Parameterized layout engine (presets, migrations, spawning, repair)
+│   │   └── default-layout.ts        panelRegistry (35 panels: 30 active, 5 deprecated) & re-exports
 │   └── utils/
 │       └── debounce.ts              Debouncer with flush() & cancel()
 ├── src-tauri/                       Rust Tauri desktop backend (on hold in v2.0.0-beta)
@@ -318,13 +332,78 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request — dual li
 
 # Forking Exoskeleton
 
-Everything below this line is the fork-and-build guide: how the app is put together, how to add your own panel, and what isn't built yet. If you want to make your own web or desktop workspace by editing Exoskeleton, this is the entry point.
+Everything below this line is the guide for reusing Exoskeleton's workspace UI, adding panels inside this repository, and checking what isn't built yet.
+
+## Using Exoskeleton as a shell in a new project
+
+If you are building a separate app that wants Exoskeleton's Dockview 8 workspace chassis (grid, left/bottom edge groups, colored tabs with hover tooltips and right-click/long-press menus, nested-Dockview control panels toggled by clicking the active tab, schema-v8 workspaces and `.exo.json` export/import, phone Deck mode, readable + JSON Settings, and the in-process OSC/OSCQuery bus) **without** pulling in Exoskeleton's graph, 3D, editor, or audio panels, import `exoskeleton/shell` directly instead of forking the whole repository:
+
+```bash
+npm install github:halapenyoharry/exoskeleton
+```
+
+Package exports defined in [package.json](package.json):
+
+| Export | Target | Purpose |
+| --- | --- | --- |
+| `exoskeleton/shell` (and `.`) | [src/shell/index.ts](src/shell/index.ts) | `ExoskeletonShell`, `exoPanel`, `PanelRoot`, `registerPanelChrome`, `registerPanelMeta`, `registerPanes`, `registerPanelMenu`, `createWebStorage`, and TypeScript types |
+| `exoskeleton/shell.css` | [src/shell/shell.css](src/shell/shell.css) | Shell theme and layout styles (import after `dockview-react/dist/styles/dockview.css`) |
+| `exoskeleton/osc` | [src/osc/index.ts](src/osc/index.ts) | In-process OSC pub/sub bus (`sendOsc`, `subscribeOsc`, retainer) |
+| `exoskeleton/bundle` | [src/bundle/index.ts](src/bundle/index.ts) | Optional canonical `src-bundle` bus utilities |
+| `exoskeleton/panel-manifest` | [src/panel-manifest.ts](src/panel-manifest.ts) | `PanelManifest`, `PanelPane`, `PaneCell`, `PanelMenuItem`, and `CapabilityId` types |
+
+Minimal example (see [src/shell/MinimalShellDemo.tsx](src/shell/MinimalShellDemo.tsx) for the live two-panel demo at `/?exoShellDemo=minimal`):
+
+```tsx
+import "dockview-react/dist/styles/dockview.css";
+import "exoskeleton/shell.css";
+import { ExoskeletonShell, type LayoutPreset, type ShellPanelDefinition } from "exoskeleton/shell";
+
+const panels: ShellPanelDefinition[] = [
+  { id: "alpha", component: AlphaPanel, title: "alpha", accent: "#17ffff", glyph: "▲" },
+  { id: "beta", component: BetaPanel, title: "beta", accent: "#ff9e64", glyph: "●" },
+];
+
+const presets: LayoutPreset[] = [
+  { id: "blank", name: "Blank Canvas", description: "An empty grid.", panelIds: [] },
+  {
+    id: "pair",
+    name: "Alpha + Beta",
+    description: "Two panels side by side.",
+    panelIds: ["alpha", "beta"],
+    layouts: {
+      desktop: [
+        { id: "alpha", direction: "right" },
+        { id: "beta", reference: "alpha", direction: "right" },
+      ],
+      phone: "tabs",
+    },
+  },
+];
+
+export default function App() {
+  return (
+    <ExoskeletonShell
+      appInfo={{ name: "my-tool", version: "0.1.0", menuTabTitle: "My Tool" }}
+      storageKey="my_tool_state_v8"
+      documentTab={null}
+      statusBarComponent={null}
+      panels={panels}
+      presets={presets}
+      defaultPresetId="blank"
+      webDefaultPresetId="pair"
+    />
+  );
+}
+```
+
+Use `exoskeleton/shell` for standalone tools that only need the workspace UI. When you are adding a new view of the shared bundle bus or another instrument inside Exoskeleton itself, add a panel under [src/panels/](src/panels/) instead so it lives beside the existing views.
 
 ## How it's put together
 
-Exoskeleton starts empty. In the browser (or inside a Tauri `WebView` window on the desktop), React mounts and Dockview 8 mounts inside React. At that moment you have a **grid** — a splittable canvas — and it has nothing in it.
+Exoskeleton starts empty. In the browser (or inside a Tauri `WebView` window on the desktop), React mounts and Dockview 8 mounts inside React through [src/shell/ExoskeletonShell.tsx](src/shell/ExoskeletonShell.tsx). At that moment you have a **grid** — a splittable canvas — and it has nothing in it.
 
-What turns the empty grid into the workspace you see is [src/App.tsx](src/App.tsx) together with [src/persistence/default-layout.ts](src/persistence/default-layout.ts) and [src/persistence/presets.ts](src/persistence/presets.ts). Read those and you know what this app *is*.
+What turns the empty grid into the workspace you see is [src/App.tsx](src/App.tsx) together with [src/persistence/default-layout.ts](src/persistence/default-layout.ts), [src/persistence/layout-engine.ts](src/persistence/layout-engine.ts), and [src/persistence/presets.ts](src/persistence/presets.ts). Read those and you know what this app *is*.
 
 ### The manifest
 
@@ -337,7 +416,7 @@ const components = {
   editor: withPanelBoundary(EditorPanel, "editor"),
   terminal: withPanelBoundary(TerminalPanel, "terminal"),
   webview: withPanelBoundary(LanWebview, "webview"),
-  // ... 28 registered components in total (24 user panels + 4 shell components)
+  // ... 39 registered components in total (35 registry panels + 4 shell components)
 };
 ```
 
@@ -434,7 +513,8 @@ The persistence layer in [src/persistence/](src/persistence/) is split into focu
 - `tauri-storage.ts` — Tauri desktop store adapter.
 - `document-edge.ts` — Dockview 8 left document edge and bottom status-bar edge group wiring.
 - `deck.ts` — phone single-group Deck mode conversion (`toDeckLayout`).
-- `default-layout.ts` — `panelRegistry` (24 panels), first-run preset seeding, and `resetLayout()`.
+- `layout-engine.ts` — parameterized layout builder, migrations, spawning, and repair helpers.
+- `default-layout.ts` — `panelRegistry` (35 panels: 30 active, 5 deprecated), first-run preset seeding, and re-exports.
 - `presets.ts` — the five named layout presets (`blank`, `json-lab`, `av-lab`, `procedural-lab`, `everything`) for desktop and phone.
 - `workspace-file.ts` — `.exo.json` export/import validation and untrusted path/credential sanitization.
 

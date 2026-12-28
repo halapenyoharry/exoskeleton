@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import type { IDockviewHeaderActionsProps } from "dockview-react";
-import { spawnPanelInstance } from "./persistence/default-layout";
+import { spawnPanelInstance } from "./persistence/layout-engine";
 import { DOCUMENT_EDGE_ID } from "./persistence/document-edge";
-import { emitPanelMenu, getPanelMenu, registerPanelMenu } from "./panel-menu";
+import { emitPanelMenu, getPanelMenu } from "./panel-menu";
 import { getPanes } from "./chrome/panes-registry";
 import { resolveComponentKey } from "./ColoredTab";
 import {
@@ -11,18 +11,10 @@ import {
   subscribePanesVisibility,
 } from "./panes-visibility";
 import { PanelMenuButton, panelHasMenuCell } from "./PanelMenuButton";
-import editorManifest from "./panels/editor.manifest";
-import webviewManifest from "./panels/webview.manifest";
-import dyadicManifest from "./panels/json-dyadic/manifest";
-import "./chrome/panes";
+import { useShellConfig } from "./shell/shell-config";
 import "./HeaderActions.css";
 
 export { closeBackClosers } from "./PanelMenuButton";
-
-// Manifests whose declared `menu` shows in the ≡ menu.
-for (const m of [editorManifest, webviewManifest, dyadicManifest]) {
-  registerPanelMenu(m.id, m.menu);
-}
 
 /**
  * leftHeaderActionsComponent — renders right after the tabs, for the
@@ -106,6 +98,7 @@ export function LeftHeaderActions(props: IDockviewHeaderActionsProps) {
  *   - ⨯ close-group: closes every panel in this group at once.
  */
 export function RightHeaderActions(props: IDockviewHeaderActionsProps) {
+  const shellConfig = useShellConfig();
   const [maximized, setMaximized] = useState(() => props.group.api.isMaximized());
   useEffect(() => {
     const sync = () => setMaximized(props.group.api.isMaximized());
@@ -126,10 +119,15 @@ export function RightHeaderActions(props: IDockviewHeaderActionsProps) {
     const active = props.activePanel;
     if (!active) return;
     const component = active.view.contentComponent;
-    spawnPanelInstance(props.containerApi, component, {
-      params: active.params as Record<string, unknown> | undefined,
-      referenceGroup: props.group.id,
-    });
+    spawnPanelInstance(
+      props.containerApi,
+      component,
+      {
+        params: active.params as Record<string, unknown> | undefined,
+        referenceGroup: props.group.id,
+      },
+      shellConfig,
+    );
   }
   function closeGroup() {
     [...props.panels].forEach((p) => {

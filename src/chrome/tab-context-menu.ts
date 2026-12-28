@@ -11,7 +11,8 @@ import {
   type PanelControlsInfo,
 } from "../panes-visibility.ts";
 import type { BundleDrawerDriver } from "../panels/bundle-drawer/types.ts";
-import { getRegistryEntry, panelRegistry } from "../persistence/default-layout.ts";
+import { getRegistryEntry } from "../persistence/layout-engine.ts";
+import { getDefaultShellConfig, type RegistryEntry } from "../shell/shell-config.ts";
 import { DOCUMENT_EDGE_ID, isPhoneWidth } from "../persistence/document-edge.ts";
 
 export type TabContextMenuItem = BuiltInContextMenuItem | ReactContextMenuItemConfig;
@@ -150,10 +151,10 @@ export function armTouchReleaseGhostClickGuard(
 }
 
 export interface TabContextMenuDeps {
-  bundleDrawerDriver: Pick<
+  bundleDrawerDriver?: Pick<
     BundleDrawerDriver,
     "listBundles" | "listPaneBindings" | "rewirePane" | "disconnectPane"
-  >;
+  > | null;
   duplicatePanel: (panel: IDockviewPanel) => void;
   copyText?: (text: string) => Promise<void> | void;
   isPhone?: boolean;
@@ -164,6 +165,7 @@ export interface TabContextMenuDeps {
   isBundleViewComponent?: (componentKey: string) => boolean;
   resolveComponentKey?: (panelId: string) => string | undefined;
   getDefaultBundleId?: () => string | undefined;
+  registry?: RegistryEntry[];
 }
 
 export async function copyTextToClipboard(text: string): Promise<void> {
@@ -222,10 +224,13 @@ function detectPhone(): boolean {
   return false;
 }
 
-function fallbackResolveComponentKey(panelId: string): string | undefined {
-  if (getRegistryEntry(panelId)) return panelId;
+function fallbackResolveComponentKey(
+  panelId: string,
+  registry: RegistryEntry[] = getDefaultShellConfig().registry,
+): string | undefined {
+  if (registry.some((e) => e.id === panelId)) return panelId;
   let best: string | undefined;
-  for (const entry of panelRegistry) {
+  for (const entry of registry) {
     if (panelId.startsWith(`${entry.id}-`) && (!best || entry.id.length > best.length)) {
       best = entry.id;
     }
@@ -245,7 +250,7 @@ function clonePanelParams(raw: Record<string, unknown> | undefined): Record<stri
 
 export function extractDuplicateOptions(
   panel: Pick<IDockviewPanel, "id" | "params"> & { view?: { contentComponent?: string } },
-  deps: Pick<TabContextMenuDeps, "bundleDrawerDriver" | "resolveComponentKey">,
+  deps: Pick<TabContextMenuDeps, "bundleDrawerDriver" | "resolveComponentKey" | "registry">,
 ): {
   componentId: string;
   bundleId?: string;
@@ -254,12 +259,12 @@ export function extractDuplicateOptions(
   const componentId =
     panel.view?.contentComponent ||
     deps.resolveComponentKey?.(panel.id) ||
-    fallbackResolveComponentKey(panel.id) ||
+    fallbackResolveComponentKey(panel.id, deps.registry) ||
     panel.id;
   const rawParams = (panel.params ?? {}) as Record<string, unknown>;
   const params = clonePanelParams(rawParams);
   const explicitBundleId = typeof rawParams.bundleId === "string" ? rawParams.bundleId : undefined;
-  const binding = deps.bundleDrawerDriver.listPaneBindings().find((b) => b.panelId === panel.id);
+  const binding = deps.bundleDrawerDriver?.listPaneBindings().find((b) => b.panelId === panel.id);
   const bundleId =
     explicitBundleId !== undefined
       ? explicitBundleId
@@ -393,49 +398,55 @@ export function buildTabContextMenuItems(
     }
   }
 
-  // Bundle section (bundle viewers only).
-  const componentKey =
-    panel.view?.contentComponent ||
-    deps.resolveComponentKey?.(panel.id) ||
-    fallbackResolveComponentKey(panel.id) ||
-    panel.id;
-  const bindings = deps.bundleDrawerDriver.listPaneBindings();
-  const binding = bindings.find((b) => b.panelId === panel.id);
-  const isBundleView =
-    (deps.isBundleViewComponent
-      ? deps.isBundleViewComponent(componentKey)
-      : getRegistryEntry(componentKey)?.bundleView === true) || binding !== undefined;
+  // Bundle section (bundle viewers only, when a bundle driver is connected).
+  const driver = deps.bundleDrawerDriver;
+  if (driver) {
+    const componentKey =
+      panel.view?.contentComponent ||
+      deps.resolveComponentKey?.(panel.id) ||
+      fallbackResolveComponentKey(panel.id, deps.registry) ||
+      panel.id;
+    const bindings = driver.listPaneBindings();
+    const binding = bindings.find((b) => b.panelId === panel.id);
+    const isBundleView =
+      (deps.isBundleViewComponent
+        ? deps.isBundleViewComponent(componentKey)
+        : (deps.registry
+            ? deps.registry.find((e) => e.id === componentKey)
+            : getRegistryEntry(componentKey)
+          )?.bundleView === true) || binding !== undefined;
 
-  if (isBundleView) {
-    const rawParamBundleId =
-      typeof (panel.params as Record<string, unknown> | undefined)?.bundleId === "string"
-        ? ((panel.params as Record<string, unknown>).bundleId as string)
-        : undefined;
-    const activeBundleId =
-      binding !== undefined
-        ? binding.bundleId
-        : rawParamBundleId !== undefined
-          ? rawParamBundleId
-          : (deps.getDefaultBundleId?.() ?? "");
-    const bundles = deps.bundleDrawerDriver.listBundles();
-    if (bundles.length === 0) {
-      items.push({ label: "Switch bundle: (none loaded)", disabled: true });
-    } else {
-      for (const b of bundles) {
-        const isCurrent = b.id === activeBundleId;
-        items.push({
-          label: isCurrent ? `Bundle: ✓ ${b.title}` : `Switch bundle: ${b.title}`,
-          disabled: isCurrent,
-          action: () => deps.bundleDrawerDriver.rewirePane(panel.id, b.id),
-        });
+    if (isBundleView) {
+      const rawParamBundleId =
+        typeof (panel.params as Record<string, unknown> | undefined)?.bundleId === "string"
+          ? ((panel.params as Record<string, unknown>).bundleId as string)
+          : undefined;
+      const activeBundleId =
+        binding !== undefined
+          ? binding.bundleId
+          : rawParamBundleId !== undefined
+            ? rawParamBundleId
+            : (deps.getDefaultBundleId?.() ?? "");
+      const bundles = driver.listBundles();
+      if (bundles.length === 0) {
+        items.push({ label: "Switch bundle: (none loaded)", disabled: true });
+      } else {
+        for (const b of bundles) {
+          const isCurrent = b.id === activeBundleId;
+          items.push({
+            label: isCurrent ? `Bundle: ✓ ${b.title}` : `Switch bundle: ${b.title}`,
+            disabled: isCurrent,
+            action: () => driver.rewirePane(panel.id, b.id),
+          });
+        }
       }
+      items.push({
+        label: "Unplug bundle",
+        disabled: !activeBundleId,
+        action: () => driver.disconnectPane(panel.id),
+      });
+      items.push("separator");
     }
-    items.push({
-      label: "Unplug bundle",
-      disabled: !activeBundleId,
-      action: () => deps.bundleDrawerDriver.disconnectPane(panel.id),
-    });
-    items.push("separator");
   }
 
   items.push({

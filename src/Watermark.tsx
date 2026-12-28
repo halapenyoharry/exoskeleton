@@ -1,15 +1,16 @@
 import type { IWatermarkPanelProps } from "dockview-react";
-import { buildPreset, spawnPanelInstance } from "./persistence/default-layout";
-import { presets } from "./persistence/presets";
+import { buildPreset, spawnPanelInstance } from "./persistence/layout-engine";
+import { useShellConfig } from "./shell/shell-config";
 import PanelPicker from "./PanelPicker";
 import "./Watermark.css";
 
 export default function Watermark(props: IWatermarkPanelProps) {
   const api = props.containerApi;
+  const shellConfig = useShellConfig();
 
   function applyPreset(presetId: string) {
     api.clear();
-    buildPreset(api, presetId);
+    buildPreset(api, presetId, {}, shellConfig);
   }
 
   return (
@@ -19,8 +20,8 @@ export default function Watermark(props: IWatermarkPanelProps) {
         <p>Choose a layout preset to begin or restore your workspace:</p>
 
         <div className="watermark-presets">
-          {presets
-            .filter((p) => p.id !== "blank")
+          {shellConfig.presets
+            .filter((p) => p.id !== shellConfig.defaultPresetId)
             .map((preset) => (
               <button
                 type="button"
@@ -35,7 +36,7 @@ export default function Watermark(props: IWatermarkPanelProps) {
         </div>
 
         <p className="watermark-hint">or summon one panel at a time:</p>
-        <PanelPicker onPick={(id) => spawnPanelInstance(api, id)} />
+        <PanelPicker onPick={(id) => spawnPanelInstance(api, id, undefined, shellConfig)} />
       </div>
     </div>
   );

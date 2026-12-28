@@ -20,6 +20,7 @@ const scripts = [
   "smoke-sound-suite.mjs",
   "smoke-pipeline-graph.mjs",
   "smoke-settings-preferences.mjs",
+  "smoke-shell.mjs",
 ];
 
 function runOne(script) {

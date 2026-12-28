@@ -11,7 +11,6 @@ import type { IDockviewPanelProps } from "dockview-react";
 import { resolveComponentKey } from "./ColoredTab";
 import { PanelPanes } from "./PanelPanes";
 import { DOCUMENT_EDGE_ID } from "./persistence/document-edge";
-import "./chrome/panes";
 import { getPanes } from "./chrome/panes-registry";
 
 interface PanelErrorBoundaryProps {
