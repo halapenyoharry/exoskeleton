@@ -7,7 +7,7 @@ import { type Body, createField, type Field, type Start } from "./bodies.ts";
 import { clearance, corners, edgePoint } from "./geometry.ts";
 import { buildModel, type ContainmentModel, FILE_ID } from "./model.ts";
 import { packInto, packToAspect } from "./pack.ts";
-import { nameSize, TILE, wrapLabel } from "./tiles.ts";
+import { faceOf, nameFace, nameSize, SMALLEST, TILE, wrapLabel } from "./tiles.ts";
 
 const SAMPLES = ["exoskeleton-system", "berry-thief", "state-chain"];
 const load = (slug: string): CanonicalHypergraph =>
@@ -125,6 +125,44 @@ test("geometry: the shortest way apart, and where a line meets a tile", () => {
 test("labels wrap to a few short lines", () => {
   assert.deepEqual(wrapLabel("The Operator"), ["The Operator"]);
   assert.ok(wrapLabel("one two three four five six seven eight nine ten eleven")[2].endsWith("…"));
+});
+
+test("type is never smaller than can be read, stays in its tile, and says more with more room", () => {
+  const said =
+    "Eli digs up an agarita with its roots, wraps it, and rides home with it in the trailer.";
+  for (const label of [
+    "Eli",
+    "home automation routines",
+    "the landlords' garden",
+    "METADATA_CAPABILITIES.md",
+  ]) {
+    let words = 0;
+    for (const across of [30, 38, 60, 90, 140, 260, 600]) {
+      const f = faceOf(label, said, across);
+      assert.ok(f.size >= SMALLEST && f.size <= 16);
+      assert.ok(f.label.length > 0, `${label} says something at ${across}`);
+      for (const l of f.label) assert.ok(l.length * f.size * 0.6 <= across, `${l} at ${across}`);
+      for (const l of f.about) assert.ok(l.length * f.aboutSize * 0.6 <= across);
+      assert.ok((f.label.length * f.size + f.about.length * f.aboutSize) * 1.22 <= across);
+      const now = f.about.join(" ").length;
+      assert.ok(now >= words, "more room, more said");
+      words = now;
+    }
+  }
+  assert.deepEqual(faceOf("home automation routines", "", 112).label, [
+    "home",
+    "automation",
+    "routines",
+  ]);
+});
+
+test("a container's name is cut to the container and stays readable", () => {
+  const far = nameFace("Avatar: The Last Airbender", 60, 0.3, true);
+  assert.ok(far.size >= 10 && far.text.endsWith("…"));
+  assert.equal(
+    nameFace("Avatar: The Last Airbender", 400, 1.5, true).text,
+    "Avatar: The Last Airbender",
+  );
 });
 
 for (const slug of SAMPLES) {

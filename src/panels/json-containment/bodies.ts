@@ -44,6 +44,8 @@ export interface Field {
   bodies: Body[];
   body(id: string): Body | undefined;
   pathOf(groupId: string): string;
+  /** How wide a container is. */
+  widthOf(id: string): number;
   /** Make a tile another size; its neighbours give way. */
   resize(id: string, size: number): void;
   /** The outline of the file: x0, y0, x1, y1. */
@@ -419,6 +421,10 @@ export function createField(
     pathOf(id) {
       const it = items.get(id);
       return it ? roundedPath(it.hull, RIM) : "";
+    },
+    widthOf(id) {
+      const b = items.get(id)?.box;
+      return b ? b[2] - b[0] : 0;
     },
     carriedBy: (id) => items.get(id)?.tiles ?? new Set<string>(),
     grab(id) {

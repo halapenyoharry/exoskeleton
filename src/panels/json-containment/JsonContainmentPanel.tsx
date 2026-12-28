@@ -29,7 +29,7 @@ import { edgePoint, type Point } from "./geometry.ts";
 import { buildModel, type Container, type Relation } from "./model.ts";
 import { OneThing } from "./OneThing.tsx";
 import { isPicture, loadThumbs } from "./thumbs.ts";
-import { faceOf, nameSize, shortName, TILE } from "./tiles.ts";
+import { faceOf, nameFace, nameSize, TILE } from "./tiles.ts";
 import "./JsonContainmentPanel.css";
 
 export interface JsonContainmentParams extends BundleViewParams {
@@ -68,8 +68,10 @@ const COLOURS = [
 const REST = 0.05;
 /** Steps after which a crowded arrangement is left as it is. */
 const PATIENCE = 400;
-/** Magnification from which the words under a name can be read. */
-const READABLE = 0.95;
+/** Pixels across below which a container goes without its name. */
+const NAMED = 40;
+/** A pane this much wider or narrower for its height is packed again, if nobody has touched it. */
+const RESHAPED = 0.12;
 /** Arrangements saved by the layout this one replaced are not taken up. */
 const LAYOUT = "packed:";
 const NONE: string[] = [];
@@ -92,6 +94,11 @@ interface Kept {
   home: Map<string, Point>;
   /** Containers that were closed. */
   folded: Set<string>;
+  /** Where the person was looking, and whether that was still all of it. */
+  view: d3.ZoomTransform | null;
+  following: boolean;
+  /** Something was put somewhere by hand. */
+  touched: boolean;
 }
 const nothingKept = (bundleId?: string): Kept => ({
   bundleId,
@@ -100,6 +107,9 @@ const nothingKept = (bundleId?: string): Kept => ({
   sizes: new Map(),
   home: new Map(),
   folded: new Set(),
+  view: null,
+  following: true,
+  touched: false,
 });
 
 type Tile = d3.Selection<SVGGElement, Body, null, undefined>;
@@ -136,6 +146,8 @@ export default function JsonContainmentPanel(props: IDockviewPanelProps<JsonCont
   // or closing a container leaves the rest alone.
   const kept = useRef<Kept>(nothingKept());
   const pictures = useRef<Map<string, string>>(new Map());
+  /** What Controls' buttons do; set below. */
+  const menu = useRef<(id: string) => void>(() => {});
   const latest = useRef({ params, closedEdges, bundleId });
   latest.current = { params, closedEdges, bundleId };
 
@@ -162,9 +174,15 @@ export default function JsonContainmentPanel(props: IDockviewPanelProps<JsonCont
         kept.current.at = new Map(Object.entries(saved.arranged ?? {}));
         kept.current.offsets = new Map(Object.entries(saved.offsets ?? {}));
         kept.current.sizes = new Map(Object.entries(saved.sizes ?? {}));
+        kept.current.touched = true;
       }
     }
-    const { at, offsets, sizes, home, folded } = kept.current;
+    const { at, offsets, sizes, home, folded, view, touched } = kept.current;
+    const shapeOf = () => {
+      const box = host.getBoundingClientRect();
+      return box.width / Math.max(1, box.height);
+    };
+    const packedFor = shapeOf();
     const things = new Map(model.things.map((t) => [t.id, t]));
     const containers = new Map(model.containers.map((c) => [c.id, c]));
     const isFile = (c: Container) => c.id === model.fileId;
@@ -181,7 +199,7 @@ export default function JsonContainmentPanel(props: IDockviewPanelProps<JsonCont
         const s = sizes.get(id) ?? TILE;
         return { w: s, h: s };
       },
-      { seed: at, remembered: offsets, aspect: size.width / size.height },
+      { seed: at, remembered: offsets, aspect: packedFor },
     );
 
     // A container keeps its colour whatever else is open or closed.
@@ -213,7 +231,8 @@ export default function JsonContainmentPanel(props: IDockviewPanelProps<JsonCont
         ".json-containment-tile, .json-containment-name:not(.is-file), .json-containment-shape:not(.is-file)",
       ) != null;
     // Until the person moves the view, it follows the size of the pane.
-    let following = true;
+    let following = kept.current.following;
+    let k = 1;
     const zoom = d3
       .zoom<SVGSVGElement, unknown>()
       .scaleExtent([0.03, 8])
@@ -229,7 +248,8 @@ export default function JsonContainmentPanel(props: IDockviewPanelProps<JsonCont
       .on("zoom", (event) => {
         if (event.sourceEvent) following = false;
         world.attr("transform", event.transform.toString());
-        svg.classed("is-near", event.transform.k >= READABLE);
+        k = event.transform.k;
+        spell();
       });
     svg.call(zoom).on("dblclick.zoom", null);
 
@@ -254,23 +274,91 @@ export default function JsonContainmentPanel(props: IDockviewPanelProps<JsonCont
       .join("g")
       .attr("class", (b) => `json-containment-tile${b.folded ? " is-folded" : ""}`)
       .attr("data-node-id", (b) => b.id);
+    // Type is sized for the screen, so it is set again when the magnification
+    // changes, for the tiles that can be seen.
+    const probe = svg.append("text").attr("class", "json-containment-probe").text("n".repeat(40));
+    const ch = (probe.node()?.getComputedTextLength() ?? 0) / 40 / 100 || 0.6;
+    probe.remove();
+    const spelt = new Map<string, string>();
+    let aboutOn = latest.current.params.showAbout;
     const words = (g: Tile, b: Body) => {
       const thing = things.get(b.id);
       if (!thing) return;
-      const face = faceOf(thing, b.w);
+      const inside = thing.closedCount > 0 ? `${thing.closedCount} inside` : "";
+      const about = [inside, aboutOn ? thing.about : ""].filter(Boolean).join(" · ");
+      const face = faceOf(thing.label, about, b.w * k, ch);
       g.selectAll("text.is-word").remove();
-      const write = (cls: string, lines: string[], y: number, step: number) => {
+      const labelStep = (face.size * 1.22) / k;
+      const aboutStep = (face.aboutSize * 1.22) / k;
+      const gap = face.about.length > 0 ? 5 / k : 0;
+      let y =
+        -(face.label.length * labelStep + gap + face.about.length * aboutStep) / 2 +
+        labelStep * 0.78;
+      const write = (cls: string, lines: string[], step: number, px: number) => {
         if (lines.length === 0) return;
-        const t = g.append("text").attr("class", `is-word ${cls}`).attr("y", y);
-        for (const line of lines) t.append("tspan").attr("x", 0).attr("dy", step).text(line);
+        const t = g.append("text").attr("class", `is-word ${cls}`);
+        t.style("font-size", `${px / k}px`);
+        for (const line of lines) {
+          t.append("tspan").attr("x", 0).attr("y", y).text(line);
+          y += step;
+        }
       };
-      const n = face.label.length;
-      // the name alone in the middle, or the name above what is said of it
-      write("json-containment-label is-alone", face.label, -(n * 16) / 2 - 4, 16);
-      const all = n * 16 + 6 + face.about.length * 11;
-      write("json-containment-label is-above", face.label, -all / 2 - 3, 16);
-      write("json-containment-about", face.about, -all / 2 + n * 16 + 4, 11);
-      g.classed("has-about", face.about.length > 0);
+      write("json-containment-label", face.label, labelStep, face.size);
+      y += gap;
+      write("json-containment-about", face.about, aboutStep, face.aboutSize);
+    };
+    const nameWords = () => {
+      nameSel.each(function (c) {
+        const b = field.body(c.id);
+        if (!b) return;
+        const across = field.widthOf(c.id) * k;
+        const g = d3.select(this);
+        // too small to be told from its neighbours: zoom in and it is there
+        g.style("display", across < NAMED && !isFile(c) ? "none" : "inline");
+        const face = nameFace(c.label, across, k, !isFile(c), ch);
+        const w = face.w / k;
+        const h = face.h / k;
+        // grown upward from where it sits, off what the container holds
+        const top = Math.min(-h / 2, b.h / 2 - h);
+        g.select("rect")
+          .attr("x", -w / 2)
+          .attr("y", top)
+          .attr("width", w)
+          .attr("height", h)
+          .attr("rx", 5 / k);
+        const markRoom = face.mark ? (face.size + 8) / k : 0;
+        g.select(".json-containment-title")
+          .attr("x", -markRoom / 2)
+          .attr("y", top + h / 2)
+          .style("font-size", `${face.size / k}px`)
+          .text(face.text);
+        g.select(".json-containment-mark")
+          .style("display", face.mark ? "inline" : "none")
+          .attr(
+            "transform",
+            `translate(${w / 2 - (face.size / 2 + 5) / k},${top + h / 2}) scale(${face.size / 12 / k})`,
+          );
+      });
+    };
+    let spelling = 0;
+    const spellNow = () => {
+      spelling = 0;
+      const box = host.getBoundingClientRect();
+      const t = d3.zoomTransform(svg.node() as SVGSVGElement);
+      tileSel.each(function (b) {
+        const x = t.applyX(b.x);
+        const y = t.applyY(b.y);
+        const r = b.w * k;
+        if (x + r < 0 || y + r < 0 || x - r > box.width || y - r > box.height) return;
+        const key = `${k.toFixed(3)} ${b.w} ${aboutOn}`;
+        if (spelt.get(b.id) === key) return;
+        spelt.set(b.id, key);
+        words(d3.select<SVGGElement, Body>(this) as unknown as Tile, b);
+      });
+      nameWords();
+    };
+    const spell = () => {
+      if (!spelling) spelling = requestAnimationFrame(spellNow);
     };
     const draw = (g: Tile, b: Body) => {
       g.select(".json-containment-square")
@@ -286,8 +374,6 @@ export default function JsonContainmentPanel(props: IDockviewPanelProps<JsonCont
       g.select(".json-containment-grip")
         .attr("cx", b.w / 2 - 3)
         .attr("cy", b.h / 2 - 3);
-      g.select(".json-containment-count").attr("y", b.h / 2 - 10);
-      words(g, b);
     };
     tileSel.each(function (b) {
       const g: Tile = d3.select<SVGGElement, Body>(this) as unknown as Tile;
@@ -297,9 +383,6 @@ export default function JsonContainmentPanel(props: IDockviewPanelProps<JsonCont
       g.append("circle").attr("class", "json-containment-grip").attr("r", 7);
       if (thing && thing.closed.length > 0) {
         square.style("stroke", colour(thing.closed[0])).style("fill", colour(thing.closed[0]));
-        g.append("text")
-          .attr("class", "json-containment-count")
-          .text(`${thing.closedCount} inside`);
       }
       draw(g, b);
     });
@@ -315,28 +398,17 @@ export default function JsonContainmentPanel(props: IDockviewPanelProps<JsonCont
       const b = field.body(c.id);
       if (!b) return;
       const g = d3.select(this);
-      g.append("rect")
-        .attr("x", -b.w / 2)
-        .attr("y", -b.h / 2)
-        .attr("width", b.w)
-        .attr("height", b.h)
-        .attr("rx", 5)
-        .style("fill", colour(c.edgeIds[0]));
-      const mark = isFile(c) ? 0 : 20;
-      g.append("text")
-        .attr("x", -mark / 2)
-        .attr("dy", "0.35em")
-        .text(shortName(c.label));
+      g.append("rect").style("fill", colour(c.edgeIds[0]));
+      g.append("text").attr("class", "json-containment-title").attr("dy", "0.35em");
       g.append("title").text(
         [c.label, c.predicates.join(", "), `${c.memberIds.length} held`]
           .filter(Boolean)
           .join(" · "),
       );
-      if (mark === 0) return;
+      if (isFile(c)) return;
       const m = g
         .append("g")
         .attr("class", "json-containment-mark")
-        .attr("transform", `translate(${b.w / 2 - 12},0)`)
         .on("mousedown touchstart", (event: Event) => event.stopPropagation())
         .on("click", (event: Event) => {
           event.stopPropagation();
@@ -433,6 +505,9 @@ export default function JsonContainmentPanel(props: IDockviewPanelProps<JsonCont
         at: places,
         offsets: new Map([...offsets, ...field.offsets()]),
         sizes,
+        view: d3.zoomTransform(svg.node() as SVGSVGElement),
+        following,
+        touched: touched || changed,
       };
     };
     const round = (all: Map<string, Point>): Record<string, Point> =>
@@ -465,7 +540,10 @@ export default function JsonContainmentPanel(props: IDockviewPanelProps<JsonCont
       const most = field.step();
       paint();
       if (most > REST && quiet++ < PATIENCE) frame = requestAnimationFrame(loop);
-      else if (!held && changed) save();
+      else {
+        spell();
+        if (!held && changed) save();
+      }
     };
     const wake = () => {
       quiet = 0;
@@ -477,7 +555,7 @@ export default function JsonContainmentPanel(props: IDockviewPanelProps<JsonCont
       const [x0, y0, x1, y1] = field.extent();
       if (box.width === 0 || x1 <= x0) return;
       const pad = 10;
-      const k = Math.min(
+      const to = Math.min(
         1.6,
         (box.width - pad * 2) / (x1 - x0),
         (box.height - pad * 2) / (y1 - y0),
@@ -486,7 +564,7 @@ export default function JsonContainmentPanel(props: IDockviewPanelProps<JsonCont
         zoom.transform,
         d3.zoomIdentity
           .translate(box.width / 2, box.height / 2)
-          .scale(k)
+          .scale(to)
           .translate(-(x0 + x1) / 2, -(y0 + y1) / 2),
       );
       following = true;
@@ -583,6 +661,7 @@ export default function JsonContainmentPanel(props: IDockviewPanelProps<JsonCont
             field.resize(b.id, s);
             sizes.set(b.id, s);
             draw(g, b);
+            spell();
             changed = true;
             wake();
           }),
@@ -591,9 +670,11 @@ export default function JsonContainmentPanel(props: IDockviewPanelProps<JsonCont
 
     // ---- start ----
     setRelations(latest.current.params.showRelations);
-    svg.classed("with-about", latest.current.params.showAbout);
     paint();
-    showAll();
+    // Closing or opening something is not a reason to lose one's place.
+    if (view) svg.call(zoom.transform, view);
+    else showAll();
+    spellNow();
     wake();
     const stopThumbs = loadThumbs(
       bundle?.resolver,
@@ -616,8 +697,21 @@ export default function JsonContainmentPanel(props: IDockviewPanelProps<JsonCont
           });
       },
     );
+    let first = true;
+    let reshape = 0;
     const watch = new ResizeObserver(() => {
-      if (following) showAll();
+      if (first) {
+        first = false; // it reports once on being asked to watch
+        return;
+      }
+      if (!following) return spell();
+      showAll();
+      if (touched || changed || things.size === 0 || latest.current.closedEdges.length > 0) return;
+      window.clearTimeout(reshape);
+      reshape = window.setTimeout(() => {
+        if (Math.abs(Math.log(shapeOf() / packedFor)) > RESHAPED && following && !changed)
+          menu.current("tidy");
+      }, 200);
     });
     watch.observe(host);
 
@@ -629,7 +723,8 @@ export default function JsonContainmentPanel(props: IDockviewPanelProps<JsonCont
       },
       setRelations,
       setAbout: (on) => {
-        svg.classed("with-about", on);
+        aboutOn = on;
+        spell();
       },
       highlight(nodeId) {
         active = nodeId;
@@ -637,6 +732,8 @@ export default function JsonContainmentPanel(props: IDockviewPanelProps<JsonCont
       },
       dispose() {
         if (frame) cancelAnimationFrame(frame);
+        if (spelling) cancelAnimationFrame(spelling);
+        window.clearTimeout(reshape);
         stopThumbs();
         watch.disconnect();
         remember();
@@ -672,7 +769,6 @@ export default function JsonContainmentPanel(props: IDockviewPanelProps<JsonCont
   }, [api, showRelations, showAbout]);
 
   // Buttons in the pane's Controls.
-  const menu = useRef<(id: string) => void>(() => {});
   menu.current = (id) => {
     if (id === "fit") sceneRef.current?.showAll();
     else if (id === "closeAll") setClosedEdges(model?.closable ?? NONE);

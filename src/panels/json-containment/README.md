@@ -6,7 +6,7 @@ One file, folder or bundle, as what it contains.
 
 - **The file** is the outside of everything. When a node of the graph is the source itself (`source-text`), or one container holds all the rest, that is the file; otherwise the bundle's title goes round it.
 - **Containers** are in the file, or in each other: a shape round what they hold, the name on the middle of the top edge. Several containment edges with one container are one shape. An edge that puts the file inside one of its own parts (the narrator frames the chapter) is not drawn; that part is in the file.
-- **Things** are everything else, all the same size to start with. A picture shows as the picture. Zoomed in, a thing says what it is under its name.
+- **Things** are everything else, all the same size to start with. A picture shows as the picture. Type is sized for the screen and not the magnification: a name is as large as its tile allows and never too small to read, and zooming in brings more words.
 - **Relations** that are not containment are off. Turn them on in Controls; nothing moves. A relation of three or more meets at a dot.
 
 It starts packed to fill the pane, containers first and then the loose things in the file's order. This is `~/Projects/zero-friction-image-browser` with containers in it.
@@ -17,7 +17,7 @@ Drag a container by its name or anywhere on it and all it holds comes along; the
 
 The mark on a name closes the container into one tile and nothing else moves. Click the tile and it opens with everything where it was.
 
-Wheel, pinch and the middle button move the view from anywhere; dragging an empty spot moves it too. Fit is in the tab bar. Tidy, close all and open all are in Controls (`src/chrome/panes/json-containment.panes.ts`).
+Wheel, pinch and the middle button move the view from anywhere; dragging an empty spot moves it too. Closing, opening and moving things leave the view where it is. A pane that changes shape is packed again to fill it, unless something was arranged by hand or the view was moved. Fit is in the tab bar. Tidy, close all and open all are in Controls (`src/chrome/panes/json-containment.panes.ts`).
 
 ## What an overlap means
 
