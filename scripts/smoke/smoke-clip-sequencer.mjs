@@ -22,13 +22,14 @@ function isLocalUrl(u) {
 }
 
 async function activateTabIfNeeded(page, panelId, selectorToWait) {
-  if ((await page.locator(selectorToWait).count()) > 0) return;
+  const loc = page.locator(selectorToWait).first();
+  if ((await loc.count()) > 0 && (await loc.isVisible())) return;
   const tab = page
     .locator(`.dv-groupview:not(.exo-doc-edge) .dv-tab[data-tab-panel-id="${panelId}"]`)
     .first();
   if ((await tab.count()) > 0) {
     await tab.click();
-    await page.waitForSelector(selectorToWait, { timeout: 5000 });
+    await page.waitForSelector(selectorToWait, { state: "visible", timeout: 5000 });
   }
 }
 
@@ -526,7 +527,13 @@ try {
   );
 
   await page.reload({ waitUntil: "networkidle" });
-  await page.waitForSelector(".clip-seq-root", { timeout: 10000 });
+  await page.waitForSelector(
+    '.dv-groupview:not(.exo-doc-edge) .dv-tab[data-tab-panel-id="clip-sequencer"]',
+    {
+      timeout: 10000,
+    },
+  );
+  await activateTabIfNeeded(page, "clip-sequencer", ".clip-seq-root");
   const step1AfterReload = await page.locator('[data-testid="step-btn-1"]').getAttribute("data-on");
   assert.equal(
     step1AfterReload,
