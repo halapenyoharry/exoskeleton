@@ -196,7 +196,7 @@ export function getPanelMeta(componentKey: string): PanelMeta | undefined {
  * chrome accent/glyph maps), preferring exact match then longest prefix.
  */
 export function resolvePanelMetaKey(id: string, extraKeys?: Iterable<string>): string | undefined {
-  if (Object.prototype.hasOwnProperty.call(PANEL_META, id)) return id;
+  if (Object.keys(PANEL_META).includes(id)) return id;
   const extras = extraKeys ? [...extraKeys] : [];
   if (extras.includes(id)) return id;
   let best: string | undefined;

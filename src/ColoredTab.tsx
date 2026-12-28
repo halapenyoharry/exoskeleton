@@ -162,10 +162,10 @@ export default function ColoredTab(props: IDockviewPanelHeaderProps) {
     ).onDidParametersChange;
     const d = onParams?.((next) => {
       if (!next) return;
-      if (Object.prototype.hasOwnProperty.call(next, "bundleId")) {
+      if ("bundleId" in next) {
         setParamBundleId(typeof next.bundleId === "string" ? next.bundleId : undefined);
       }
-      if (Object.prototype.hasOwnProperty.call(next, "pinned")) {
+      if ("pinned" in next) {
         setParamPinned(next.pinned === true);
       }
     });
