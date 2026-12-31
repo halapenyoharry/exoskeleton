@@ -21,6 +21,7 @@ const scripts = [
   "smoke-pipeline-graph.mjs",
   "smoke-settings-preferences.mjs",
   "smoke-shell.mjs",
+  "smoke-import-workspace.mjs",
 ];
 
 function runOne(script) {

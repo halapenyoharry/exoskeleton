@@ -217,6 +217,8 @@ Exoskeleton schema v8 provides multi-workspace persistence and portable workspac
 - **Export / Import**: Save any workspace configuration as a portable `.exo.json` file to share or back up, and import `.exo.json` files into your workspace list. Imported files are treated as untrusted: any local file path (`filePath`, `sourcePath`) or credential (`apiKey`) a panel had in its parameters is stripped on export and import ([src/persistence/workspace-file.ts](src/persistence/workspace-file.ts)), so importing someone else's workspace never silently opens a local file from your machine or carries over API keys.
 - **Multi-Window Workspaces (desktop host)**: On the Tauri desktop shell, click **❐** next to any workspace in the **Exo-skeleton** menu to open it in a separate, independent OS window.
 
+You can also open a prepared workspace directly from a link with `?importWorkspace=/path/to/file.exo.json`. Only same-origin paths starting with a single `/` are fetched; the file is parsed through `parseWorkspaceDocument` (stripping credentials and local file paths), inserted or replaced by matching workspace id, made active, and the query parameter is removed from the address bar.
+
 ---
 
 ## Project Structure

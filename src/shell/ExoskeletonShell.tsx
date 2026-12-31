@@ -83,6 +83,7 @@ import { captureLiveLayout } from "../persistence/live-state";
 import { createDebounce } from "../utils/debounce";
 import { errorText, inTauri, saveTextFile } from "../utils/file-io";
 import { isWebRuntime, type LayoutPreset } from "../persistence/presets";
+import { isSameOriginPath, upsertImportedWorkspace } from "../persistence/import-workspace";
 import { parseWorkspaceDocument, serializeWorkspaceDocument } from "../persistence/workspace-file";
 import {
   ShellConfigContext,
@@ -407,11 +408,54 @@ export function ExoskeletonShell({
   }, [save]);
 
   useEffect(() => {
-    storage.load().then((loaded) => {
+    let cancelled = false;
+
+    const stripImportParam = () => {
+      if (typeof window === "undefined") return;
+      const url = new URL(window.location.href);
+      if (!url.searchParams.has("importWorkspace")) return;
+      url.searchParams.delete("importWorkspace");
+      const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+      window.history.replaceState(null, "", nextUrl);
+    };
+
+    void (async () => {
+      let loaded = await storage.load();
+      if (cancelled) return;
+
+      const searchParams = new URLSearchParams(window.location.search);
+      const importPath = searchParams.get("importWorkspace");
+      if (importPath !== null) {
+        if (!isSameOriginPath(importPath)) {
+          console.warn("[exoskeleton] ?importWorkspace= refused non-same-origin path:", importPath);
+          stripImportParam();
+        } else {
+          try {
+            const res = await fetch(importPath, { cache: "no-store" });
+            if (!res.ok) {
+              throw new Error(`HTTP ${res.status} loading ${importPath}`);
+            }
+            const raw = await res.text();
+            const ws = parseWorkspaceDocument(raw);
+            const next = upsertImportedWorkspace(loaded, ws);
+            await storage.save(next);
+            loaded = next;
+          } catch (err) {
+            console.warn(
+              "[exoskeleton] ?importWorkspace= failed:",
+              err instanceof Error ? err.message : String(err),
+            );
+          } finally {
+            stripImportParam();
+          }
+        }
+      }
+
+      if (cancelled) return;
+
       if (loaded) {
         syncPreferencesOnLoad(loaded.preferences);
-        const searchParams = new URLSearchParams(window.location.search);
-        const wsParam = searchParams.get("workspace");
+        const wsParam = new URLSearchParams(window.location.search).get("workspace");
         if (wsParam && loaded.workspaces?.[wsParam]) {
           setAppState({
             ...loaded,
@@ -423,7 +467,11 @@ export function ExoskeletonShell({
         applyTextSizePreference({});
       }
       setAppState(loaded);
-    });
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, [storage]);
 
   useEffect(() => {
