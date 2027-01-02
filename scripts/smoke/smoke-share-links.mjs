@@ -186,7 +186,27 @@ try {
   );
   const panelFragment = panelShareUrl.slice(panelShareUrl.indexOf("#"));
 
-  // Also test Share This Workspace via Exo-skeleton menu
+  // Re-enable the clock so the links we save and hand out animate live when opened.
+  await author.locator('.pi-root .dv-tab[data-tab-panel-id="surface"]').first().click();
+  await author.waitForTimeout(200);
+  await author.locator(".pi-root #pi-running").check();
+  await author.waitForTimeout(600);
+
+  await piOuterTab.click({ button: "right" });
+  await author.waitForSelector(".dv-context-menu", { state: "visible", timeout: 4000 });
+  await author
+    .locator(".dv-context-menu .dv-context-menu-item", { hasText: /^Share This Panel$/ })
+    .click();
+  await author.waitForTimeout(300);
+  const livePanelShareUrl = await author.evaluate(() => window.__lastCopied);
+  assert(
+    livePanelShareUrl.includes("#v1p:"),
+    `Expected live #v1p: link, got ${livePanelShareUrl.slice(0, 60)}`,
+  );
+  const liveFragment = livePanelShareUrl.slice(livePanelShareUrl.indexOf("#"));
+  console.log("LIVE_SHARED_PANEL_URL_LEN:", livePanelShareUrl.length);
+
+  // Also test Share This Workspace via Exo-skeleton menu (with the clock running)
   const shareWsBtn = author.locator(".menu-panel button", { hasText: "Share This Workspace" });
   if (!(await shareWsBtn.isVisible().catch(() => false))) {
     await author.locator(".dv-tab", { hasText: "Exo-skeleton" }).click();
@@ -204,13 +224,13 @@ try {
   assert.equal(authorGuards.offHost.length, 0, JSON.stringify(authorGuards.offHost));
   await authorCtx.close();
 
-  // Save the two dev links (using lothal.local:3807 as requested)
+  // Save the two dev links with the clock running (using lothal.local:3807 as requested)
   fs.writeFileSync(
     path.join(OUT, "dev-share-links.json"),
     JSON.stringify(
       {
-        turmiteMobiusPanel: `http://lothal.local:${PORT}/${panelFragment}`,
-        turmiteMobiusPanelLen: `http://lothal.local:${PORT}/${panelFragment}`.length,
+        turmiteMobiusPanel: `http://lothal.local:${PORT}/${liveFragment}`,
+        turmiteMobiusPanelLen: `http://lothal.local:${PORT}/${liveFragment}`.length,
         workspace: `http://lothal.local:${PORT}/${wsFragment}`,
         workspaceLen: `http://lothal.local:${PORT}/${wsFragment}`.length,
         authorSteps,
@@ -220,7 +240,56 @@ try {
     ),
   );
 
-  // 2. Open single-panel Möbius Langton's ant link in a clean desktop browser with ZERO saved data
+  // 2a. Verify the running-clock link keeps animating in a clean desktop browser
+  const liveCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const livePage = await liveCtx.newPage();
+  const liveGuards = attachGuards(livePage);
+  await livePage.goto(`${ORIGIN}/${liveFragment}`, { waitUntil: "networkidle" });
+  await livePage.waitForSelector(".exo-shared-panel .pi-root canvas", { timeout: 10000 });
+  await livePage.locator(".exo-shared-panel-btn", { hasText: /^Controls$/ }).click();
+  await livePage.waitForTimeout(300);
+  if (
+    !(await livePage
+      .locator(".pi-root #pi-running")
+      .isVisible()
+      .catch(() => false))
+  ) {
+    await livePage.locator('.pi-root .dv-tab[data-tab-panel-id="surface"]').first().click();
+    await livePage.waitForTimeout(250);
+  }
+  assert.equal(
+    await livePage.locator(".pi-root #pi-running").isChecked(),
+    true,
+    "Running-clock share link must open with Clock running checked",
+  );
+  if (
+    !(await livePage
+      .locator(".pi-root #pi-pattern")
+      .isVisible()
+      .catch(() => false))
+  ) {
+    await livePage.locator('.pi-root .dv-tab[data-tab-panel-id="pattern"]').first().click();
+    await livePage.waitForTimeout(300);
+  }
+  const readSteps = async () => {
+    const note = (await livePage.locator(".pi-root .pi-note").allTextContents()).find((t) =>
+      /step\s+\d+/.test(t),
+    );
+    return note ? Number(/step\s+(\d+)/.exec(note)[1]) : -1;
+  };
+  const liveSteps1 = await readSteps();
+  await livePage.waitForTimeout(1500);
+  const liveSteps2 = await readSteps();
+  console.log("LIVE_LINK_STEPS:", liveSteps1, "->", liveSteps2);
+  assert(
+    liveSteps1 >= 0 && liveSteps2 > liveSteps1,
+    `Expected live link steps to advance, got ${liveSteps1} -> ${liveSteps2}`,
+  );
+  assert.equal(liveGuards.errors.length, 0, JSON.stringify(liveGuards.errors));
+  assert.equal(liveGuards.offHost.length, 0, JSON.stringify(liveGuards.offHost));
+  await liveCtx.close();
+
+  // 2. Open single-panel Möbius Langton's ant link (paused) in a clean desktop browser with ZERO saved data
   const cleanCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const clean = await cleanCtx.newPage();
   const cleanGuards = attachGuards(clean);
