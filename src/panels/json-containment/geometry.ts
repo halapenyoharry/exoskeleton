@@ -10,65 +10,81 @@ export interface Box {
   h: number;
 }
 
-/** Eight points round a box, `pad` outside it: enough for a hull that never cuts a corner. */
-export function around(box: Box, pad: number): Point[] {
-  const hw = box.w / 2;
-  const hh = box.h / 2;
-  const c = pad * Math.SQRT1_2;
+export function corners(b: Box): Point[] {
+  const hw = b.w / 2;
+  const hh = b.h / 2;
   return [
-    [box.x - hw, box.y - hh - pad],
-    [box.x + hw, box.y - hh - pad],
-    [box.x + hw + c, box.y - hh - c],
-    [box.x + hw + pad, box.y - hh],
-    [box.x + hw + pad, box.y + hh],
-    [box.x + hw + c, box.y + hh + c],
-    [box.x + hw, box.y + hh + pad],
-    [box.x - hw, box.y + hh + pad],
-    [box.x - hw - c, box.y + hh + c],
-    [box.x - hw - pad, box.y + hh],
-    [box.x - hw - pad, box.y - hh],
-    [box.x - hw - c, box.y - hh - c],
+    [b.x - hw, b.y - hh],
+    [b.x + hw, b.y - hh],
+    [b.x + hw, b.y + hh],
+    [b.x - hw, b.y + hh],
   ];
 }
 
-/** The outline round a set of boxes, `pad` outside the outermost of them. */
-export function outline(boxes: Box[], pad: number): Point[] {
-  const points: Point[] = [];
-  for (const b of boxes) for (const p of around(b, pad)) points.push(p);
+export function hullOf(points: Point[]): Point[] {
   return polygonHull(points) ?? points;
 }
 
-/** The point of a closed outline nearest to `p`. */
-export function nearestOn(poly: Point[], p: Point): Point {
-  let best: Point = poly[0] ?? p;
-  let bestD = Number.POSITIVE_INFINITY;
-  for (let i = 0; i < poly.length; i++) {
-    const a = poly[i];
-    const b = poly[(i + 1) % poly.length];
-    const dx = b[0] - a[0];
-    const dy = b[1] - a[1];
-    const len = dx * dx + dy * dy;
-    const t =
-      len === 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len));
-    const q: Point = [a[0] + dx * t, a[1] + dy * t];
-    const d = (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2;
-    if (d < bestD) {
-      bestD = d;
-      best = q;
-    }
-  }
-  return best;
+const DIRECTIONS: Point[] = Array.from({ length: 16 }, (_, i) => {
+  const a = (i / 16) * Math.PI * 2;
+  return [Math.cos(a), Math.sin(a)];
+});
+
+/** A convex outline moved out by `r`, its corners rounded (sixteen steps to a turn). */
+export function grow(hull: Point[], r: number): Point[] {
+  const out: Point[] = [];
+  for (const p of hull) for (const d of DIRECTIONS) out.push([p[0] + d[0] * r, p[1] + d[1] * r]);
+  return hullOf(out);
 }
 
-export function centreOf(poly: Point[]): Point {
-  let x = 0;
-  let y = 0;
-  for (const p of poly) {
-    x += p[0];
-    y += p[1];
+/**
+ * How far, and which way, to move `b` so that it is `gap` clear of `a`. Both
+ * convex. Null when they already are. This is the shortest such move.
+ */
+export function clearance(a: Point[], b: Point[], gap: number): Point | null {
+  let least = Number.POSITIVE_INFINITY;
+  let ax = 0;
+  let ay = 0;
+  for (const poly of [a, b]) {
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i];
+      const q = poly[(i + 1) % poly.length];
+      let nx = q[1] - p[1];
+      let ny = p[0] - q[0];
+      const len = Math.hypot(nx, ny);
+      if (len < 1e-6) continue;
+      nx /= len;
+      ny /= len;
+      let a0 = Number.POSITIVE_INFINITY;
+      let a1 = Number.NEGATIVE_INFINITY;
+      let b0 = Number.POSITIVE_INFINITY;
+      let b1 = Number.NEGATIVE_INFINITY;
+      for (const v of a) {
+        const d = v[0] * nx + v[1] * ny;
+        if (d < a0) a0 = d;
+        if (d > a1) a1 = d;
+      }
+      for (const v of b) {
+        const d = v[0] * nx + v[1] * ny;
+        if (d < b0) b0 = d;
+        if (d > b1) b1 = d;
+      }
+      const forward = a1 - b0 + gap;
+      const back = b1 - a0 + gap;
+      if (forward <= 0 || back <= 0) return null;
+      if (forward < least) {
+        least = forward;
+        ax = nx;
+        ay = ny;
+      }
+      if (back < least) {
+        least = back;
+        ax = -nx;
+        ay = -ny;
+      }
+    }
   }
-  const n = Math.max(1, poly.length);
-  return [x / n, y / n];
+  return Number.isFinite(least) ? [ax * least, ay * least] : null;
 }
 
 /** Where the line from `from` to the centre of `box` meets the box's edge. */
@@ -82,21 +98,35 @@ export function edgePoint(box: Box, from: Point): Point {
   return [box.x + dx * s, box.y + dy * s];
 }
 
-/** A closed, rounded path through an outline's points. */
-export function blobPath(poly: Point[]): string {
-  const n = poly.length;
-  if (n < 3) return "";
-  // Catmull-Rom through every hull point, as cubic Béziers.
-  let d = `M${poly[0][0].toFixed(1)},${poly[0][1].toFixed(1)}`;
+/** The path `r` outside a convex hull: straight sides, true arcs at the corners. */
+export function roundedPath(hull: Point[], r: number): string {
+  const n = hull.length;
+  if (n < 2) return "";
+  let area = 0;
   for (let i = 0; i < n; i++) {
-    const p0 = poly[(i - 1 + n) % n];
-    const p1 = poly[i];
-    const p2 = poly[(i + 1) % n];
-    const p3 = poly[(i + 2) % n];
-    const k = 1 / 6;
-    const c1: Point = [p1[0] + (p2[0] - p0[0]) * k, p1[1] + (p2[1] - p0[1]) * k];
-    const c2: Point = [p2[0] - (p3[0] - p1[0]) * k, p2[1] - (p3[1] - p1[1]) * k];
-    d += `C${c1[0].toFixed(1)},${c1[1].toFixed(1)} ${c2[0].toFixed(1)},${c2[1].toFixed(1)} ${p2[0].toFixed(1)},${p2[1].toFixed(1)}`;
+    const p = hull[i];
+    const q = hull[(i + 1) % n];
+    area += p[0] * q[1] - q[0] * p[1];
   }
-  return `${d}Z`;
+  const s = area >= 0 ? 1 : -1;
+  let d = "";
+  for (let i = 0; i < n; i++) {
+    const p = hull[i];
+    const q = hull[(i + 1) % n];
+    const len = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+    const ox = (s * (q[1] - p[1]) * r) / len;
+    const oy = (-s * (q[0] - p[0]) * r) / len;
+    const from = `${(p[0] + ox).toFixed(1)},${(p[1] + oy).toFixed(1)}`;
+    const to = `${(q[0] + ox).toFixed(1)},${(q[1] + oy).toFixed(1)}`;
+    d += i === 0 ? `M${from}L${to}` : `A${r},${r} 0 0 ${s > 0 ? 1 : 0} ${from}L${to}`;
+    if (i === n - 1) {
+      const f = hull[0];
+      const g = hull[1 % n];
+      const l = Math.hypot(g[0] - f[0], g[1] - f[1]) || 1;
+      const x = f[0] + (s * (g[1] - f[1]) * r) / l;
+      const y = f[1] - (s * (g[0] - f[0]) * r) / l;
+      d += `A${r},${r} 0 0 ${s > 0 ? 1 : 0} ${x.toFixed(1)},${y.toFixed(1)}Z`;
+    }
+  }
+  return d;
 }

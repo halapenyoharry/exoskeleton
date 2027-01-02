@@ -6,11 +6,10 @@ import JsonContainmentPanel, {
 
 const manifest: PanelManifest<JsonContainmentParams> = {
   id: "json-containment",
-  toolbar: true,
   title: "containment",
   component: JsonContainmentPanel,
   description:
-    "One bundle as tiles that never overlap, with every container drawn as a blob round whatever it holds and its name as a tile on the blob's outline. Blobs nest, and overlap where a node is held by more than one container. Relations that are not containment are lines across the blobs. Drag a tile and it stays; the mark on a name tile closes the container into that one tile or opens it again.",
+    "One file, folder or bundle as what it contains. The file is the outside of everything; in it are its containers, each a shape round what it holds, and the things that are loose, all the same size and packed to fill the pane. Drag a container anywhere and all it holds comes along while the rest makes room; click a thing to look at it. Pictures show as pictures. Relations that are not containment are off until turned on in Controls.",
 
   accent: "#5ad1f0",
   glyph: "◍",

@@ -16,6 +16,29 @@ const manifest: PanelManifest<RmixBaeParams> = {
   paramsDefault: rmixBaeDefaults,
 
   osc: {
+    emits: [
+      {
+        address: "/exo/panel/*/out/energy",
+        args: ["float"],
+        description: "Normalized RMS membrane energy (0..1) sampled at ~25 Hz while running.",
+      },
+      {
+        address: "/exo/panel/*/out/peak",
+        args: ["float"],
+        description:
+          "Normalized peak membrane displacement (0..1) sampled at ~25 Hz while running.",
+      },
+      {
+        address: "/brane/out/energy",
+        args: ["float"],
+        description: "Broadcast normalized RMS membrane energy (0..1) from active brane panels.",
+      },
+      {
+        address: "/brane/out/peak",
+        args: ["float"],
+        description: "Broadcast normalized peak membrane displacement (0..1) from active branes.",
+      },
+    ],
     listens: [
       {
         address: "/exo/panel/*/*",
@@ -26,6 +49,16 @@ const manifest: PanelManifest<RmixBaeParams> = {
         address: "/exo/panel/*/synth/*",
         args: ["float"],
         description: "Per-panel synth patch parameters and noteOn/noteOff triggers.",
+      },
+      {
+        address: "/exo/panel/*/mod/set",
+        args: ["string"],
+        description: "JSON array or single modulation route object configuring membrane sends.",
+      },
+      {
+        address: "/exo/panel/*/mod/clear",
+        args: [],
+        description: "Clears all configured modulation routes on this brane instance.",
       },
       {
         address: "/brane/*",

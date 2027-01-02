@@ -14,6 +14,7 @@
 // Only type imports from dockview: node tests load this file directly.
 
 import type { DockviewApi, IDockviewPanel, SerializedDockview } from "dockview-react";
+import { getDefaultShellConfig, type ShellDocumentTabConfig } from "../shell/shell-config.ts";
 import { DECK_QUERY, leaves, pruneRoot, type GridNode, type LeafData } from "./deck.ts";
 import { isWebRuntime } from "./presets.ts";
 
@@ -353,23 +354,29 @@ export function syncDocumentEdgeHeader(api: DockviewApi): void {
  * The document edge also holds the settings and menu tabs. Idempotent; never
  * steals focus and never expands the edge.
  */
-export function ensureEdgeTabs(api: DockviewApi): void {
+export function ensureEdgeTabs(api: DockviewApi, opts?: { menuTitle?: string }): void {
   const edge = api.getEdgeGroup(DOCUMENT_EDGE);
   if (!edge) return;
+  const menuTitle =
+    opts?.menuTitle ?? getDefaultShellConfig().appInfo.menuTabTitle ?? EDGE_TAB_TITLES.menu;
+  const titles: Record<EdgeTabId, string> = {
+    settings: EDGE_TAB_TITLES.settings,
+    menu: menuTitle,
+  };
   const wasCollapsed = edge.isCollapsed();
   const prev = api.activePanel;
   for (const id of EDGE_TAB_IDS) {
     const existing = api.getPanel(id);
     if (existing) {
       // Saved layouts carry the title they were saved with; keep it current.
-      if (existing.title !== EDGE_TAB_TITLES[id]) existing.api.setTitle(EDGE_TAB_TITLES[id]);
+      if (existing.title !== titles[id]) existing.api.setTitle(titles[id]);
       continue;
     }
     try {
       api.addPanel({
         id,
         component: id,
-        title: EDGE_TAB_TITLES[id],
+        title: titles[id],
         position: { referenceGroup: edge.id },
       });
     } catch (e) {
@@ -381,9 +388,14 @@ export function ensureEdgeTabs(api: DockviewApi): void {
 }
 
 /** Expand the document edge and focus one of its tabs (settings / menu). */
-export function openEdgeTab(api: DockviewApi, id: EdgeTabId, phone: boolean): void {
-  ensureDocumentEdge(api, { phone });
-  ensureEdgeTabs(api);
+export function openEdgeTab(
+  api: DockviewApi,
+  id: EdgeTabId,
+  phone: boolean,
+  opts?: { documentTab?: ShellDocumentTabConfig | null; menuTitle?: string },
+): void {
+  ensureDocumentEdge(api, { phone, documentTab: opts?.documentTab, menuTitle: opts?.menuTitle });
+  ensureEdgeTabs(api, { menuTitle: opts?.menuTitle });
   const panel = api.getPanel(id);
   if (!panel) return;
   if (panel.api.location.type === "edge") api.getEdgeGroup(DOCUMENT_EDGE)?.expand();
@@ -391,7 +403,12 @@ export function openEdgeTab(api: DockviewApi, id: EdgeTabId, phone: boolean): vo
 }
 
 /** Cmd+B / ⊞: open the tab, or collapse the edge when it is already showing. */
-export function toggleEdgeTab(api: DockviewApi, id: EdgeTabId, phone: boolean): void {
+export function toggleEdgeTab(
+  api: DockviewApi,
+  id: EdgeTabId,
+  phone: boolean,
+  opts?: { documentTab?: ShellDocumentTabConfig | null; menuTitle?: string },
+): void {
   const panel = api.getPanel(id);
   const edge = api.getEdgeGroup(DOCUMENT_EDGE);
   const showing =
@@ -401,26 +418,44 @@ export function toggleEdgeTab(api: DockviewApi, id: EdgeTabId, phone: boolean): 
     panel.api.location.type === "edge" &&
     api.activePanel?.id === id;
   if (showing) edge!.collapse();
-  else openEdgeTab(api, id, phone);
+  else openEdgeTab(api, id, phone, opts);
 }
 
 /**
- * The left edge always exists and always holds the canonical `bundle-drawer`.
+ * The left edge always exists and always holds the configured document tab
+ * (default: canonical `bundle-drawer`) alongside `settings` and `menu`.
+ * When `documentTab` is `null`, the left edge holds only `settings` and `menu`.
  * Idempotent: if the panel is already anywhere, nothing moves. When it has to
  * be (re)created, `open` picks expanded or collapsed (default collapsed);
  * the previously active panel keeps focus.
  */
 export function ensureDocumentEdge(
   api: DockviewApi,
-  opts: { phone: boolean; open?: boolean; params?: Record<string, unknown> },
+  opts: {
+    phone: boolean;
+    open?: boolean;
+    params?: Record<string, unknown>;
+    documentTab?: ShellDocumentTabConfig | null;
+    menuTitle?: string;
+  },
 ): IDockviewPanel | undefined {
   const open = opts.open === true;
+  const docTab =
+    opts.documentTab !== undefined ? opts.documentTab : getDefaultShellConfig().documentTab;
   const edge =
     api.getEdgeGroup(DOCUMENT_EDGE) ??
     addDocumentEdge(api, { phone: opts.phone, collapsed: !open });
-  const existing = api.getPanel(DOCUMENT_PANEL_ID);
+
+  if (docTab === null) {
+    ensureEdgeTabs(api, { menuTitle: opts.menuTitle });
+    if (opts.open === true) edge.expand();
+    else if (opts.open === false) edge.collapse();
+    return api.getPanel("menu");
+  }
+
+  const existing = api.getPanel(docTab.id);
   if (existing) {
-    ensureEdgeTabs(api);
+    ensureEdgeTabs(api, { menuTitle: opts.menuTitle });
     if (opts.open === true) edge.expand();
     else if (opts.open === false) edge.collapse();
     return existing;
@@ -428,16 +463,16 @@ export function ensureDocumentEdge(
   const prev = api.activePanel;
   try {
     const panel = api.addPanel({
-      id: DOCUMENT_PANEL_ID,
-      component: "bundle-drawer",
-      title: "bundles",
+      id: docTab.id,
+      component: docTab.component,
+      title: docTab.title,
       ...(opts.params ? { params: opts.params } : {}),
       position: { referenceGroup: edge.id },
     });
-    ensureEdgeTabs(api);
+    ensureEdgeTabs(api, { menuTitle: opts.menuTitle });
     if (open) edge.expand();
     else edge.collapse();
-    if (prev && prev.id !== DOCUMENT_PANEL_ID) prev.api.setActive();
+    if (prev && prev.id !== docTab.id) prev.api.setActive();
     return panel;
   } catch (e) {
     console.warn("[exoskeleton] ensureDocumentEdge failed:", e);
@@ -451,9 +486,22 @@ export function isDocumentOpen(api: DockviewApi): boolean {
   return !!edge && !edge.isCollapsed();
 }
 
-export function setDocumentOpen(api: DockviewApi, open: boolean, phone: boolean): void {
-  if (!api.getPanel(DOCUMENT_PANEL_ID) || !api.getEdgeGroup(DOCUMENT_EDGE)) {
-    ensureDocumentEdge(api, { phone, open });
+export function setDocumentOpen(
+  api: DockviewApi,
+  open: boolean,
+  phone: boolean,
+  opts?: { documentTab?: ShellDocumentTabConfig | null; menuTitle?: string },
+): void {
+  const docTab =
+    opts?.documentTab !== undefined ? opts.documentTab : getDefaultShellConfig().documentTab;
+  const targetId = docTab ? docTab.id : "menu";
+  if (!api.getPanel(targetId) || !api.getEdgeGroup(DOCUMENT_EDGE)) {
+    ensureDocumentEdge(api, {
+      phone,
+      open,
+      documentTab: opts?.documentTab,
+      menuTitle: opts?.menuTitle,
+    });
     return;
   }
   const edge = api.getEdgeGroup(DOCUMENT_EDGE)!;
@@ -461,17 +509,45 @@ export function setDocumentOpen(api: DockviewApi, open: boolean, phone: boolean)
   else edge.collapse();
 }
 
-/** Expand the document edge and focus the canonical `bundle-drawer`. When the
- *  panel is not on the edge (dragged into the grid), just focus it there. */
-export function openDocument(api: DockviewApi, phone: boolean): void {
-  const panel = api.getPanel(DOCUMENT_PANEL_ID) ?? ensureDocumentEdge(api, { phone, open: true });
+/** Expand the document edge and focus the configured document tab (or `menu`
+ *  when `documentTab` is null). When the panel is not on the edge (dragged into
+ *  the grid), just focus it there. */
+export function openDocument(
+  api: DockviewApi,
+  phone: boolean,
+  opts?: { documentTab?: ShellDocumentTabConfig | null; menuTitle?: string },
+): void {
+  const docTab =
+    opts?.documentTab !== undefined ? opts.documentTab : getDefaultShellConfig().documentTab;
+  if (docTab === null) {
+    openEdgeTab(api, "menu", phone, opts);
+    return;
+  }
+  const panel =
+    api.getPanel(docTab.id) ??
+    ensureDocumentEdge(api, {
+      phone,
+      open: true,
+      documentTab: opts?.documentTab,
+      menuTitle: opts?.menuTitle,
+    });
   if (!panel) return;
   if (panel.api.location.type === "edge") api.getEdgeGroup(DOCUMENT_EDGE)?.expand();
   panel.api.setActive();
 }
 
-export function toggleDocument(api: DockviewApi, phone: boolean): void {
-  const panel = api.getPanel(DOCUMENT_PANEL_ID);
+export function toggleDocument(
+  api: DockviewApi,
+  phone: boolean,
+  opts?: { documentTab?: ShellDocumentTabConfig | null; menuTitle?: string },
+): void {
+  const docTab =
+    opts?.documentTab !== undefined ? opts.documentTab : getDefaultShellConfig().documentTab;
+  if (docTab === null) {
+    toggleEdgeTab(api, "menu", phone, opts);
+    return;
+  }
+  const panel = api.getPanel(docTab.id);
   const edge = api.getEdgeGroup(DOCUMENT_EDGE);
   const showing =
     !!panel &&
@@ -479,7 +555,7 @@ export function toggleDocument(api: DockviewApi, phone: boolean): void {
     !edge.isCollapsed() &&
     panel.api.location.type === "edge" &&
     // The edge group's own active tab, not the app's focused panel.
-    panel.group.activePanel?.id === DOCUMENT_PANEL_ID;
-  if (showing) setDocumentOpen(api, false, phone);
-  else openDocument(api, phone);
+    panel.group.activePanel?.id === docTab.id;
+  if (showing) setDocumentOpen(api, false, phone, opts);
+  else openDocument(api, phone, opts);
 }

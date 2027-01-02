@@ -1,11 +1,12 @@
 // Procedural image: a surface, and patterns applied to it in layers.
 //
-// Inside the panel is a small Dockview of its own with four panes that can be
+// Inside the panel is a small Dockview of its own with five panes that can be
 // dragged, stacked as tabs and resized:
 //
 //   view      the picture
 //   surface   which surface, its clock, and the layers on it
 //   pattern   the selected layer: which pattern, how it is applied, its dials
+//   camera    the scene light and camera controls
 //   save      the recipe to a file and back, and a picture of the view
 //
 // The recipe (recipe.ts) is the whole state. It lives in this pane's own
@@ -32,14 +33,23 @@ import {
 } from "../../osc/describe.ts";
 import { publishDescription, withdrawDescription } from "../../osc/described.ts";
 import { subscribeOsc, type OscArg } from "../../osc/index.ts";
+import { registerPanelControls, updatePanelControls } from "../../panes-visibility.ts";
+import { registerShareCompactor, registerSharePreparer } from "../../persistence/share-flush.ts";
 import { copyText, errorText } from "../../utils/file-io.ts";
 import { openRecipe, recipeName, recipeText, savePng, saveRecipe } from "./export.ts";
 import type { Dial } from "./generator.ts";
 import { conform } from "./generator.ts";
 import { type Applied, DEFAULT_PATTERN, findPattern, patterns, patternValues } from "./patterns.ts";
-import { defaultRecipe, type Layer, newLayer, type Recipe, tidy } from "./recipe.ts";
+import {
+  compactRecipeForShare,
+  defaultRecipe,
+  type Layer,
+  newLayer,
+  type Recipe,
+  tidy,
+} from "./recipe.ts";
 import { hasFlipJoin, type OneSidedRelief } from "./relief-geometry.ts";
-import { createStage, type Stage } from "./stage.ts";
+import { createStage, type Stage, type ViewPreset } from "./stage.ts";
 import { findSurface, surfaces } from "./surfaces.ts";
 import "./ProceduralImagePanel.css";
 
@@ -47,11 +57,22 @@ export interface ProceduralImageParams {
   recipe?: Recipe;
   /** Key of the layer the pattern pane shows. */
   selected?: string;
-  /** The arrangement of the four panes, as Dockview saves it. */
+  /** The arrangement of the five panes, as Dockview saves it. */
   layout?: unknown;
+  /** Whether control panels ("surface", "pattern", "camera", "save") are shown. */
+  controlsVisible?: boolean;
 }
 
 export const proceduralImageDefaults: ProceduralImageParams = {};
+
+registerShareCompactor("procedural-image", (params) => {
+  const out: Record<string, unknown> = { ...params };
+  if (out.controlsVisible === true) delete out.controlsVisible;
+  if (out.recipe && typeof out.recipe === "object") {
+    out.recipe = compactRecipeForShare(tidy(out.recipe));
+  }
+  return out;
+});
 
 const AMOUNT: Record<Applied, { label: string; max: number }> = {
   colour: { label: "Opacity", max: 100 },
@@ -64,6 +85,17 @@ const ONE_SIDED_RELIEF_OPTIONS: { value: OneSidedRelief; label: string }[] = [
   { value: "flip", label: "Flips across the join" },
   { value: "one-way", label: "One way (keeps the gap)" },
 ];
+
+const VIEW_OPTIONS: { value: ViewPreset; label: string }[] = [
+  { value: "three-quarter", label: "Three-quarter" },
+  { value: "front", label: "Front" },
+  { value: "side", label: "Side" },
+  { value: "top", label: "Top" },
+  { value: "below", label: "Below" },
+];
+
+const HEX_COLOUR = /^#[0-9a-fA-F]{6}$/;
+const clampRange = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
 
 function describeRecipePanel(base: string, recipe: Recipe): OscNode {
   const surface = findSurface(recipe.surface);
@@ -152,12 +184,128 @@ function describeRecipePanel(base: string, recipe: Recipe): OscNode {
     layerContents[layerSeg] = mergeNodes(dialsNode, layerMeta);
   }
 
+  const lightBase = `${base}/light`;
+  const lightContents: Record<string, OscNode> = {
+    azimuth: {
+      FULL_PATH: `${lightBase}/azimuth`,
+      DESCRIPTION: "Light angle around",
+      TYPE: "f",
+      RANGE: [{ MIN: -180, MAX: 180 }],
+      EXO_STEP: 1,
+      VALUE: [recipe.light.azimuth],
+      ACCESS: 3,
+    },
+    elevation: {
+      FULL_PATH: `${lightBase}/elevation`,
+      DESCRIPTION: "Light height",
+      TYPE: "f",
+      RANGE: [{ MIN: 5, MAX: 89 }],
+      EXO_STEP: 1,
+      VALUE: [recipe.light.elevation],
+      ACCESS: 3,
+    },
+    intensity: {
+      FULL_PATH: `${lightBase}/intensity`,
+      DESCRIPTION: "Light strength",
+      TYPE: "f",
+      RANGE: [{ MIN: 0, MAX: 6 }],
+      EXO_STEP: 0.1,
+      VALUE: [recipe.light.intensity],
+      ACCESS: 3,
+    },
+    colour: {
+      FULL_PATH: `${lightBase}/colour`,
+      DESCRIPTION: "Light colour",
+      TYPE: "s",
+      EXO_WIDGET: "color",
+      VALUE: [recipe.light.colour],
+      ACCESS: 3,
+    },
+    ambient: {
+      FULL_PATH: `${lightBase}/ambient`,
+      DESCRIPTION: "Ambient fill",
+      TYPE: "f",
+      RANGE: [{ MIN: 0, MAX: 2.5 }],
+      EXO_STEP: 0.05,
+      VALUE: [recipe.light.ambient],
+      ACCESS: 3,
+    },
+    shadows: {
+      FULL_PATH: `${lightBase}/shadows`,
+      DESCRIPTION: "Cast shadows",
+      TYPE: "T",
+      VALUE: [recipe.light.shadows],
+      ACCESS: 3,
+    },
+    follow: {
+      FULL_PATH: `${lightBase}/follow`,
+      DESCRIPTION: "Follow camera (headlamp)",
+      TYPE: "T",
+      VALUE: [recipe.light.follow],
+      ACCESS: 3,
+    },
+    marker: {
+      FULL_PATH: `${lightBase}/marker`,
+      DESCRIPTION: "Show lamp marker",
+      TYPE: "T",
+      VALUE: [recipe.light.marker],
+      ACCESS: 3,
+    },
+  };
+
+  const cameraBase = `${base}/camera`;
+  const cameraContents: Record<string, OscNode> = {
+    fov: {
+      FULL_PATH: `${cameraBase}/fov`,
+      DESCRIPTION: "Field of view",
+      TYPE: "f",
+      RANGE: [{ MIN: 15, MAX: 90 }],
+      EXO_STEP: 1,
+      VALUE: [recipe.camera.fov],
+      ACCESS: 3,
+    },
+    exposure: {
+      FULL_PATH: `${cameraBase}/exposure`,
+      DESCRIPTION: "Exposure",
+      TYPE: "f",
+      RANGE: [{ MIN: 0.3, MAX: 3 }],
+      EXO_STEP: 0.05,
+      VALUE: [recipe.camera.exposure],
+      ACCESS: 3,
+    },
+    turn_speed: {
+      FULL_PATH: `${cameraBase}/turn_speed`,
+      DESCRIPTION: "Turn speed",
+      TYPE: "f",
+      RANGE: [{ MIN: -5, MAX: 5 }],
+      EXO_STEP: 0.1,
+      VALUE: [recipe.camera.turnSpeed],
+      ACCESS: 3,
+    },
+    view: {
+      FULL_PATH: `${cameraBase}/view`,
+      DESCRIPTION: "View preset",
+      TYPE: "s",
+      RANGE: [{ VALS: VIEW_OPTIONS.map((o) => o.value) }],
+      EXO_LABELS: VIEW_OPTIONS.map((o) => o.label),
+      ACCESS: 2,
+    },
+  };
+
   return {
     FULL_PATH: base,
     CONTENTS: {
       surface: {
         FULL_PATH: surfaceBase,
         CONTENTS: surfaceContents,
+      },
+      light: {
+        FULL_PATH: lightBase,
+        CONTENTS: lightContents,
+      },
+      camera: {
+        FULL_PATH: cameraBase,
+        CONTENTS: cameraContents,
       },
       layer: {
         FULL_PATH: `${base}/layer`,
@@ -176,6 +324,7 @@ interface Harness {
   editLayer(key: string, change: (layer: Layer) => Layer): void;
   select(key: string): void;
   press(id: string): void;
+  view(name: ViewPreset): void;
   resetView(): void;
   setCanvas(el: HTMLCanvasElement | null): void;
   save(): void;
@@ -440,9 +589,6 @@ function SurfacePane() {
           onChange={(e) => h.edit((r) => ({ ...r, speed: Number(e.target.value) }))}
         />
       </div>
-      <button type="button" className="pp-btn" onClick={h.resetView}>
-        Reset view
-      </button>
 
       <div className="pi-field pi-section">
         <span className="pi-label">Layers, top first</span>
@@ -597,6 +743,194 @@ function PatternPane() {
   );
 }
 
+function CameraPane() {
+  const h = useHarness();
+  if (!h) return null;
+  const { light, camera } = h.recipe;
+  const setLight = (patch: Partial<Recipe["light"]>) =>
+    h.edit((r) => ({ ...r, light: { ...r.light, ...patch } }));
+  const setCamera = (patch: Partial<Recipe["camera"]>) =>
+    h.edit((r) => ({ ...r, camera: { ...r.camera, ...patch } }));
+  return (
+    <div className="pi-pane">
+      <div className="pi-field">
+        <span className="pi-label">Light</span>
+        <div className="pi-field">
+          <label className="pi-label" htmlFor="pi-light-azimuth">
+            <span>Angle around</span>
+            <span className="pi-value">{Math.round(light.azimuth)}°</span>
+          </label>
+          <input
+            id="pi-light-azimuth"
+            className="pp-dial"
+            type="range"
+            min={-180}
+            max={180}
+            step={1}
+            value={light.azimuth}
+            onChange={(e) => setLight({ azimuth: Number(e.target.value) })}
+          />
+        </div>
+        <div className="pi-field">
+          <label className="pi-label" htmlFor="pi-light-elevation">
+            <span>Height</span>
+            <span className="pi-value">{Math.round(light.elevation)}°</span>
+          </label>
+          <input
+            id="pi-light-elevation"
+            className="pp-dial"
+            type="range"
+            min={5}
+            max={89}
+            step={1}
+            value={light.elevation}
+            onChange={(e) => setLight({ elevation: Number(e.target.value) })}
+          />
+        </div>
+        <div className="pi-field">
+          <label className="pi-label" htmlFor="pi-light-intensity">
+            <span>Strength</span>
+            <span className="pi-value">{light.intensity.toFixed(1)}</span>
+          </label>
+          <input
+            id="pi-light-intensity"
+            className="pp-dial"
+            type="range"
+            min={0}
+            max={6}
+            step={0.1}
+            value={light.intensity}
+            onChange={(e) => setLight({ intensity: Number(e.target.value) })}
+          />
+        </div>
+        <div className="pi-field">
+          <label className="pi-label" htmlFor="pi-light-colour">
+            Colour
+          </label>
+          <input
+            id="pi-light-colour"
+            className="pi-color"
+            type="color"
+            value={light.colour}
+            onChange={(e) => setLight({ colour: e.target.value })}
+          />
+        </div>
+        <div className="pi-field">
+          <label className="pi-label" htmlFor="pi-light-ambient">
+            <span>Ambient fill</span>
+            <span className="pi-value">{light.ambient.toFixed(2)}</span>
+          </label>
+          <input
+            id="pi-light-ambient"
+            className="pp-dial"
+            type="range"
+            min={0}
+            max={2.5}
+            step={0.05}
+            value={light.ambient}
+            onChange={(e) => setLight({ ambient: Number(e.target.value) })}
+          />
+        </div>
+        <label className="pi-check" htmlFor="pi-light-shadows">
+          <input
+            id="pi-light-shadows"
+            type="checkbox"
+            checked={light.shadows}
+            onChange={(e) => setLight({ shadows: e.target.checked })}
+          />
+          Cast shadows
+        </label>
+        <label className="pi-check" htmlFor="pi-light-follow">
+          <input
+            id="pi-light-follow"
+            type="checkbox"
+            checked={light.follow}
+            onChange={(e) => setLight({ follow: e.target.checked })}
+          />
+          Follow camera (headlamp)
+        </label>
+        <label className="pi-check" htmlFor="pi-light-marker">
+          <input
+            id="pi-light-marker"
+            type="checkbox"
+            checked={light.marker}
+            onChange={(e) => setLight({ marker: e.target.checked })}
+          />
+          Show lamp marker
+        </label>
+        <p className="pi-summary">Shift-drag in the view to move the lamp.</p>
+      </div>
+
+      <div className="pi-field pi-section">
+        <span className="pi-label">Camera</span>
+        <div className="pi-row">
+          {VIEW_OPTIONS.map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              className="pp-btn"
+              onClick={() => h.view(opt.value)}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+        <div className="pi-field">
+          <label className="pi-label" htmlFor="pi-camera-fov">
+            <span>Field of view</span>
+            <span className="pi-value">{Math.round(camera.fov)}°</span>
+          </label>
+          <input
+            id="pi-camera-fov"
+            className="pp-dial"
+            type="range"
+            min={15}
+            max={90}
+            step={1}
+            value={camera.fov}
+            onChange={(e) => setCamera({ fov: Number(e.target.value) })}
+          />
+        </div>
+        <div className="pi-field">
+          <label className="pi-label" htmlFor="pi-camera-exposure">
+            <span>Exposure</span>
+            <span className="pi-value">{camera.exposure.toFixed(2)}</span>
+          </label>
+          <input
+            id="pi-camera-exposure"
+            className="pp-dial"
+            type="range"
+            min={0.3}
+            max={3}
+            step={0.05}
+            value={camera.exposure}
+            onChange={(e) => setCamera({ exposure: Number(e.target.value) })}
+          />
+        </div>
+        <div className="pi-field">
+          <label className="pi-label" htmlFor="pi-camera-turn-speed">
+            <span>Turn speed</span>
+            <span className="pi-value">{camera.turnSpeed.toFixed(1)}</span>
+          </label>
+          <input
+            id="pi-camera-turn-speed"
+            className="pp-dial"
+            type="range"
+            min={-5}
+            max={5}
+            step={0.1}
+            value={camera.turnSpeed}
+            onChange={(e) => setCamera({ turnSpeed: Number(e.target.value) })}
+          />
+        </div>
+        <button type="button" className="pp-btn" onClick={h.resetView}>
+          Reset view
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function SavePane() {
   const h = useHarness();
   if (!h) return null;
@@ -632,12 +966,18 @@ function ViewPane() {
   );
 }
 
-const panes = { view: ViewPane, surface: SurfacePane, pattern: PatternPane, save: SavePane };
-const PANE_IDS = Object.keys(panes);
+const panes = {
+  view: ViewPane,
+  surface: SurfacePane,
+  pattern: PatternPane,
+  camera: CameraPane,
+  save: SavePane,
+};
+const PI_CONTROL_IDS = ["surface", "pattern", "camera", "save"] as const;
 
-/** The four panes are not closable: there is no menu here to bring one back. */
+/** Keep "view" permanent; individual control panels can be closed and restored. */
 function PaneTab(props: IDockviewPanelHeaderProps) {
-  return <DockviewDefaultTab {...props} hideClose />;
+  return <DockviewDefaultTab {...props} hideClose={props.api.id === "view"} />;
 }
 
 /**
@@ -669,7 +1009,14 @@ function arrange(api: DockviewApi, width: number, height: number) {
     position: { referencePanel: "pattern", direction: tabbed ? "within" : "below" },
     ...(tabbed ? {} : { initialHeight: 130 }),
   });
+  api.addPanel({
+    id: "camera",
+    component: "camera",
+    title: "camera",
+    position: { referencePanel: "save", direction: "within" },
+  });
   if (tabbed) api.getPanel("surface")?.api.setActive();
+  else api.getPanel("save")?.api.setActive();
 }
 
 export default function ProceduralImagePanel(props: IDockviewPanelProps<ProceduralImageParams>) {
@@ -684,6 +1031,12 @@ export default function ProceduralImagePanel(props: IDockviewPanelProps<Procedur
   const [note, setNote] = useState("");
   const stageRef = useRef<Stage | null>(null);
   const layoutRef = useRef<unknown>(props.params?.layout);
+  const controlsVisibleRef = useRef<boolean>(props.params?.controlsVisible !== false);
+  const togglingRef = useRef<boolean>(false);
+  const disposedRef = useRef<boolean>(false);
+  const layoutTimerRef = useRef<number>(0);
+  const innerApiRef = useRef<DockviewApi | null>(null);
+  const [innerApi, setInnerApi] = useState<DockviewApi | null>(null);
   const recipeRef = useRef(recipe);
   recipeRef.current = recipe;
 
@@ -691,7 +1044,12 @@ export default function ProceduralImagePanel(props: IDockviewPanelProps<Procedur
     recipe.layers.find((l) => l.key === selected) ?? recipe.layers[recipe.layers.length - 1];
 
   useEffect(() => {
-    api.updateParameters({ recipe, selected: layer?.key, layout: layoutRef.current });
+    api.updateParameters({
+      recipe,
+      selected: layer?.key,
+      layout: layoutRef.current,
+      controlsVisible: controlsVisibleRef.current,
+    });
   }, [api, recipe, layer?.key]);
 
   useEffect(() => {
@@ -709,6 +1067,10 @@ export default function ProceduralImagePanel(props: IDockviewPanelProps<Procedur
         canvas,
         Math.max(2, box?.clientWidth ?? 2),
         Math.max(2, box?.clientHeight ?? 2),
+        {
+          onLight: (patch) => setRecipe((r) => ({ ...r, light: { ...r.light, ...patch } })),
+          onOrbit: (orbit) => setRecipe((r) => ({ ...r, camera: { ...r.camera, orbit } })),
+        },
       );
     } catch (err) {
       setNote(`The view could not start: ${errorText(err)}`);
@@ -724,6 +1086,8 @@ export default function ProceduralImagePanel(props: IDockviewPanelProps<Procedur
       const next = stage.notes();
       setNotes((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
     }, 500);
+    const warnings = stage.replayWarnings();
+    if (warnings.length > 0) setNote(warnings.join(" "));
     return () => {
       window.clearInterval(ticker);
       observer.disconnect();
@@ -760,6 +1124,8 @@ export default function ProceduralImagePanel(props: IDockviewPanelProps<Procedur
   useEffect(() => {
     const base = panelBase(panelId);
     const surfacePrefix = `${base}/surface/`;
+    const lightPrefix = `${base}/light/`;
+    const cameraPrefix = `${base}/camera/`;
     const layerPrefix = `${base}/layer/`;
 
     const handleSurface = (address: string, args: OscArg[]) => {
@@ -832,11 +1198,111 @@ export default function ProceduralImagePanel(props: IDockviewPanelProps<Procedur
       }));
     };
 
+    const handleLight = (address: string, args: OscArg[]) => {
+      const root = panelNodeRef.current;
+      if (!root || !address.startsWith(lightPrefix)) return;
+      const target = findNode(root, address);
+      if (!target) return;
+      const val = argsToValue(target, args);
+      if (val === undefined) return;
+      const key = address.slice(lightPrefix.length);
+      switch (key) {
+        case "azimuth": {
+          const n = Number(val);
+          if (Number.isFinite(n)) {
+            edit((r) => ({ ...r, light: { ...r.light, azimuth: clampRange(n, -180, 180) } }));
+          }
+          break;
+        }
+        case "elevation": {
+          const n = Number(val);
+          if (Number.isFinite(n)) {
+            edit((r) => ({ ...r, light: { ...r.light, elevation: clampRange(n, 5, 89) } }));
+          }
+          break;
+        }
+        case "intensity": {
+          const n = Number(val);
+          if (Number.isFinite(n)) {
+            edit((r) => ({ ...r, light: { ...r.light, intensity: clampRange(n, 0, 6) } }));
+          }
+          break;
+        }
+        case "colour": {
+          const s = String(val);
+          if (HEX_COLOUR.test(s)) {
+            edit((r) => ({ ...r, light: { ...r.light, colour: s.toLowerCase() } }));
+          }
+          break;
+        }
+        case "ambient": {
+          const n = Number(val);
+          if (Number.isFinite(n)) {
+            edit((r) => ({ ...r, light: { ...r.light, ambient: clampRange(n, 0, 2.5) } }));
+          }
+          break;
+        }
+        case "shadows":
+          edit((r) => ({ ...r, light: { ...r.light, shadows: Boolean(val) } }));
+          break;
+        case "follow":
+          edit((r) => ({ ...r, light: { ...r.light, follow: Boolean(val) } }));
+          break;
+        case "marker":
+          edit((r) => ({ ...r, light: { ...r.light, marker: Boolean(val) } }));
+          break;
+      }
+    };
+
+    const handleCamera = (address: string, args: OscArg[]) => {
+      const root = panelNodeRef.current;
+      if (!root || !address.startsWith(cameraPrefix)) return;
+      const target = findNode(root, address);
+      if (!target) return;
+      const val = argsToValue(target, args);
+      if (val === undefined) return;
+      const key = address.slice(cameraPrefix.length);
+      switch (key) {
+        case "fov": {
+          const n = Number(val);
+          if (Number.isFinite(n)) {
+            edit((r) => ({ ...r, camera: { ...r.camera, fov: clampRange(n, 15, 90) } }));
+          }
+          break;
+        }
+        case "exposure": {
+          const n = Number(val);
+          if (Number.isFinite(n)) {
+            edit((r) => ({ ...r, camera: { ...r.camera, exposure: clampRange(n, 0.3, 3) } }));
+          }
+          break;
+        }
+        case "turn_speed": {
+          const n = Number(val);
+          if (Number.isFinite(n)) {
+            edit((r) => ({ ...r, camera: { ...r.camera, turnSpeed: clampRange(n, -5, 5) } }));
+          }
+          break;
+        }
+        case "view": {
+          const name = String(val) as ViewPreset;
+          if (VIEW_OPTIONS.some((o) => o.value === name)) {
+            stageRef.current?.view(name);
+          }
+          break;
+        }
+      }
+    };
+
     const u1 = subscribeOsc(`${base}/surface/*`, handleSurface);
-    const u2 = subscribeOsc(`${base}/layer/*/*`, handleLayer);
+    const u2 = subscribeOsc(`${base}/light/*`, handleLight);
+    const u3 = subscribeOsc(`${base}/camera/*`, handleCamera);
+    const u4 = subscribeOsc(`${base}/layer/*/*`, handleLayer);
     return () => {
       u1();
       u2();
+      u3();
+      u4();
       withdrawDescription(panelId, "panel");
     };
   }, [panelId, edit, editLayer]);
@@ -864,6 +1330,7 @@ export default function ProceduralImagePanel(props: IDockviewPanelProps<Procedur
     press: (id) => {
       if (layer) stageRef.current?.trigger(layer.key, id);
     },
+    view: (name) => stageRef.current?.view(name),
     resetView: () => stageRef.current?.resetView(),
     setCanvas,
     save: () => attempt("Recipe saved", () => saveRecipe(recipeRef.current)),
@@ -883,26 +1350,273 @@ export default function ProceduralImagePanel(props: IDockviewPanelProps<Procedur
       }),
   };
 
-  const [onReady] = useState(() => (e: DockviewReadyEvent) => {
-    let restored = false;
-    if (layoutRef.current) {
-      try {
-        e.api.fromJSON(layoutRef.current as Parameters<DockviewApi["fromJSON"]>[0]);
-        restored = PANE_IDS.every((id) => e.api.getPanel(id));
-      } catch {
-        restored = false;
+  const syncControlsRegistry = useCallback(() => {
+    const dock = innerApiRef.current;
+    updatePanelControls(api.id, {
+      visible: controlsVisibleRef.current,
+      sections: PI_CONTROL_IDS.map((id) => ({
+        id,
+        label: id,
+        visible: Boolean(dock?.getPanel(id)),
+      })),
+    });
+  }, [api.id]);
+
+  const restoreOrArrange = useCallback(
+    (dock: DockviewApi): boolean => {
+      let restored = false;
+      if (layoutRef.current) {
+        try {
+          dock.fromJSON(layoutRef.current as Parameters<DockviewApi["fromJSON"]>[0]);
+          restored =
+            Boolean(dock.getPanel("view")) &&
+            PI_CONTROL_IDS.some((id) => Boolean(dock.getPanel(id)));
+        } catch {
+          restored = false;
+        }
+        if (!restored) dock.clear();
       }
-      if (!restored) e.api.clear();
+      if (!restored) arrange(dock, api.width, api.height);
+      else if (!dock.getPanel("camera")) {
+        const ref =
+          dock.getPanel("save") ?? PI_CONTROL_IDS.map((id) => dock.getPanel(id)).find(Boolean);
+        if (ref) {
+          const active = ref.group.activePanel;
+          dock.addPanel({
+            id: "camera",
+            component: "camera",
+            title: "camera",
+            position: { referencePanel: ref.id, direction: "within" },
+          });
+          active?.api.setActive();
+        }
+      }
+      return restored;
+    },
+    [api],
+  );
+
+  const toggleAllControls = useCallback(() => {
+    const dock = innerApiRef.current;
+    if (!dock) return;
+    window.clearTimeout(layoutTimerRef.current);
+
+    if (controlsVisibleRef.current) {
+      if (PI_CONTROL_IDS.some((id) => Boolean(dock.getPanel(id)))) {
+        layoutRef.current = dock.toJSON();
+      }
+      togglingRef.current = true;
+      controlsVisibleRef.current = false;
+      try {
+        for (const p of [...dock.panels]) {
+          if (p.id !== "view") dock.removePanel(p);
+        }
+        api.updateParameters({
+          controlsVisible: false,
+          ...(layoutRef.current ? { layout: layoutRef.current } : {}),
+        });
+      } finally {
+        queueMicrotask(() => {
+          togglingRef.current = false;
+        });
+      }
+    } else {
+      togglingRef.current = true;
+      controlsVisibleRef.current = true;
+      try {
+        const restored = restoreOrArrange(dock);
+        if (!restored || !layoutRef.current) {
+          layoutRef.current = dock.toJSON();
+        }
+        api.updateParameters({ controlsVisible: true, layout: layoutRef.current });
+      } finally {
+        queueMicrotask(() => {
+          togglingRef.current = false;
+        });
+      }
     }
-    if (!restored) arrange(e.api, api.width, api.height);
-    let timer = 0;
-    e.api.onDidLayoutChange(() => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        layoutRef.current = e.api.toJSON();
+    syncControlsRegistry();
+  }, [api, restoreOrArrange, syncControlsRegistry]);
+
+  const toggleControlSection = useCallback(
+    (sectionId: string) => {
+      if (!PI_CONTROL_IDS.includes(sectionId as (typeof PI_CONTROL_IDS)[number])) return;
+      const dock = innerApiRef.current;
+      if (!dock) return;
+      window.clearTimeout(layoutTimerRef.current);
+      const existing = dock.getPanel(sectionId);
+
+      togglingRef.current = true;
+      try {
+        if (existing) {
+          const remaining = PI_CONTROL_IDS.filter(
+            (id) => id !== sectionId && Boolean(dock.getPanel(id)),
+          );
+          const becameEmpty = remaining.length === 0;
+          if (becameEmpty) {
+            layoutRef.current = dock.toJSON();
+            dock.removePanel(existing);
+            controlsVisibleRef.current = false;
+            api.updateParameters({ controlsVisible: false, layout: layoutRef.current });
+          } else {
+            dock.removePanel(existing);
+            layoutRef.current = dock.toJSON();
+            api.updateParameters({ layout: layoutRef.current });
+          }
+        } else {
+          controlsVisibleRef.current = true;
+          const existingCtrl = PI_CONTROL_IDS.map((id) => dock.getPanel(id)).find(Boolean);
+          if (
+            !existingCtrl &&
+            layoutRef.current &&
+            typeof layoutRef.current === "object" &&
+            "panels" in layoutRef.current &&
+            sectionId in ((layoutRef.current as { panels?: Record<string, unknown> }).panels ?? {})
+          ) {
+            try {
+              dock.fromJSON(layoutRef.current as Parameters<DockviewApi["fromJSON"]>[0]);
+              for (const p of [...dock.panels]) {
+                if (p.id !== "view" && p.id !== sectionId) dock.removePanel(p);
+              }
+            } catch {
+              dock.clear();
+            }
+          }
+          if (!dock.getPanel("view")) {
+            dock.addPanel({ id: "view", component: "view", title: "view" });
+          }
+          if (!dock.getPanel(sectionId)) {
+            const firstCtrl = PI_CONTROL_IDS.map((id) => dock.getPanel(id)).find(Boolean);
+            const narrow = api.width > 0 && api.width < 560;
+            dock.addPanel({
+              id: sectionId,
+              component: sectionId,
+              title: sectionId,
+              position: firstCtrl
+                ? { referencePanel: firstCtrl.id, direction: "within" }
+                : { referencePanel: "view", direction: narrow ? "above" : "left" },
+              ...(!firstCtrl && (narrow ? { initialHeight: 230 } : { initialWidth: 270 })),
+            });
+          }
+          dock.getPanel(sectionId)?.api.setActive();
+          layoutRef.current = dock.toJSON();
+          api.updateParameters({ controlsVisible: true, layout: layoutRef.current });
+        }
+      } finally {
+        queueMicrotask(() => {
+          togglingRef.current = false;
+        });
+      }
+      syncControlsRegistry();
+    },
+    [api, syncControlsRegistry],
+  );
+
+  useEffect(() => {
+    disposedRef.current = false;
+    return () => {
+      disposedRef.current = true;
+      window.clearTimeout(layoutTimerRef.current);
+    };
+  }, []);
+
+  // Flush debounced inner Dockview layout + live stage camera/light/replay snapshot before sharing.
+  useEffect(() => {
+    return registerSharePreparer(api.id, () => {
+      window.clearTimeout(layoutTimerRef.current);
+      const dock = innerApiRef.current;
+      if (
+        dock &&
+        controlsVisibleRef.current &&
+        PI_CONTROL_IDS.some((id) => Boolean(dock.getPanel(id)))
+      ) {
+        layoutRef.current = dock.toJSON();
+      }
+      const snapshot = stageRef.current?.capture(recipeRef.current) ?? recipeRef.current;
+      recipeRef.current = snapshot;
+      api.updateParameters({
+        recipe: snapshot,
+        selected:
+          snapshot.layers.find((l) => l.key === selected)?.key ??
+          snapshot.layers[snapshot.layers.length - 1]?.key,
+        layout: layoutRef.current,
+        controlsVisible: controlsVisibleRef.current,
+      });
+    });
+  }, [api, selected]);
+
+  useEffect(() => {
+    const unregister = registerPanelControls(api.id, {
+      visible: controlsVisibleRef.current,
+      toggleAll: toggleAllControls,
+      sections: PI_CONTROL_IDS.map((id) => ({
+        id,
+        label: id,
+        visible: Boolean(innerApi?.getPanel(id)),
+      })),
+      toggleSection: toggleControlSection,
+    });
+    return () => unregister();
+  }, [api.id, innerApi, toggleAllControls, toggleControlSection]);
+
+  useEffect(() => {
+    if (!innerApi) return;
+    const d1 = innerApi.onDidLayoutChange(() => {
+      if (disposedRef.current || togglingRef.current || !controlsVisibleRef.current) return;
+      if (!PI_CONTROL_IDS.some((id) => Boolean(innerApi.getPanel(id)))) return;
+      window.clearTimeout(layoutTimerRef.current);
+      layoutTimerRef.current = window.setTimeout(() => {
+        if (disposedRef.current || togglingRef.current || !controlsVisibleRef.current) return;
+        if (!PI_CONTROL_IDS.some((id) => Boolean(innerApi.getPanel(id)))) return;
+        layoutRef.current = innerApi.toJSON();
         api.updateParameters({ layout: layoutRef.current });
       }, 300);
     });
+    const d2 = innerApi.onDidAddPanel(() => {
+      if (!disposedRef.current) syncControlsRegistry();
+    });
+    const d3 = innerApi.onDidRemovePanel(() => {
+      if (disposedRef.current) return;
+      if (
+        !togglingRef.current &&
+        controlsVisibleRef.current &&
+        !PI_CONTROL_IDS.some((id) => Boolean(innerApi.getPanel(id)))
+      ) {
+        window.clearTimeout(layoutTimerRef.current);
+        controlsVisibleRef.current = false;
+        api.updateParameters({
+          controlsVisible: false,
+          ...(layoutRef.current ? { layout: layoutRef.current } : {}),
+        });
+      }
+      syncControlsRegistry();
+    });
+    return () => {
+      d1.dispose();
+      d2.dispose();
+      d3.dispose();
+    };
+  }, [innerApi, api, syncControlsRegistry]);
+
+  const [onReady] = useState(() => (e: DockviewReadyEvent) => {
+    innerApiRef.current = e.api;
+    togglingRef.current = true;
+    try {
+      const restored = restoreOrArrange(e.api);
+      if (!restored) {
+        layoutRef.current = e.api.toJSON();
+      }
+      if (!controlsVisibleRef.current) {
+        for (const p of [...e.api.panels]) {
+          if (p.id !== "view") e.api.removePanel(p);
+        }
+      }
+    } finally {
+      queueMicrotask(() => {
+        togglingRef.current = false;
+      });
+    }
+    setInnerApi(e.api);
   });
 
   return (
@@ -912,8 +1626,9 @@ export default function ProceduralImagePanel(props: IDockviewPanelProps<Procedur
           theme={themeGithubDark}
           components={panes}
           defaultTabComponent={PaneTab}
+          getTabContextMenuItems={({ panel }) => (panel.id === "view" ? [] : ["close", "float"])}
           onReady={onReady}
-          disableFloatingGroups
+          floatingGroupBounds="boundedWithinViewport"
           hideBorders
         />
       </div>

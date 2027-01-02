@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { appStorage } from "../../persistence/app-storage";
+import { useShellConfig } from "../../shell/shell-config";
 
 /**
  * A raw JSON editor showing the full app state on disk
@@ -19,6 +20,7 @@ export default function SettingsJsonView(
   props: Partial<IDockviewPanelProps> & { shown?: boolean } = {},
 ) {
   const shown = props.shown ?? true;
+  const storage = useShellConfig().storage ?? appStorage;
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -26,20 +28,20 @@ export default function SettingsJsonView(
 
   const loadFromDisk = useCallback(async () => {
     dirtyRef.current = false;
-    const state = await appStorage.load();
+    const state = await storage.load();
     setText(JSON.stringify(state ?? {}, null, 2));
     setError(null);
     setDirty(false);
-  }, []);
+  }, [storage]);
 
   const loadIfClean = useCallback(async () => {
     if (dirtyRef.current) return;
-    const state = await appStorage.load();
+    const state = await storage.load();
     if (dirtyRef.current) return;
     setText(JSON.stringify(state ?? {}, null, 2));
     setError(null);
     setDirty(false);
-  }, []);
+  }, [storage]);
 
   // Re-read whenever the panel mounts, becomes visible, or becomes active
   // (plus after App's 400ms debounced save settles), unless unsaved edits exist.
@@ -80,7 +82,7 @@ export default function SettingsJsonView(
   async function apply() {
     try {
       const parsed = JSON.parse(text);
-      await appStorage.save(parsed);
+      await storage.save(parsed);
       dirtyRef.current = false;
       setDirty(false);
       setError(null);

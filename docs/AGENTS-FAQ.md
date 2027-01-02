@@ -173,3 +173,15 @@ Panels publish OSCQuery-shaped control descriptions ([src/osc/describe.ts](../sr
 - **Host + panel merge:** descriptions are keyed by `(panelId, part)` where `part` is `"host"` (declared `PanelPane` cells published automatically by `src/PanelPanes.tsx`) or `"panel"` (internal controls published by a panel itself, such as `ProceduralImagePanel.tsx`). `describeAll()` deep-merges both parts under the same `/exo/panel/<id>` node so callers see one unified tree.
 - **Control addresses:** host pane param cells sit at `/exo/panel/<id>/<param>` and action cells at `/exo/panel/<id>/action/<action>`. Procedural-image surface controls sit at `/exo/panel/<id>/surface/<control>` and layer controls/dials at `/exo/panel/<id>/layer/<layerKey>/<control>`. `rmix-bae` controls sit at `/exo/panel/<id>/<control>` and `/exo/panel/<id>/synth/<control>` (and also respond to broadcast `/brane/<control>` and `/brane/synth/<control>`). Incoming values pass through `argsToValue` (and `conform` for generator dials) before updating the same state setters as the UI.
 
+---
+
+## Q: Should a new project fork this repository or import `exoskeleton/shell`?
+
+**Date:** 2026-12-28
+
+**Test case:** Another tool needs Exoskeleton's Dockview 8 workspace chassis (grid, edge groups, colored tabs with hover tooltips and context menu, nested-Dockview control panels, schema-v8 workspaces, phone Deck mode, Settings, and OSC bus), or someone proposes adding a new view of the shared bundle bus.
+
+**Decision:**
+- **Adding a new view of the shared bundle bus, or a new instrument in this workshop?** Add it as a panel inside `src/panels/` here so it runs beside every existing view over the same bundle bus and OSC bus. Don't fork Exoskeleton just to focus on a subset — use a preset or deploy option (`VITE_WEB_DEFAULT_PRESET`).
+- **Building a separate standalone app that just wants the workspace UI?** Install `github:halapenyoharry/exoskeleton` and mount `<ExoskeletonShell ... />` from `exoskeleton/shell` (with `exoskeleton/shell.css`). That entry point is isolated from every domain panel, sample fixture, and heavy engine dependency (verified by AST walk in `src/shell/shell.test.ts`), and Exoskeleton's own `src/App.tsx` mounts through it so the shell stays in sync with the live app.
+

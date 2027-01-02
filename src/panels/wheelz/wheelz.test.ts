@@ -9,17 +9,19 @@ import {
 } from "./wheelz-audio.ts";
 import {
   BUILT_IN_TRACKS,
+  builtInPlayableItems,
+  clampNumber,
   fetchBook,
   fetchLibrary,
   formatTime,
-  normalizeWheelzView,
+  normalizeAudioChannel,
+  normalizeLoop,
   prefixWheelzUrl,
   probeWheelzStatus,
   resolveActiveChapterIndex,
   resolveActiveSegmentAndOffset,
   shouldAutoProbeWheelz,
   stepTrackIndex,
-  toggleWheelzView,
   wheelzAudioUrl,
   wheelzCoverUrl,
 } from "./wheelz-client.ts";
@@ -232,7 +234,7 @@ test("wheelz-audio built-in synth routes through braneSendGain + monitorGain and
   assert.equal(mock.getCloseCalls(), 0);
 });
 
-test("wheelz-client URLs, DEV probe guard, JSON content-type guard, and view/track helpers", async () => {
+test("wheelz-client URLs, DEV probe guard, JSON content-type guard, and honest player helpers", async () => {
   assert.equal(prefixWheelzUrl("/api/library?scope=all"), "/__wheelz/api/library?scope=all");
   assert.equal(prefixWheelzUrl("http://127.0.0.1:2002/api/audio/seg1"), "/__wheelz/api/audio/seg1");
   assert.equal(prefixWheelzUrl("blob:http://localhost:3807/123"), "blob:http://localhost:3807/123");
@@ -242,10 +244,20 @@ test("wheelz-client URLs, DEV probe guard, JSON content-type guard, and view/tra
   assert.equal(shouldAutoProbeWheelz({ DEV: true }), true);
   assert.equal(shouldAutoProbeWheelz({ DEV: false }), false);
 
-  assert.equal(normalizeWheelzView(undefined), "full");
-  assert.equal(normalizeWheelzView("compact"), "compact");
-  assert.equal(toggleWheelzView("full"), "compact");
-  assert.equal(toggleWheelzView("compact"), "full");
+  assert.equal(normalizeLoop(undefined), false);
+  assert.equal(normalizeLoop(false), false);
+  assert.equal(normalizeLoop(true), true);
+  assert.equal(normalizeLoop("true"), false);
+  assert.equal(normalizeAudioChannel(undefined), "main");
+  assert.equal(normalizeAudioChannel("  aux "), "aux");
+  assert.equal(clampNumber(5, 0, 2, 1), 2);
+  assert.equal(clampNumber(Number.NaN, 0, 2, 1), 1);
+
+  const items = builtInPlayableItems();
+  assert.equal(items.length, BUILT_IN_TRACKS.length);
+  assert.equal(items[0]?.kind, "synth");
+  assert.equal(items[0]?.title, "Harmonic Chime (C)");
+
   assert.equal(stepTrackIndex(0, -1, 3), 2);
   assert.equal(stepTrackIndex(2, 1, 3), 0);
   assert.equal(formatTime(75), "1:15");
@@ -271,7 +283,7 @@ test("wheelz-client URLs, DEV probe guard, JSON content-type guard, and view/tra
   });
   assert.deepEqual(okStatus, { online: true, bookCount: 42 });
 
-  // fetchLibrary rejects non-JSON and rewrites relative coverUrl
+  // fetchLibrary rejects non-JSON and HTTP errors with honest "Local audio server :2002" messaging
   await assert.rejects(
     () =>
       fetchLibrary("audiobooks", {
@@ -281,7 +293,14 @@ test("wheelz-client URLs, DEV probe guard, JSON content-type guard, and view/tra
             headers: { "content-type": "text/html" },
           }),
       }),
-    /not JSON/,
+    /Local audio server :2002 library response was not JSON/,
+  );
+  await assert.rejects(
+    () =>
+      fetchBook("b1", {
+        fetchFn: async () => new Response("err", { status: 503 }),
+      }),
+    /Local audio server :2002 book b1 returned HTTP 503/,
   );
 
   const lib = await fetchLibrary("audiobooks", {
@@ -361,7 +380,7 @@ test("wheelz-osc publishes OSCQuery controls and parses incoming commands", () =
     volume: 0.85,
     braneDrive: 1,
     monitor: true,
-    view: "full",
+    loop: false,
     audioChannel: "main",
     trackIndex: 0,
     trackCount: 3,
@@ -371,7 +390,9 @@ test("wheelz-osc publishes OSCQuery controls and parses incoming commands", () =
 
   assert.equal(root.FULL_PATH, "/exo/panel/wheelz");
   assert.equal(root.CONTENTS?.playing?.TYPE, "T");
-  assert.deepEqual(root.CONTENTS?.view?.RANGE?.[0]?.VALS, ["full", "compact"]);
+  assert.equal(root.CONTENTS?.loop?.TYPE, "T");
+  assert.equal(root.CONTENTS?.view, undefined);
+  assert.deepEqual(root.CONTENTS?.audioChannel?.RANGE, [{ VALS: ["main", "aux", "voice"] }]);
   assert.equal(root.CONTENTS?.next?.TYPE, "N");
 
   assert.deepEqual(
@@ -379,16 +400,48 @@ test("wheelz-osc publishes OSCQuery controls and parses incoming commands", () =
     { type: "playing", value: true },
   );
   assert.deepEqual(
-    parseWheelzOscCommand(root, "/exo/panel/wheelz/view", [{ type: "string", value: "compact" }]),
-    { type: "view", value: "compact" },
+    parseWheelzOscCommand(root, "/exo/panel/wheelz/loop", [{ type: "bool", value: true }]),
+    { type: "loop", value: true },
   );
-  assert.equal(
-    parseWheelzOscCommand(root, "/exo/panel/wheelz/view", [{ type: "string", value: "invalid" }]),
-    null,
+  assert.deepEqual(
+    parseWheelzOscCommand(root, "/exo/panel/wheelz/volume", [{ type: "float", value: 0.5 }]),
+    { type: "volume", value: 0.5 },
   );
   assert.deepEqual(
     parseWheelzOscCommand(root, "/exo/panel/wheelz/braneDrive", [{ type: "float", value: 99 }]),
     { type: "braneDrive", value: 2 },
+  );
+  assert.deepEqual(
+    parseWheelzOscCommand(root, "/exo/panel/wheelz/monitor", [{ type: "bool", value: false }]),
+    { type: "monitor", value: false },
+  );
+  assert.deepEqual(
+    parseWheelzOscCommand(root, "/exo/panel/wheelz/audioChannel", [
+      { type: "string", value: " aux " },
+    ]),
+    { type: "audioChannel", value: "aux" },
+  );
+  assert.equal(
+    parseWheelzOscCommand(root, "/exo/panel/wheelz/audioChannel", [
+      { type: "string", value: "bogusBus" },
+    ]),
+    null,
+  );
+  assert.equal(
+    parseWheelzOscCommand(root, "/exo/panel/wheelz/audioChannel", [{ type: "string", value: "" }]),
+    null,
+  );
+  assert.deepEqual(
+    parseWheelzOscCommand(root, "/exo/panel/wheelz/trackIndex", [{ type: "int", value: 2 }]),
+    { type: "trackIndex", value: 2 },
+  );
+  assert.deepEqual(
+    parseWheelzOscCommand(root, "/exo/panel/wheelz/position", [{ type: "float", value: 42.5 }]),
+    { type: "position", value: 42.5 },
+  );
+  assert.equal(
+    parseWheelzOscCommand(root, "/exo/panel/wheelz/view", [{ type: "string", value: "compact" }]),
+    null,
   );
   assert.deepEqual(parseWheelzOscCommand(root, "/exo/panel/wheelz/next", []), { type: "next" });
   assert.deepEqual(parseWheelzOscCommand(root, "/exo/panel/wheelz/prev", []), { type: "prev" });
@@ -400,6 +453,7 @@ test("wheelz spawns rmix-bae companion in a visible side-by-side group with a ce
   );
   const wheelzEntry = panelRegistry.find((e) => e.id === "wheelz");
   assert.ok(wheelzEntry);
+  assert.equal(wheelzEntry.title, "audio player");
   assert.deepEqual(wheelzEntry.companions, ["rmix-bae"]);
 
   const panels = new Map<string, any>();

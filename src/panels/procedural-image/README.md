@@ -12,7 +12,7 @@ A surface, with patterns applied to it in layers.
 - as **height**, the same picture read as relief along the surface normal;
 - as **parts**, objects standing on the surface, each placed by its own u and v and turned to the normal there.
 
-Present now: greeble fill, greeble graph first and greeble scatter (parts; they lay out on a rectangle matching the surface's proportion while keeping area constant, and smoothly bound standing height to the surface's local radius on curved surfaces without shrinking footprints); life (colour or height; its neighbours follow the surface's joining rule, and a click on the surface adds cells); the manifold shaders (colour only, used directly from `../procedural-visuals-suite/manifold-scene.ts`); recursive subdivision, orbital packing, concentric packing, growth, crystalline and topological layer (colour or height).
+Present now: greeble fill, greeble graph first and greeble scatter (parts; they lay out on a rectangle matching the surface's proportion while keeping area constant, and smoothly bound standing height to the surface's local radius on curved surfaces without shrinking footprints); life (colour or height; its neighbours follow the surface's joining rule, and a click on the surface adds cells); Langton's ant (`turmite`, colour or height; a walker with a list of lefts and rights, one letter per colour, presets from classic RL to wide roads and fills, mirrors its turns across a flip join, and a click adds a walker); Fractals (`fractals`, colour or height; Mandelbrot, Julia, Burning Ship, Tricorn, and Multibrot escape-time sets plus Sierpiński triangle, Barnsley fern, and Heighway dragon chaos-game shapes, with cosine palettes, slow drift, and click-to-zoom); the manifold shaders (colour only, used directly from `../procedural-visuals-suite/manifold-scene.ts`); recursive subdivision, orbital packing, concentric packing, growth, crystalline and topological layer (colour or height).
 
 **Layer** (`recipe.ts`): one pattern applied to the surface one way, with an amount and an on/off switch. Layers are ordered, bottom first. Colour layers are composited in order; height layers add; parts stand on the relief. When the top colour layer is the manifold shaders, their material replaces the composite.
 
@@ -22,7 +22,11 @@ Picture patterns without their own `setJoins` hook have a narrow symmetric band 
 
 ## The panes
 
-Inside the panel is a small Dockview with four panes: view, surface (the surface, its clock, and the layers), pattern (the selected layer's pattern and dials) and save. They can be dragged, stacked as tabs and resized within the panel; the arrangement is kept in the pane's params. Surface and layer controls (including pattern dials) are also described and controllable over OSC under `/exo/panel/<id>/surface/*` and `/exo/panel/<id>/layer/<layerKey>/*`.
+Inside the panel is a small Dockview with five panes: view, surface (the surface, its clock, and the layers), pattern (the selected layer's pattern and dials), camera (light and camera controls) and save. They can be dragged, stacked as tabs and resized within the panel; the arrangement is kept in the pane's params. Surface, layer, light and camera controls (including pattern dials) are also described and controllable over OSC under `/exo/panel/<id>/surface/*`, `/exo/panel/<id>/layer/<layerKey>/*`, `/exo/panel/<id>/light/*` and `/exo/panel/<id>/camera/*`.
+
+## Light and camera
+
+The stage lights the surface and parts with a neutral room environment (`PMREMGenerator` + `RoomEnvironment`, scaled by ambient fill), a soft hemisphere fill, a rim light, and one directional key lamp aimed at the camera target. A small sphere and faint line mark the lamp in the scene (toggleable with the marker switch) and the manifold shaders read the same lamp position every frame (`uLightPos`). Shift-drag anywhere in the view moves the lamp around the target, and turning on headlamp mode keeps the lamp slightly above and left of the camera as you orbit. The camera pane holds view presets (Three-quarter, Front, Side, Top, Below), field of view, exposure, auto-turn speed and Reset view; light and camera settings (including the last orbit) save inside the recipe hypergraph as `pi:light` and `pi:camera` metadata.
 
 ## The recipe
 

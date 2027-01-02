@@ -1,5 +1,5 @@
-import type { Storage, AppState, AppStateV8 } from "./storage";
-import { isCompatible, migrateToV8 } from "./storage";
+import type { Storage, AppState, AppStateV8 } from "./storage.ts";
+import { isCompatible, migrateToV8 } from "./storage.ts";
 
 // Browser-tab backend for app state (workspaces and layouts), used when the
 // app runs outside Tauri, e.g. the dev server opened from another machine.
@@ -12,38 +12,44 @@ import { isCompatible, migrateToV8 } from "./storage";
 const KEY = "exoskeleton_web_state_v8_1";
 const LEGACY_KEY = "exoskeleton.state";
 
-export const webStorage: Storage = {
-  async load(): Promise<AppStateV8 | null> {
-    try {
-      const text = window.localStorage.getItem(KEY) ?? window.localStorage.getItem(LEGACY_KEY);
-      if (text === null) return null;
-      const raw = JSON.parse(text);
-      if (!isCompatible(raw)) {
-        console.warn(
-          "[exoskeleton] saved state has incompatible version, falling back to defaults",
-          raw,
-        );
+export function createWebStorage(storageKey: string, legacyKey?: string): Storage {
+  return {
+    async load(): Promise<AppStateV8 | null> {
+      try {
+        const text =
+          window.localStorage.getItem(storageKey) ??
+          (legacyKey ? window.localStorage.getItem(legacyKey) : null);
+        if (text === null) return null;
+        const raw = JSON.parse(text);
+        if (!isCompatible(raw)) {
+          console.warn(
+            "[exoskeleton] saved state has incompatible version, falling back to defaults",
+            raw,
+          );
+          return null;
+        }
+        return migrateToV8(raw as AppState);
+      } catch (e) {
+        console.warn("[exoskeleton] failed to load state:", e);
         return null;
       }
-      return migrateToV8(raw as AppState);
-    } catch (e) {
-      console.warn("[exoskeleton] failed to load state:", e);
-      return null;
-    }
-  },
-  async save(state: AppStateV8) {
-    try {
-      window.localStorage.setItem(KEY, JSON.stringify(state));
-    } catch (e) {
-      console.warn("[exoskeleton] failed to save state:", e);
-    }
-  },
-  async clear() {
-    try {
-      window.localStorage.removeItem(KEY);
-      window.localStorage.removeItem(LEGACY_KEY);
-    } catch (e) {
-      console.warn("[exoskeleton] failed to clear state:", e);
-    }
-  },
-};
+    },
+    async save(state: AppStateV8) {
+      try {
+        window.localStorage.setItem(storageKey, JSON.stringify(state));
+      } catch (e) {
+        console.warn("[exoskeleton] failed to save state:", e);
+      }
+    },
+    async clear() {
+      try {
+        window.localStorage.removeItem(storageKey);
+        if (legacyKey) window.localStorage.removeItem(legacyKey);
+      } catch (e) {
+        console.warn("[exoskeleton] failed to clear state:", e);
+      }
+    },
+  };
+}
+
+export const webStorage: Storage = createWebStorage(KEY, LEGACY_KEY);

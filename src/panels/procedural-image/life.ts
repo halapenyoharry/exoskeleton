@@ -22,6 +22,9 @@ export const RULES: Record<string, { label: string; rule: LifeRule }> = {
   maze: { label: "Maze (B3/S12345)", rule: { birth: [3], survive: [1, 2, 3, 4, 5] } },
 };
 
+/** Upper bound for synchronous replay on link open so slow links never freeze the tab. */
+export const LIFE_MAX_REPLAY_GENERATIONS = 500;
+
 export interface LifeGrid {
   cols: number;
   rows: number;

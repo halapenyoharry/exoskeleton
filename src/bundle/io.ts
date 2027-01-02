@@ -17,6 +17,7 @@
 
 import { mergeHypergraphShards } from "./shards.ts";
 import { dyadicToCanonical } from "./dyadic.ts";
+import { FOLDER_FILE_LIMIT, folderToBundle, isHiddenPath } from "./folder-bundle.ts";
 import { rememberLoadedSha, serializeJson, sha256Hex } from "./stamp.ts";
 import type {
   BundleManifest,
@@ -245,7 +246,8 @@ async function loadAt(read: ReadAt, spot: BundleSpot, origin: string): Promise<L
  * folder (`/`-separated). Each value reads its file only when called.
  * `readOutside`, when given, reads paths outside the map (a path that
  * leaves the picked folder starts with `../`); it is how a picked bundle
- * folder still reaches content beside it in the desktop app.
+ * folder still reaches content beside it in the desktop app. A folder with no
+ * bundle in it becomes a bundle of its own files and folders.
  */
 export async function loadBundleFromFiles(
   entries: Map<string, () => Promise<Uint8Array>>,
@@ -255,17 +257,14 @@ export async function loadBundleFromFiles(
   const keys = new Set([...entries.keys()].map((k) => joinPath(k)));
   const byKey = new Map([...entries].map(([k, v]) => [joinPath(k), v]));
   const spot = findBundle(keys, folderName);
-  if (!spot) {
-    throw new Error(
-      `No .src-bundle or .topothink folder with a manifest.json was found in ${folderName}.`,
-    );
-  }
   const read: ReadAt = async (path) => {
     const p = joinPath(path);
     const fn = byKey.get(p);
     if (fn) return fn();
     return readOutside ? readOutside(p) : null;
   };
+  // Not a bundle: the folder itself is what there is to see.
+  if (!spot) return folderToBundle(keys, folderName, makeResolver(read, ""));
   return loadAt(read, spot, `folder:${folderName}`);
 }
 
@@ -292,11 +291,13 @@ async function walkHandle(
   dir: DirHandle,
   prefix: string,
   out: Map<string, () => Promise<Uint8Array>>,
+  plain = false,
 ): Promise<void> {
   for await (const h of dir.values()) {
     const path = prefix ? `${prefix}/${h.name}` : h.name;
+    if (plain && (isHiddenPath(h.name) || out.size > FOLDER_FILE_LIMIT)) continue;
     if (h.kind === "file") out.set(path, async () => fileBytes(await h.getFile()));
-    else await walkHandle(h, path, out);
+    else await walkHandle(h, path, out, plain);
   }
 }
 
@@ -340,6 +341,7 @@ async function bundleEntriesFromHandle(root: DirHandle) {
   }
   children.sort((a, b) => Number(a.name === TOPOTHINK) - Number(b.name === TOPOTHINK));
   if (children[0]) await walkHandle(children[0], children[0].name, entries);
+  else await walkHandle(root, "", entries, true);
   return entries;
 }
 
@@ -384,11 +386,12 @@ async function openInTauri(): Promise<LoadedBundle | null> {
   const folderName = rootPath.split(/[/\\]/).pop() ?? rootPath;
 
   const entries = new Map<string, () => Promise<Uint8Array>>();
-  const walk = async (abs: string, rel: string): Promise<void> => {
+  const walk = async (abs: string, rel: string, plain = false): Promise<void> => {
     for (const e of await fs.readDir(abs)) {
+      if (plain && (isHiddenPath(e.name) || entries.size > FOLDER_FILE_LIMIT)) continue;
       const childAbs = `${abs}/${e.name}`;
       const childRel = rel ? `${rel}/${e.name}` : e.name;
-      if (e.isDirectory) await walk(childAbs, childRel);
+      if (e.isDirectory) await walk(childAbs, childRel, plain);
       else if (e.isFile) entries.set(childRel, () => fs.readFile(childAbs));
     }
   };
@@ -404,6 +407,7 @@ async function openInTauri(): Promise<LoadedBundle | null> {
         .map((e) => e.name)
         .sort((a, b) => Number(a === TOPOTHINK) - Number(b === TOPOTHINK));
       if (dirs[0]) await walk(`${rootPath}/${dirs[0]}`, dirs[0]);
+      else await walk(rootPath, "", true);
     }
   }
   const readOutside: ReadAt = async (path) => {
@@ -417,8 +421,8 @@ async function openInTauri(): Promise<LoadedBundle | null> {
 }
 
 /**
- * Ask for a folder (a .src-bundle, a .topothink, or a folder holding one)
- * and load it. Returns null when the person cancels. In a browser, a picked
+ * Ask for a folder and load it: a .src-bundle, a .topothink, a folder holding
+ * one, or any other folder, which is shown as what it contains. Returns null when the person cancels. In a browser, a picked
  * bundle folder cannot reach content beside it; picking the folder that
  * holds the bundle can.
  */

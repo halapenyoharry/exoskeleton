@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
-import { onOsc } from "../../osc";
+import { ensureHostAudioContext, getHostBraneInput, hostAudio } from "../../audio/host-audio.ts";
+import { registerSoundNode, updateSoundNode } from "../../audio/signal-registry.ts";
+import { subscribeOsc } from "../../osc";
 import "./ScopePanel.css";
 
 interface NoteEvent {
@@ -30,6 +32,8 @@ function midiToFreq(midi: number) {
 export interface ScopeParams {
   /** Whether the note-log section is shown (default true). Persisted. */
   logVisible?: boolean;
+  /** Shared host audio bus channel to visualize (defaults to `"main"`). */
+  audioChannel?: string;
 }
 
 const MAX_LOG = 24;
@@ -45,11 +49,15 @@ export default function ScopePanel(props: IDockviewPanelProps<ScopeParams>) {
   const [clockBeat, setClockBeat] = useState<number | null>(null);
   const [clockPulse, setClockPulse] = useState(false);
 
+  const audioChannel =
+    typeof props.params?.audioChannel === "string" && props.params.audioChannel.trim()
+      ? props.params.audioChannel.trim()
+      : "main";
+
   const audioCtxRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  // Active voices keyed by midi note number. Sustained notes live here
-  // between their note-on and note-off; releaseVoice ramps + stops + deletes.
+  // Active fallback sine voices keyed by midi note number (used only when no synth panel is mounted).
   const voicesRef = useRef<Map<number, Voice>>(new Map());
   const logIdRef = useRef(0);
 
@@ -58,51 +66,52 @@ export default function ScopePanel(props: IDockviewPanelProps<ScopeParams>) {
     props.api.updateParameters({ logVisible });
   }, [logVisible, props.api]);
 
-  // AudioContext + AnalyserNode per panel mount.
+  // Register in shared signal-registry.ts for live audio bus routing discovery.
   useEffect(() => {
-    const Ctor =
-      window.AudioContext ??
-      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!Ctor) {
-      console.warn("[scope] no AudioContext available");
+    return registerSoundNode({
+      panelId: props.api.id,
+      kind: "scope",
+      title: "scope",
+      params: { audioChannel, logVisible },
+      updateParams: (patch) => props.api.updateParameters(patch),
+    });
+  }, [props.api]);
+
+  useEffect(() => {
+    updateSoundNode(props.api.id, {
+      params: { audioChannel, logVisible },
+    });
+  }, [props.api.id, audioChannel, logVisible]);
+
+  // Wire ScopePanel to the shared host AudioContext + channel AnalyserNode.
+  // Never close the shared AudioContext on unmount.
+  useEffect(() => {
+    const ctx = ensureHostAudioContext();
+    const analyser = hostAudio.getChannelAnalyser(audioChannel);
+    if (!ctx || !analyser) {
+      console.warn("[scope] no host AudioContext/AnalyserNode available");
       return;
     }
-    // latencyHint: "interactive" requests the lowest practical latency from
-    // the platform audio backend. macOS WKWebView (Tauri) honors this; the
-    // default elsewhere is implementation-defined.
-    const ctx = new Ctor({ latencyHint: "interactive" });
-    // Diagnostic: surface the platform's reported audio latency on creation
-    // so latency issues are debuggable without instrumenting further. If
-    // outputLatency is on the order of hundreds of ms, the bottleneck is
-    // hardware (e.g. Bluetooth audio) — not anything this code can fix.
-    console.info("[scope] AudioContext", {
-      baseLatency: ctx.baseLatency,
-      outputLatency: ctx.outputLatency,
-      sampleRate: ctx.sampleRate,
-      state: ctx.state,
-    });
-    const analyser = ctx.createAnalyser();
-    analyser.fftSize = 2048;
-    analyser.smoothingTimeConstant = 0;
-    analyser.connect(ctx.destination);
     audioCtxRef.current = ctx;
     analyserRef.current = analyser;
     return () => {
-      // Stop everything before tearing down the context so unmount doesn't
-      // leak voices.
       for (const v of voicesRef.current.values()) {
         try {
           v.osc.stop();
         } catch {
           // already stopped
         }
+        try {
+          v.gain.disconnect();
+        } catch {
+          // already disconnected
+        }
       }
       voicesRef.current.clear();
-      void ctx.close();
       audioCtxRef.current = null;
       analyserRef.current = null;
     };
-  }, []);
+  }, [audioChannel]);
 
   function releaseVoice(midi: number, releaseTime = RELEASE) {
     const ctx = audioCtxRef.current;
@@ -111,9 +120,6 @@ export default function ScopePanel(props: IDockviewPanelProps<ScopeParams>) {
     const now = ctx.currentTime;
     try {
       voice.gain.gain.cancelScheduledValues(now);
-      // Anchor the ramp to the current value, then exponentially decay to
-      // near-zero. exponentialRampToValueAtTime requires > 0, so use a
-      // small floor instead of true 0.
       voice.gain.gain.setValueAtTime(Math.max(voice.gain.gain.value, 0.0001), now);
       voice.gain.gain.exponentialRampToValueAtTime(0.0001, now + releaseTime);
       voice.osc.stop(now + releaseTime + 0.02);
@@ -125,32 +131,39 @@ export default function ScopePanel(props: IDockviewPanelProps<ScopeParams>) {
 
   // Subscribe to piano OSC events.
   useEffect(() => {
-    const unsubOnP = onOsc("/exoskeleton/piano/note-on", (_addr, args) => {
-      const ctx = audioCtxRef.current;
-      const analyser = analyserRef.current;
-      if (!ctx || !analyser) return;
-
+    const unsubOn = subscribeOsc("/exoskeleton/piano/note-on", (_addr, args) => {
       const midi = args[0]?.value as number;
       const velocity = (args[1]?.value as number) ?? 100;
       if (typeof midi !== "number") return;
 
-      // If the context is suspended (waiting for first user gesture, or
-      // suspended by the OS), we MUST await resume before reading
-      // currentTime — otherwise our schedule is referenced to a frozen
-      // timeline and audio starts at "the past" relative to when the
-      // context actually wakes up. This was a 2+ second latency in dev.
+      setLog((prev) => {
+        const entry: NoteEvent = {
+          id: ++logIdRef.current,
+          midi,
+          noteName: midiToName(midi),
+          velocity,
+          at: performance.now(),
+        };
+        return [entry, ...prev].slice(0, MAX_LOG);
+      });
+
+      // Yield fallback sine synthesis when a synth panel is mounted (it feeds hostAudio directly).
+      if (hostAudio.synthCount() > 0) return;
+
+      const ctx = audioCtxRef.current;
+      if (!ctx) return;
+
       const schedule = async () => {
         if (ctx.state === "suspended") {
           try {
             await ctx.resume();
           } catch {
-            // resume rejected (extremely rare); audio won't play
             return;
           }
         }
+        // Re-check after await in case synth mounted while resuming.
+        if (hostAudio.synthCount() > 0) return;
 
-        // Re-trigger: release any existing voice for this midi before
-        // starting a new one. Fast release so the new note attacks cleanly.
         if (voicesRef.current.has(midi)) {
           releaseVoice(midi, 0.02);
         }
@@ -161,50 +174,49 @@ export default function ScopePanel(props: IDockviewPanelProps<ScopeParams>) {
         osc.type = "sine";
         osc.frequency.value = midiToFreq(midi);
 
-        // Sustain envelope: attack to peak then HOLD. No scheduled decay.
-        // Release happens on note-off via releaseVoice.
         const peak = (velocity / 127) * 0.25;
         gain.gain.setValueAtTime(0, now);
         gain.gain.linearRampToValueAtTime(peak, now + ATTACK);
 
         osc.connect(gain);
-        gain.connect(analyser);
+        gain.connect(ctx.destination);
+        // When rmix-BAE isn't mounted, also feed the host channel bus so the channel analyser sees it.
+        if (hostAudio.consumerCount() === 0) {
+          const busInput = getHostBraneInput(audioChannel);
+          if (busInput) gain.connect(busInput);
+        }
+        osc.onended = () => {
+          try {
+            gain.disconnect();
+          } catch {
+            // already disconnected
+          }
+        };
         osc.start(now);
 
         voicesRef.current.set(midi, { osc, gain });
-
-        setLog((prev) => {
-          const entry: NoteEvent = {
-            id: ++logIdRef.current,
-            midi,
-            noteName: midiToName(midi),
-            velocity,
-            at: performance.now(),
-          };
-          return [entry, ...prev].slice(0, MAX_LOG);
-        });
       };
       void schedule();
     });
 
-    const unsubOffP = onOsc("/exoskeleton/piano/note-off", (_addr, args) => {
+    const unsubOff = subscribeOsc("/exoskeleton/piano/note-off", (_addr, args) => {
       const midi = args[0]?.value as number;
       if (typeof midi !== "number") return;
       releaseVoice(midi);
     });
 
     return () => {
-      void unsubOnP.then((fn) => fn());
-      void unsubOffP.then((fn) => fn());
+      unsubOn();
+      unsubOff();
     };
-  }, []);
+  }, [audioChannel]);
 
   // Subscribe to tempo-clock beats. Quarter notes only — the PPQ-rate
   // /clock/tick stream is deliberately ignored here (24/quarter would
   // just churn React state without adding visible information).
   useEffect(() => {
     let pulseTimer: number | undefined;
-    const unsubBeat = onOsc("/exoskeleton/clock/beat", (_addr, args) => {
+    const unsubBeat = subscribeOsc("/exoskeleton/clock/beat", (_addr, args) => {
       const beat = args[0]?.value as number;
       if (typeof beat !== "number") return;
       setClockBeat(beat);
@@ -214,11 +226,11 @@ export default function ScopePanel(props: IDockviewPanelProps<ScopeParams>) {
     });
     return () => {
       if (pulseTimer) window.clearTimeout(pulseTimer);
-      void unsubBeat.then((fn) => fn());
+      unsubBeat();
     };
   }, []);
 
-  // Oscilloscope draw loop. Single time-domain trace, refreshed every frame.
+  // Oscilloscope draw loop. Single time-domain trace, paused when tab/document is hidden.
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -226,9 +238,14 @@ export default function ScopePanel(props: IDockviewPanelProps<ScopeParams>) {
     if (!ctx2d) return;
 
     let rafId = 0;
+    let tabVisible = props.api.isVisible;
     const buffer = new Float32Array(2048);
 
     function draw() {
+      rafId = 0;
+      const docVisible = typeof document === "undefined" || !document.hidden;
+      if (!tabVisible || !docVisible) return;
+
       rafId = requestAnimationFrame(draw);
       const analyser = analyserRef.current;
       if (!analyser) {
@@ -272,9 +289,35 @@ export default function ScopePanel(props: IDockviewPanelProps<ScopeParams>) {
       }
       ctx2d!.stroke();
     }
-    draw();
-    return () => cancelAnimationFrame(rafId);
-  }, []);
+
+    const syncRunning = () => {
+      const docVisible = typeof document === "undefined" || !document.hidden;
+      if (tabVisible && docVisible) {
+        if (rafId === 0) draw();
+      } else if (rafId !== 0) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+
+    syncRunning();
+    const visSub = props.api.onDidVisibilityChange((ev) => {
+      tabVisible = ev.isVisible;
+      syncRunning();
+    });
+    const onDocVis = () => syncRunning();
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onDocVis);
+    }
+
+    return () => {
+      if (rafId !== 0) cancelAnimationFrame(rafId);
+      visSub.dispose();
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onDocVis);
+      }
+    };
+  }, [props.api]);
 
   return (
     <div className="scope-body">

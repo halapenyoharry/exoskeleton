@@ -1,36 +1,40 @@
 # containment
 
-One bundle drawn as tiles, with every container as a blob round whatever it holds.
+One file, folder or bundle, as what it contains.
 
 ## What is on screen
 
-- **Tile**: one node of the graph. A dashed, rounded tile is a relation that joins three or more nodes, with a line to each.
-- **Blob**: one open containment edge. Its outline is worked out from where its contents are, every step; it is not a thing that is placed.
-- **Name tile**: the container's own tile, filled with its blob's colour and held against the outline. A line to the name is a relation with the container; a line that crosses the outline is a relation with something inside.
-- **Line**: a relation that is not containment. An arrow when the relation has a direction.
+- **The file** is the outside of everything. When a node of the graph is the source itself (`source-text`), or one container holds all the rest, that is the file; otherwise the bundle's title goes round it.
+- **Containers** are in the file, or in each other: a shape round what they hold, the name on the middle of the top edge. Several containment edges with one container are one shape. An edge that puts the file inside one of its own parts (the narrator frames the chapter) is not drawn; that part is in the file.
+- **Things** are everything else, all the same size to start with. A picture shows as the picture. Type is sized for the screen and not the magnification: a name is as large as its tile allows and never too small to read, and zooming in brings more words.
+- **Relations** that are not containment are off. Turn them on in Controls; nothing moves. A relation of three or more meets at a dot.
 
-Blobs nest: an outer outline wraps the inner ones. Where a node is held by two containers the two blobs overlap round it; nothing is hidden or chosen for it. A container with two containment edges gets two blobs, the second dashed.
+It starts packed to fill the pane, containers first and then the loose things in the file's order. This is `~/Projects/zero-friction-image-browser` with containers in it.
 
-The mark on a name tile closes the container into that one tile (`+7` says it is holding seven); the mark opens it again. Closing uses the same view every bundle viewer uses (`src/bundle/groupings.ts`), so relations of folded members move onto the container.
+## What can be done
 
-## The physics
+Drag a container by its name or anywhere on it and all it holds comes along; the rest makes room. Drag a thing and only it moves, and its container reaches to it, up to a point; past that the rest of the container follows. Drag the corner of a thing to make it larger. Click a thing to look at it: the picture, the opening of the text, or what the graph says of it.
 
-`physics.ts` began as the physics of `~/Projects/zero-friction-image-browser`: tiles push apart until none overlap, and a dragged tile stays where it is put. Added: members pull toward the middle of their blob, a tile that is not in a blob is moved out of its outline, and a name tile is seated on its blob's outline at the nearest place that is not inside another blob. Tiles start from a packing of circles, so settling is short.
+The mark on a name closes the container into one tile and nothing else moves. Click the tile and it opens with everything where it was.
 
-Double-click a tile to let go of it. Release lets go of all of them.
+Wheel, pinch and the middle button move the view from anywhere; dragging an empty spot moves it too. Closing, opening and moving things leave the view where it is. A pane that changes shape is packed again to fill it, unless something was arranged by hand or the view was moved. Fit is in the tab bar. Tidy, close all and open all are in Controls (`src/chrome/panes/json-containment.panes.ts`).
 
-The count line says how many tiles sit inside an outline they are not in. It is not always zero: overlapping blobs and long relations can leave some.
+## What an overlap means
+
+Containers that share nothing never overlap. Where a thing is held by two containers their shapes overlap round it and nowhere else.
 
 ## Files
 
-- `model.ts`: tiles, blobs and links from a hypergraph and a list of closed edges. Pure.
-- `geometry.ts`: outlines, nearest point on an outline, where a line meets a tile. Pure.
-- `tiles.ts`: label wrapping and tile size. Pure.
-- `physics.ts`: the field. No DOM.
-- `JsonContainmentPanel.tsx`: drawing, dragging, zoom, the pane's params.
+- `model.ts`: the file, its containers, things and relations, from a hypergraph and a list of closed edges. Pure.
+- `pack.ts`: rectangles into a width. Pure.
+- `bodies.ts`: containers and tiles as solid things. Pure.
+- `geometry.ts`, `tiles.ts`: outlines and the shortest way apart; what a tile says. Pure.
+- `thumbs.ts`: pictures made small, a few at a time.
+- `OneThing.tsx`: one thing looked at by itself.
+- `JsonContainmentPanel.tsx`: drawing, hands, the pane's params.
 
-Which bundle, which edges are closed, and where the tiles were left are the pane's own params. Hover and click are sent to the other viewers of the same bundle, and theirs are shown here.
+An ordinary folder becomes a bundle in `src/bundle/folder-bundle.ts`, which takes a listing and a reader and does not care where they come from.
 
 ## Not here yet
 
-Tiles that show content (a thumbnail, the opening of a text). Resizing a tile. Saving the arrangement into the bundle as a projection. Making a bundle from a dropped folder. A bundle of Exoskeleton's own panels and groups read from its code. More than about 700 tiles (the no-overlap rule compares every pair).
+Folders on a server or behind a sign-in. Saving the arrangement into the bundle as a projection. A bundle of Exoskeleton's own panels and groups read from its code. More than about a thousand things without asking.

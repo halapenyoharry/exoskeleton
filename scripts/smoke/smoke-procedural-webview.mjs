@@ -1,10 +1,16 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { chromium, devices } from "playwright-core";
 
 const PORT = process.env.PORT ?? process.argv[2] ?? "3807";
 const ORIGIN = `http://localhost:${PORT}`;
 const WS_ORIGIN = `ws://localhost:${PORT}`;
 const URL = `${ORIGIN}/`;
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const OUT = path.join(REPO_ROOT, "local", "smoke");
+fs.mkdirSync(OUT, { recursive: true });
 
 function isLocalUrl(u) {
   return (
@@ -47,7 +53,77 @@ try {
   await page.waitForTimeout(250);
   await page.locator(".menu-panel button", { hasText: "procedural-image" }).first().click();
   await page.waitForSelector("#pi-surface", { timeout: 10000 });
+  await page.waitForTimeout(1200);
+
+  // A0. Light & Camera pane + default greeble luminance check
+  async function measureCanvasLuminance() {
+    const pngBuf = await page.locator(".pi-root canvas").first().screenshot();
+    const b64 = pngBuf.toString("base64");
+    const stats = await page.evaluate(async (src) => {
+      const img = new Image();
+      await new Promise((resolve, reject) => {
+        img.onload = resolve;
+        img.onerror = reject;
+        img.src = `data:image/png;base64,${src}`;
+      });
+      const tmp = document.createElement("canvas");
+      tmp.width = img.width;
+      tmp.height = img.height;
+      const ctx = tmp.getContext("2d");
+      if (!ctx) return { meanLum: 0, nonBgMeanLum: 0 };
+      ctx.drawImage(img, 0, 0);
+      const data = ctx.getImageData(0, 0, tmp.width, tmp.height).data;
+      let sum = 0;
+      let nonBgSum = 0;
+      let nonBgCount = 0;
+      const px = tmp.width * tmp.height;
+      for (let i = 0; i < data.length; i += 4) {
+        const l = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+        sum += l;
+        if (l > 20) {
+          nonBgSum += l;
+          nonBgCount++;
+        }
+      }
+      return {
+        meanLum: +(sum / px).toFixed(2),
+        nonBgMeanLum: nonBgCount ? +(nonBgSum / nonBgCount).toFixed(2) : 0,
+      };
+    }, b64);
+    return { pngBuf, ...stats };
+  }
+
+  const defaultShot = await measureCanvasLuminance();
+  fs.writeFileSync(path.join(OUT, "procedural-light-default.png"), defaultShot.pngBuf);
+  console.log("LIGHT_DEFAULT_LUM:", defaultShot.meanLum, "NON_BG:", defaultShot.nonBgMeanLum);
+  // 85% of measured dev baseline (80.81) => 68.69 (vs main baseline 49.0)
+  assert(
+    defaultShot.meanLum >= 68,
+    `Expected default greeble mean luminance >= 68, got ${defaultShot.meanLum}`,
+  );
+
+  const elevationInput = page.locator(".pi-root #pi-light-elevation");
+  if (!(await elevationInput.isVisible().catch(() => false))) {
+    await page.locator('.pi-root .dv-tab[data-tab-panel-id="camera"]').first().click();
+    await page.waitForTimeout(250);
+  }
+  await elevationInput.waitFor({ state: "visible", timeout: 8000 });
+  await elevationInput.fill("15");
+  await elevationInput.dispatchEvent("input");
+  await elevationInput.dispatchEvent("change");
+  await page.locator(".pi-root button", { hasText: /^Top$/ }).first().click();
   await page.waitForTimeout(600);
+  const topShot = await measureCanvasLuminance();
+  fs.writeFileSync(path.join(OUT, "procedural-light-top.png"), topShot.pngBuf);
+  console.log("LIGHT_TOP_LUM:", topShot.meanLum, "NON_BG:", topShot.nonBgMeanLum);
+  assert(
+    !defaultShot.pngBuf.equals(topShot.pngBuf),
+    "Expected canvas to change after changing light elevation and clicking Top view",
+  );
+  await page.locator(".pi-root button", { hasText: "Reset view" }).first().click();
+  await page.waitForTimeout(250);
+  await page.locator('.pi-root .dv-tab[data-tab-panel-id="surface"]').first().click();
+  await page.waitForTimeout(250);
 
   // Find the Surface select in procedural-image
   const surfaceSelect = page.locator("#pi-surface");
@@ -85,6 +161,156 @@ try {
     assert.equal(await reliefSelect.inputValue(), mode);
   }
   console.log("KLEIN_RELIEF_MODES_VERIFIED: true");
+
+  // A2. Langton's ant pattern: runs steps, renders non-uniform canvas, save screenshot
+  await surfaceSelect.selectOption("plane");
+  await page.waitForTimeout(250);
+  const patternSelect = page.locator(".pi-root #pi-pattern");
+  if (!(await patternSelect.isVisible().catch(() => false))) {
+    await page.locator('.pi-root .dv-tab[data-tab-panel-id="pattern"]').first().click();
+    await page.waitForTimeout(250);
+  }
+  await patternSelect.waitFor({ state: "visible", timeout: 8000 });
+  await patternSelect.selectOption("turmite");
+  await page.waitForTimeout(1800);
+  const turmiteNotes = await page.locator(".pi-root .pi-note").allTextContents();
+  const turmiteNote = turmiteNotes.find((t) => /step\s+\d+/.test(t)) ?? "";
+  console.log("TURMITE_NOTE:", turmiteNote);
+  const stepMatch = /step\s+(\d+)/.exec(turmiteNote);
+  assert(stepMatch && Number(stepMatch[1]) > 0, `Expected turmite steps > 0, got "${turmiteNote}"`);
+
+  async function countCanvasDistinctColors() {
+    const pngBuf = await page.locator(".pi-root canvas").first().screenshot();
+    const b64 = pngBuf.toString("base64");
+    return await page.evaluate(async (src) => {
+      const img = new Image();
+      await new Promise((resolve, reject) => {
+        img.onload = resolve;
+        img.onerror = reject;
+        img.src = `data:image/png;base64,${src}`;
+      });
+      const tmp = document.createElement("canvas");
+      tmp.width = 64;
+      tmp.height = 64;
+      const ctx = tmp.getContext("2d");
+      if (!ctx) return 0;
+      ctx.drawImage(img, 0, 0, 64, 64);
+      const data = ctx.getImageData(0, 0, 64, 64).data;
+      const colors = new Set();
+      for (let i = 0; i < data.length; i += 4) {
+        colors.add(`${data[i] >> 4},${data[i + 1] >> 4},${data[i + 2] >> 4}`);
+      }
+      return colors.size;
+    }, b64);
+  }
+
+  await page.screenshot({ path: path.join(OUT, "procedural-turmite-desktop.png") });
+  const turmiteDistinct = await countCanvasDistinctColors();
+  console.log("TURMITE_DISTINCT_COLORS:", turmiteDistinct);
+  assert(
+    turmiteDistinct > 1,
+    `Expected Langton's ant canvas to have >1 colour, got ${turmiteDistinct}`,
+  );
+
+  // A2b. Langton's ant as height casts visible shadows onto the plane
+  await page.locator(".pi-root #pi-as").selectOption("height");
+  await page.locator(".pi-root #pi-grid").selectOption("64");
+  const turmiteAnts = page.locator(".pi-root #pi-ants");
+  await turmiteAnts.fill("4");
+  await turmiteAnts.dispatchEvent("input");
+  await turmiteAnts.dispatchEvent("change");
+  const turmiteRate = page.locator(".pi-root #pi-rate");
+  await turmiteRate.fill("2000");
+  await turmiteRate.dispatchEvent("input");
+  await turmiteRate.dispatchEvent("change");
+  const turmiteAmount = page.locator(".pi-root #pi-amount");
+  await turmiteAmount.fill("160");
+  await turmiteAmount.dispatchEvent("input");
+  await turmiteAmount.dispatchEvent("change");
+  await page.waitForTimeout(1200);
+
+  await page.locator('.pi-root .dv-tab[data-tab-panel-id="surface"]').first().click();
+  await page.waitForTimeout(200);
+  await page.locator(".pi-root #pi-running").uncheck();
+  await page.waitForTimeout(800);
+
+  await page.locator('.pi-root .dv-tab[data-tab-panel-id="camera"]').first().click();
+  await page.waitForTimeout(200);
+  await elevationInput.fill("25");
+  await elevationInput.dispatchEvent("input");
+  await elevationInput.dispatchEvent("change");
+  await page.waitForTimeout(400);
+
+  const reliefOnBuf = await page.locator(".pi-root canvas").first().screenshot();
+  fs.writeFileSync(path.join(OUT, "procedural-relief-shadows-on.png"), reliefOnBuf);
+  await page.locator(".pi-root #pi-light-shadows").uncheck();
+  await page.waitForTimeout(400);
+  const reliefOffBuf = await page.locator(".pi-root canvas").first().screenshot();
+  fs.writeFileSync(path.join(OUT, "procedural-relief-shadows-off.png"), reliefOffBuf);
+
+  const shadowDiff = await page.evaluate(
+    async ([a, b]) => {
+      const load = (src) =>
+        new Promise((resolve, reject) => {
+          const img = new Image();
+          img.onload = () => resolve(img);
+          img.onerror = reject;
+          img.src = `data:image/png;base64,${src}`;
+        });
+      const [ia, ib] = await Promise.all([load(a), load(b)]);
+      const tmp = document.createElement("canvas");
+      tmp.width = ia.width;
+      tmp.height = ia.height;
+      const ctx = tmp.getContext("2d");
+      if (!ctx) return { count: 0, px: 0, pct: 0 };
+      ctx.drawImage(ia, 0, 0);
+      const da = ctx.getImageData(0, 0, tmp.width, tmp.height).data;
+      ctx.drawImage(ib, 0, 0);
+      const db = ctx.getImageData(0, 0, tmp.width, tmp.height).data;
+      let count = 0;
+      const px = tmp.width * tmp.height;
+      for (let i = 0; i < da.length; i += 4) {
+        const la = 0.2126 * da[i] + 0.7152 * da[i + 1] + 0.0722 * da[i + 2];
+        const lb = 0.2126 * db[i] + 0.7152 * db[i + 1] + 0.0722 * db[i + 2];
+        if (Math.abs(la - lb) > 8) count++;
+      }
+      return { count, px, pct: +((count / px) * 100).toFixed(2) };
+    },
+    [reliefOnBuf.toString("base64"), reliefOffBuf.toString("base64")],
+  );
+  console.log("RELIEF_SHADOW_DIFF_PX:", JSON.stringify(shadowDiff));
+  assert(
+    shadowDiff.count >= shadowDiff.px * 0.005,
+    `Expected >= 0.5% pixels to differ with relief shadows toggled, got ${shadowDiff.count}/${shadowDiff.px} (${shadowDiff.pct}%)`,
+  );
+
+  // Restore shadows, clock, and colour mode for subsequent checks
+  await page.locator(".pi-root #pi-light-shadows").check();
+  await page.locator('.pi-root .dv-tab[data-tab-panel-id="surface"]').first().click();
+  await page.waitForTimeout(200);
+  await page.locator(".pi-root #pi-running").check();
+  await page.locator('.pi-root .dv-tab[data-tab-panel-id="pattern"]').first().click();
+  await page.waitForTimeout(200);
+  await page.locator(".pi-root #pi-as").selectOption("colour");
+  await page.waitForTimeout(200);
+
+  // A3. Fractals pattern: renders Mandelbrot, note shows zoom, non-uniform canvas, save screenshot
+  await patternSelect.selectOption("fractals");
+  await page.waitForTimeout(1200);
+  const fractalNotes = await page.locator(".pi-root .pi-note").allTextContents();
+  const fractalNote = fractalNotes.find((t) => /zoom/i.test(t)) ?? "";
+  console.log("FRACTAL_NOTE:", fractalNote);
+  assert(
+    /Mandelbrot/i.test(fractalNote),
+    `Expected fractal note to mention Mandelbrot, got "${fractalNote}"`,
+  );
+  await page.screenshot({ path: path.join(OUT, "procedural-fractals-desktop.png") });
+  const fractalDistinct = await countCanvasDistinctColors();
+  console.log("FRACTAL_DISTINCT_COLORS:", fractalDistinct);
+  assert(
+    fractalDistinct > 4,
+    `Expected Fractals canvas to have >4 colours, got ${fractalDistinct}`,
+  );
 
   // Wait for App.tsx's debounced save (400ms) to flush before editing localStorage
   // so beforeunload does not overwrite our injected webview panel on reload.

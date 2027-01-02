@@ -3,10 +3,10 @@ import WheelzPanel, { wheelzDefaults, type WheelzParams } from "./WheelzPanel.ts
 
 const manifest: PanelManifest<WheelzParams> = {
   id: "wheelz",
-  title: "wheelz",
+  title: "audio player",
   component: WheelzPanel,
   description:
-    "1st-gen wireframe scroll-wheel and compact audio player that streams from the local wheelz server (/__wheelz) or plays built-in tones and local audio files straight into rmix-BAE over the shared host Web Audio bus and OSC.",
+    "Simple audio player for built-in harmonic test tones, local audio files, and streams from the local audio server :2002, with a live hostAudio visualizer and nested Dockview routing controls feeding rmix-BAE.",
   accent: "#f59e0b",
   glyph: "◎",
   companions: ["rmix-bae"],
@@ -18,7 +18,7 @@ const manifest: PanelManifest<WheelzParams> = {
       {
         address: "/exo/panel/*/playing",
         args: ["bool"],
-        description: "Toggle or set wheelz playback state.",
+        description: "Toggle or set audio playback state.",
       },
       {
         address: "/exo/panel/*/volume",
@@ -36,9 +36,9 @@ const manifest: PanelManifest<WheelzParams> = {
         description: "Toggle local speaker monitor output.",
       },
       {
-        address: "/exo/panel/*/view",
-        args: ["string"],
-        description: "Switch between 'full' wheel and 'compact' strip views.",
+        address: "/exo/panel/*/loop",
+        args: ["bool"],
+        description: "Toggle repeat loop on the active track.",
       },
       {
         address: "/exo/panel/*/audioChannel",
@@ -58,7 +58,7 @@ const manifest: PanelManifest<WheelzParams> = {
       {
         address: "/exo/panel/*/trackIndex",
         args: ["int"],
-        description: "Select track or book by zero-based index.",
+        description: "Select track or item by zero-based index.",
       },
       {
         address: "/exo/panel/*/position",

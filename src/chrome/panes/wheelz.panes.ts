@@ -1,4 +1,5 @@
-// Panes for wheelz. Params from WheelzPanel.tsx (WheelzParams).
+// Nested Dockview control pane for the audio player (`component: "wheelz"`).
+// Params from WheelzPanel.tsx (WheelzParams).
 
 import type { PanelPane } from "../../panel-manifest.ts";
 import { registerPanes } from "../panes-registry.ts";
@@ -8,21 +9,11 @@ export const wheelzPanes: PanelPane[] = [
     id: "player",
     kind: "pane",
     icon: "◎",
-    label: "player",
-    tooltip: "Chassis layout and host brane audio routing",
+    label: "Controls",
+    tooltip: "Audio bus routing, brane send gain, speaker monitor, and loop",
     body: {
       layout: "grid",
       cells: [
-        {
-          type: "segmented",
-          param: "view",
-          label: "view",
-          tooltip: "Switch between the full scroll wheel and the compact strip",
-          options: [
-            { value: "full", label: "Full wheel" },
-            { value: "compact", label: "Compact view" },
-          ],
-        },
         {
           type: "segmented",
           param: "audioChannel",
@@ -50,13 +41,19 @@ export const wheelzPanes: PanelPane[] = [
           tooltip: "Local speaker monitor volume",
           min: 0,
           max: 1,
-          step: 0.02,
+          step: 0.01,
         },
         {
           type: "toggle",
           param: "monitor",
           label: "monitor",
-          tooltip: "Also play audio out of local speakers while driving rmix-BAE",
+          tooltip: "Play audio out of local speakers while driving rmix-BAE",
+        },
+        {
+          type: "toggle",
+          param: "loop",
+          label: "loop",
+          tooltip: "Repeat the active track when playback reaches the end",
         },
       ],
     },

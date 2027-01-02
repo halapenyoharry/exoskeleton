@@ -35,23 +35,6 @@ import {
   spawnPanelInstance,
 } from "../persistence/default-layout.ts";
 
-const BUNDLE_VIEW_COMPONENT_IDS = new Set([
-  "text-viewer",
-  "json-tree",
-  "json-graph",
-  "json-cytoscape",
-  "json-graph3d",
-  "json-circles",
-  "json-mass",
-  "json-dyadic",
-  "json-graph3d-inspect",
-  "json-attention",
-  "json-cosmos",
-  "json-containment",
-  "textual-graph",
-  "pipeline-graph",
-]);
-
 export function createBundleDrawerDriver(getApi: () => DockviewApi | null): BundleDrawerDriver {
   let served: ServedBundleEntry[] = [];
   let servedStarted = false;
@@ -146,7 +129,7 @@ export function createBundleDrawerDriver(getApi: () => DockviewApi | null): Bund
     },
     viewComponents: () =>
       panelRegistry
-        .filter((entry) => BUNDLE_VIEW_COMPONENT_IDS.has(entry.id) && isPanelSupported(entry))
+        .filter((entry) => entry.bundleView === true && isPanelSupported(entry))
         .map((entry) => ({ id: entry.id, title: entry.title ?? entry.id })),
     setPaneClosedEdges: (panelId, edgeIds) => {
       const closedEdges = [...edgeIds];

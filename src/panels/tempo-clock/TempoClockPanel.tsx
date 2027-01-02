@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
+import { registerSoundNode, updateSoundNode } from "../../audio/signal-registry.ts";
 import { sendOsc } from "../../osc";
 import "./TempoClockPanel.css";
 
@@ -12,14 +13,45 @@ export interface TempoClockParams {
 }
 
 export default function TempoClockPanel(props: IDockviewPanelProps<TempoClockParams>) {
+  const { api } = props;
+  const panelId = api.id;
   const [bpm, setBpm] = useState<number>(props.params?.bpm ?? 120);
   const [playing, setPlaying] = useState<boolean>(props.params?.playing ?? false);
   const [beat, setBeat] = useState<number>(0);
+  const stateRef = useRef({ bpm, playing });
+  stateRef.current = { bpm, playing };
+
+  // Sync external parameter updates (for example from Signal Patch Bay).
+  useEffect(() => {
+    const extBpm = props.params?.bpm;
+    if (typeof extBpm === "number" && Number.isFinite(extBpm) && extBpm >= 20 && extBpm <= 300) {
+      setBpm((prev) => (prev === extBpm ? prev : extBpm));
+    }
+    const extPlaying = props.params?.playing;
+    if (typeof extPlaying === "boolean") {
+      setPlaying((prev) => (prev === extPlaying ? prev : extPlaying));
+    }
+  }, [props.params?.bpm, props.params?.playing]);
 
   // Persist BPM + playing to panel params so they survive a reload.
   useEffect(() => {
-    props.api.updateParameters({ bpm, playing });
-  }, [bpm, playing, props.api]);
+    api.updateParameters({ bpm, playing });
+  }, [bpm, playing, api]);
+
+  // Register in shared signal-registry.ts for live patchbay discovery.
+  useEffect(() => {
+    return registerSoundNode({
+      panelId,
+      kind: "tempo-clock",
+      title: "tempo",
+      params: stateRef.current,
+      updateParams: (patch) => api.updateParameters(patch),
+    });
+  }, [panelId, api]);
+
+  useEffect(() => {
+    updateSoundNode(panelId, { params: { bpm, playing } });
+  }, [panelId, bpm, playing]);
 
   // Tick timer: runs at PPQ * BPM / 60 Hz while playing.
   // setInterval drift is acceptable for OSC — receivers tolerate jitter,

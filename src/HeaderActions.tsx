@@ -1,24 +1,20 @@
 import { useEffect, useState } from "react";
 import type { IDockviewHeaderActionsProps } from "dockview-react";
-import { spawnPanelInstance } from "./persistence/default-layout";
+import { spawnPanelInstance } from "./persistence/layout-engine";
 import { DOCUMENT_EDGE_ID } from "./persistence/document-edge";
-import { emitPanelMenu, getPanelMenu, registerPanelMenu } from "./panel-menu";
+import { emitPanelMenu, getPanelMenu } from "./panel-menu";
 import { getPanes } from "./chrome/panes-registry";
 import { resolveComponentKey } from "./ColoredTab";
-import { getPanesVisibility, subscribePanesVisibility } from "./panes-visibility";
+import {
+  getPanelControlsState,
+  getPanesVisibility,
+  subscribePanesVisibility,
+} from "./panes-visibility";
 import { PanelMenuButton, panelHasMenuCell } from "./PanelMenuButton";
-import editorManifest from "./panels/editor.manifest";
-import webviewManifest from "./panels/webview.manifest";
-import dyadicManifest from "./panels/json-dyadic/manifest";
-import "./chrome/panes";
+import { useShellConfig } from "./shell/shell-config";
 import "./HeaderActions.css";
 
 export { closeBackClosers } from "./PanelMenuButton";
-
-// Manifests whose declared `menu` shows in the ≡ menu.
-for (const m of [editorManifest, webviewManifest, dyadicManifest]) {
-  registerPanelMenu(m.id, m.menu);
-}
 
 /**
  * leftHeaderActionsComponent — renders right after the tabs, for the
@@ -36,11 +32,24 @@ export function LeftHeaderActions(props: IDockviewHeaderActionsProps) {
   const id = active.id;
   const key = resolveComponentKey(id) ?? id;
   const panes = getPanes(key);
-  const showMenu = !!getPanelMenu(key) && !panelHasMenuCell(panes);
+  const controlsState = getPanelControlsState(id);
+  const panesVis = controlsState
+    ? {
+        visible: controlsState.visible,
+        show: () => {
+          if (!controlsState.visible) controlsState.toggleAll();
+        },
+      }
+    : getPanesVisibility(id);
+  const controlsHidden = !!panesVis && !panesVis.visible;
+  const menuPane = panes?.find((p) => p.body?.cells.some((c) => c.type === "menu"));
+  const menuPaneHidden =
+    controlsHidden ||
+    (!!menuPane && !!controlsState?.sections?.some((s) => s.id === menuPane.id && !s.visible));
+  const showMenu = !!getPanelMenu(key) && (!panelHasMenuCell(panes) || menuPaneHidden);
   const paneActions = (panes ?? []).filter((p) => p.kind === "action");
   const isDocEdge = props.group.id === DOCUMENT_EDGE_ID || props.group.api.location.type === "edge";
-  const panesVis = getPanesVisibility(id);
-  const showRestore = !!panesVis && !panesVis.visible;
+  const showRestore = controlsHidden;
   if (!showMenu && paneActions.length === 0 && !showRestore) return null;
 
   return (
@@ -60,7 +69,7 @@ export function LeftHeaderActions(props: IDockviewHeaderActionsProps) {
           className="header-btn header-btn--icon"
           aria-label="Show controls"
           title="Show controls"
-          onClick={() => panesVis!.show()}
+          onClick={() => panesVis?.show()}
         >
           ▤
         </button>
@@ -89,6 +98,7 @@ export function LeftHeaderActions(props: IDockviewHeaderActionsProps) {
  *   - ⨯ close-group: closes every panel in this group at once.
  */
 export function RightHeaderActions(props: IDockviewHeaderActionsProps) {
+  const shellConfig = useShellConfig();
   const [maximized, setMaximized] = useState(() => props.group.api.isMaximized());
   useEffect(() => {
     const sync = () => setMaximized(props.group.api.isMaximized());
@@ -109,10 +119,15 @@ export function RightHeaderActions(props: IDockviewHeaderActionsProps) {
     const active = props.activePanel;
     if (!active) return;
     const component = active.view.contentComponent;
-    spawnPanelInstance(props.containerApi, component, {
-      params: active.params as Record<string, unknown> | undefined,
-      referenceGroup: props.group.id,
-    });
+    spawnPanelInstance(
+      props.containerApi,
+      component,
+      {
+        params: active.params as Record<string, unknown> | undefined,
+        referenceGroup: props.group.id,
+      },
+      shellConfig,
+    );
   }
   function closeGroup() {
     [...props.panels].forEach((p) => {

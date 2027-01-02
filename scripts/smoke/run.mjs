@@ -7,11 +7,22 @@ const port = process.env.PORT ?? process.argv[2] ?? "3807";
 
 const scripts = [
   "smoke-bundles-editor-phone.mjs",
+  "smoke-tab-context-menu.mjs",
+  "smoke-tab-hover.mjs",
+  "smoke-controls-panels.mjs",
   "smoke-procedural-webview.mjs",
   "smoke-rmix-bae.mjs",
   "smoke-wheelz-rmix.mjs",
+  "smoke-synth.mjs",
+  "smoke-instrument.mjs",
+  "smoke-expressive-player.mjs",
+  "smoke-clip-sequencer.mjs",
+  "smoke-sound-suite.mjs",
   "smoke-pipeline-graph.mjs",
   "smoke-settings-preferences.mjs",
+  "smoke-shell.mjs",
+  "smoke-import-workspace.mjs",
+  "smoke-share-links.mjs",
 ];
 
 function runOne(script) {

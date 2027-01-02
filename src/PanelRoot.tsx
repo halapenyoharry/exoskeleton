@@ -11,7 +11,6 @@ import type { IDockviewPanelProps } from "dockview-react";
 import { resolveComponentKey } from "./ColoredTab";
 import { PanelPanes } from "./PanelPanes";
 import { DOCUMENT_EDGE_ID } from "./persistence/document-edge";
-import "./chrome/panes";
 import { getPanes } from "./chrome/panes-registry";
 
 interface PanelErrorBoundaryProps {
@@ -137,6 +136,7 @@ export function PanelRoot({
   children,
   style,
   hasPanes,
+  panelVisible,
 }: {
   accent?: string;
   className?: string;
@@ -144,11 +144,13 @@ export function PanelRoot({
   style?: CSSProperties;
   /** true when the panel declares panes (its inline toolbar is hidden by CSS). */
   hasPanes?: boolean;
+  panelVisible?: boolean;
 }) {
   return (
     <div
       className={className ? `panel-pad ${className}` : "panel-pad"}
       data-has-panes={hasPanes ? "true" : undefined}
+      data-panel-visible={panelVisible === undefined ? undefined : panelVisible ? "true" : "false"}
       style={{ "--panel-accent": accent ?? "transparent", ...style } as CSSProperties}
     >
       {children}
@@ -161,7 +163,7 @@ export function PanelRoot({
  * wrapped version to put in the Dockview `components` map. The wrapper
  * forwards all props transparently, wraps the component in a
  * `PanelErrorBoundary`, and — when the panel declares panes — hosts it
- * inside a Splitview whose top cell is the Paneview of those panes.
+ * inside a nested Dockview of control panels (`PanelPanes`).
  */
 export function exoPanel<P extends Record<string, any>>(
   Component: ComponentType<IDockviewPanelProps<P>>,
@@ -173,22 +175,30 @@ export function exoPanel<P extends Record<string, any>>(
     const hasPanes = !!panes && panes.some((p) => p.kind === "pane");
     // In the document edge (vertical tab strip on the left) the title also
     // reads at the top of the content; follow group moves and renames.
-    const [inEdge, setInEdge] = useState(() => props.api.group.id === DOCUMENT_EDGE_ID);
+    const [inEdge, setInEdge] = useState(
+      () => props.api.group.id === DOCUMENT_EDGE_ID || props.api.location?.type === "edge",
+    );
     const [title, setTitle] = useState(() => props.api.title ?? props.api.id);
+    const [panelVisible, setPanelVisible] = useState(() => props.api.isVisible);
     useEffect(() => {
-      const d1 = props.api.onDidGroupChange(() =>
-        setInEdge(props.api.group.id === DOCUMENT_EDGE_ID),
-      );
-      const d2 = props.api.onDidTitleChange((e) => setTitle(e.title));
+      const syncEdge = () =>
+        setInEdge(props.api.group.id === DOCUMENT_EDGE_ID || props.api.location?.type === "edge");
+      setPanelVisible(props.api.isVisible);
+      const d1 = props.api.onDidGroupChange(syncEdge);
+      const d2 = props.api.onDidLocationChange?.(syncEdge);
+      const d3 = props.api.onDidTitleChange((e) => setTitle(e.title));
+      const d4 = props.api.onDidVisibilityChange((e) => setPanelVisible(e.isVisible));
       return () => {
         d1.dispose();
-        d2.dispose();
+        d2?.dispose();
+        d3.dispose();
+        d4.dispose();
       };
     }, [props.api]);
     const content = <Component {...props} />;
     return (
       <PanelErrorBoundary panelTitle={title} accent={accent} onClose={() => props.api.close()}>
-        <PanelRoot accent={accent} hasPanes={hasPanes}>
+        <PanelRoot accent={accent} hasPanes={hasPanes} panelVisible={panelVisible}>
           {hasPanes || inEdge ? (
             <PanelPanes
               panelId={props.api.id}

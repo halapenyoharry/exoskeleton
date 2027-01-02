@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { appStorage } from "../../persistence/app-storage";
+import { useShellConfig } from "../../shell/shell-config";
 import {
   isStatusBarEnabled,
   normalizeTextSizePx,
@@ -27,6 +28,7 @@ export default function SettingsReadableView(
   props: Partial<IDockviewPanelProps> & { shown: boolean },
 ) {
   const { api, containerApi, shown } = props;
+  const storage = useShellConfig().storage ?? appStorage;
   const m = useMenuActions();
   const [saved, setSaved] = useState<AppStateV8 | null | undefined>(undefined);
   const [now, setNow] = useState(() => Date.now());
@@ -36,11 +38,11 @@ export default function SettingsReadableView(
 
   const load = useCallback(async () => {
     const mine = ++seq.current;
-    const state = await appStorage.load();
+    const state = await storage.load();
     if (mine !== seq.current) return; // a newer read, or unmounted
     setSaved(state);
     setNow(Date.now());
-  }, []);
+  }, [storage]);
 
   const loadSoon = useCallback(() => {
     clearTimeout(timer.current);

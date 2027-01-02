@@ -1,20 +1,19 @@
 import type { IDockviewPanelProps } from "dockview-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import PanelPicker from "../PanelPicker";
-import pkg from "../../package.json";
+import { useShellConfig } from "../shell/shell-config";
 import { useMenuActions } from "./menu-context";
 import "./MenuPanel.css";
-
-const REPO_URL = "https://github.com/halapenyoharry/exoskeleton";
 
 const inTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 /**
- * Menu panel — lives in a Dockview floating group, toggled by the ⊞ button.
+ * Menu panel — lives in a Dockview edge group, toggled by the left edge tab.
  * Add panel, workspaces, export/import, reset, and About.
  */
 export default function MenuPanel(_props: IDockviewPanelProps) {
   const m = useMenuActions();
+  const { appInfo, documentTab } = useShellConfig();
   if (!m) return null;
 
   return (
@@ -64,23 +63,28 @@ export default function MenuPanel(_props: IDockviewPanelProps) {
             <button type="button" className="menu-row" onClick={m.importWorkspace}>
               Import
             </button>
-          </div>
-        </section>
-
-        <section className="menu-section">
-          <div className="menu-list">
-            <button
-              type="button"
-              className="menu-row"
-              onClick={m.toggleDocument}
-              aria-pressed={m.isDocumentOpen()}
-              title="The loaded document — edit, switch, or load from the Library (⌘J)"
-            >
-              <span className="menu-row-label">Document</span>
-              <span className="menu-row-mark">{m.isDocumentOpen() ? "●" : "○"}</span>
+            <button type="button" className="menu-row" onClick={m.shareWorkspace}>
+              Share This Workspace
             </button>
           </div>
         </section>
+
+        {documentTab !== null && (
+          <section className="menu-section">
+            <div className="menu-list">
+              <button
+                type="button"
+                className="menu-row"
+                onClick={m.toggleDocument}
+                aria-pressed={m.isDocumentOpen()}
+                title="The loaded document — edit, switch, or load from the Library (⌘J)"
+              >
+                <span className="menu-row-label">{documentTab.menuLabel ?? "Document"}</span>
+                <span className="menu-row-mark">{m.isDocumentOpen() ? "●" : "○"}</span>
+              </button>
+            </div>
+          </section>
+        )}
 
         <section className="menu-section">
           <h3 className="menu-heading">Add panel</h3>
@@ -120,25 +124,28 @@ export default function MenuPanel(_props: IDockviewPanelProps) {
         <section className="menu-section menu-about">
           <h3 className="menu-heading">About</h3>
           <div className="menu-about-line">
-            {pkg.name} <span className="menu-dim">v{pkg.version}</span>
+            {appInfo.name}
+            {appInfo.version && <span className="menu-dim"> v{appInfo.version}</span>}
           </div>
-          <a
-            className="menu-row menu-link"
-            href={REPO_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={(e) => {
-              if (inTauri()) {
-                e.preventDefault();
-                openUrl(REPO_URL).catch((err) =>
-                  console.error("[exoskeleton] openUrl failed:", err),
-                );
-              }
-            }}
-          >
-            Source on GitHub
-          </a>
-          <div className="menu-dim">License: AGPL-3.0-or-later</div>
+          {appInfo.repoUrl && (
+            <a
+              className="menu-row menu-link"
+              href={appInfo.repoUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => {
+                if (inTauri()) {
+                  e.preventDefault();
+                  openUrl(appInfo.repoUrl!).catch((err) =>
+                    console.error("[exoskeleton] openUrl failed:", err),
+                  );
+                }
+              }}
+            >
+              Source on GitHub
+            </a>
+          )}
+          {appInfo.license && <div className="menu-dim">License: {appInfo.license}</div>}
         </section>
       </div>
     </div>

@@ -113,10 +113,44 @@ test("phone layouts match preferred one-column arrangements", () => {
     { id: "json-graph3d-inspect", reference: "text-viewer", direction: "below" },
   ]);
   assert.deepStrictEqual(resolvePresetPlacements("av-lab", "phone"), [
-    { id: "tempo-clock", direction: "right", size: 140 },
-    { id: "piano", reference: "tempo-clock", direction: "below" },
-    { id: "scope", reference: "piano", direction: "below" },
+    { id: "tempo-clock", direction: "right" },
+    { id: "clip-sequencer", reference: "tempo-clock", direction: "within" },
+    { id: "expressive-player", reference: "tempo-clock", direction: "within" },
+    { id: "synth", reference: "tempo-clock", direction: "within" },
+    { id: "instrument", reference: "tempo-clock", direction: "within" },
+    { id: "rmix-bae", reference: "tempo-clock", direction: "within" },
+    { id: "scope", reference: "tempo-clock", direction: "within" },
+    { id: "signal-patchbay", reference: "tempo-clock", direction: "within" },
   ]);
+  const soundSuite = presets.find((p) => p.id === "av-lab");
+  assert.strictEqual(soundSuite?.name, "Sound Suite");
+  assert.deepStrictEqual(soundSuite?.panelIds, [
+    "tempo-clock",
+    "clip-sequencer",
+    "expressive-player",
+    "synth",
+    "instrument",
+    "rmix-bae",
+    "scope",
+    "signal-patchbay",
+  ]);
+  assert.deepStrictEqual(
+    resolvePresetPlacements("av-lab", "desktop")?.map((p) => [
+      p.id,
+      p.reference ?? null,
+      p.direction,
+    ]),
+    [
+      ["tempo-clock", null, "right"],
+      ["expressive-player", "tempo-clock", "right"],
+      ["rmix-bae", "expressive-player", "right"],
+      ["signal-patchbay", "tempo-clock", "below"],
+      ["clip-sequencer", "expressive-player", "within"],
+      ["synth", "expressive-player", "below"],
+      ["instrument", "synth", "within"],
+      ["scope", "rmix-bae", "below"],
+    ],
+  );
   assert.deepStrictEqual(resolvePresetPlacements("procedural-lab", "phone"), [
     { id: "procedural-image", direction: "right" },
   ]);
@@ -294,7 +328,16 @@ test("VITE_WEB_DEFAULT_PRESET still overrides the first-visit web preset when se
 
     const api = createFakeDockviewApi();
     buildDefaultLayout(api, { web: true, phone: false });
-    assert.deepStrictEqual(api.gridPanelIds(), ["piano", "scope", "tempo-clock"]);
+    assert.deepStrictEqual(api.gridPanelIds(), [
+      "tempo-clock",
+      "expressive-player",
+      "rmix-bae",
+      "signal-patchbay",
+      "clip-sequencer",
+      "synth",
+      "instrument",
+      "scope",
+    ]);
 
     process.env.VITE_WEB_DEFAULT_PRESET = "blank";
     assert.strictEqual(defaultPresetId(true), "blank");
