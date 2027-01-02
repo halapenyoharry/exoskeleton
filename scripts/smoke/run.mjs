@@ -22,6 +22,7 @@ const scripts = [
   "smoke-settings-preferences.mjs",
   "smoke-shell.mjs",
   "smoke-import-workspace.mjs",
+  "smoke-share-links.mjs",
 ];
 
 function runOne(script) {

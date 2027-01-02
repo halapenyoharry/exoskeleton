@@ -47,6 +47,7 @@ export interface ExpressivePlayerParams {
   maxMidi: number;
   glide: number;
   monitor: boolean;
+  octaveOffset: number;
 }
 
 export const DEFAULT_EXPRESSIVE_PLAYER_PARAMS: ExpressivePlayerParams = {
@@ -58,6 +59,7 @@ export const DEFAULT_EXPRESSIVE_PLAYER_PARAMS: ExpressivePlayerParams = {
   maxMidi: 72,
   glide: 0.08,
   monitor: true,
+  octaveOffset: 0,
 };
 
 const NOTE_NAMES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
@@ -129,6 +131,10 @@ export function normalizePlayerParams(
     glide:
       typeof p.glide === "number" && Number.isFinite(p.glide) ? clampRange(p.glide, 0, 1) : d.glide,
     monitor: p.monitor !== undefined ? Boolean(p.monitor) : d.monitor,
+    octaveOffset:
+      typeof p.octaveOffset === "number" && Number.isFinite(p.octaveOffset)
+        ? Math.round(clampRange(p.octaveOffset, -3, 3))
+        : d.octaveOffset,
   };
 }
 

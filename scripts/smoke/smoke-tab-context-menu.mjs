@@ -119,6 +119,7 @@ try {
     "Switch bundle: Menu Probe",
     "Unplug bundle",
     "Duplicate",
+    "Share This Panel",
     "Copy OSC address",
   ]) {
     assert(

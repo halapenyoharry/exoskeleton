@@ -63,6 +63,9 @@ export default function MenuPanel(_props: IDockviewPanelProps) {
             <button type="button" className="menu-row" onClick={m.importWorkspace}>
               Import
             </button>
+            <button type="button" className="menu-row" onClick={m.shareWorkspace}>
+              Share This Workspace
+            </button>
           </div>
         </section>
 

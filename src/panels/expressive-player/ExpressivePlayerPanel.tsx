@@ -71,9 +71,14 @@ export default function ExpressivePlayerPanel(
   const heldKeysRef = useRef<Map<string, ActiveKeyVoice>>(new Map());
   const prevDestinationRef = useRef<PlayerDestination>(params.destination);
 
-  const [octaveOffset, setOctaveOffset] = useState(0);
-  const octaveRef = useRef(0);
+  const [octaveOffset, setOctaveOffset] = useState(params.octaveOffset);
+  const octaveRef = useRef(params.octaveOffset);
   octaveRef.current = octaveOffset;
+
+  useEffect(() => {
+    setOctaveOffset((prev) => (prev === params.octaveOffset ? prev : params.octaveOffset));
+    octaveRef.current = params.octaveOffset;
+  }, [params.octaveOffset]);
 
   const [cursors, setCursors] = useState<CursorVisual[]>([]);
   const [heldKeyCount, setHeldKeyCount] = useState(0);
@@ -419,6 +424,7 @@ export default function ExpressivePlayerPanel(
         const nextOct = stepOctaveOffset(octaveRef.current, k === "z" ? -1 : 1);
         octaveRef.current = nextOct;
         setOctaveOffset(nextOct);
+        api.updateParameters({ octaveOffset: nextOct });
         return;
       }
 
@@ -597,9 +603,10 @@ export default function ExpressivePlayerPanel(
       const next = stepOctaveOffset(octaveRef.current, delta);
       octaveRef.current = next;
       setOctaveOffset(next);
+      api.updateParameters({ octaveOffset: next });
       stageRef.current?.focus({ preventScroll: true });
     },
-    [releaseAllKeys],
+    [api, releaseAllKeys],
   );
 
   return (

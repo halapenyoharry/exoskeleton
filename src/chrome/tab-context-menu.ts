@@ -156,6 +156,7 @@ export interface TabContextMenuDeps {
     "listBundles" | "listPaneBindings" | "rewirePane" | "disconnectPane"
   > | null;
   duplicatePanel: (panel: IDockviewPanel) => void;
+  sharePanel?: (panel: IDockviewPanel) => void;
   copyText?: (text: string) => Promise<void> | void;
   isPhone?: boolean;
   getControlsInfo?: (panelId: string) => PanelControlsInfo | undefined;
@@ -453,6 +454,13 @@ export function buildTabContextMenuItems(
     label: "Duplicate",
     action: () => deps.duplicatePanel(panel),
   });
+  if (deps.sharePanel) {
+    const sharePanel = deps.sharePanel;
+    items.push({
+      label: "Share This Panel",
+      action: () => sharePanel(panel),
+    });
+  }
   items.push(copyOscItem);
 
   return items;

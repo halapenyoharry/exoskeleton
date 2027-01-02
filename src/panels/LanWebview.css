@@ -33,3 +33,53 @@
 .exo-phone .webview-note {
   font-size: 12px;
 }
+
+.webview-consent {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 20px;
+  text-align: center;
+  background: var(--xo-bg, #0a0e27);
+  color: var(--xo-fg, #e6edf3);
+}
+
+.webview-consent__title {
+  margin: 0;
+  font-size: 14px;
+  opacity: 0.8;
+}
+
+.webview-consent__url {
+  margin: 0;
+  max-width: min(640px, 100%);
+  padding: 8px 12px;
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 13px;
+  word-break: break-all;
+  border: 1px solid var(--xo-line, rgba(255, 255, 255, 0.16));
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.webview-consent__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.webview-consent__load {
+  min-height: 36px;
+  padding: 6px 14px;
+  font: inherit;
+  color: var(--xo-fg, #e6edf3);
+  background: color-mix(in srgb, var(--panel-accent, #6dffaa) 24%, transparent);
+  border: 1px solid color-mix(in srgb, var(--panel-accent, #6dffaa) 55%, transparent);
+  border-radius: 8px;
+  cursor: pointer;
+}

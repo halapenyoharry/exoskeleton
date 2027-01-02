@@ -34,12 +34,20 @@ import {
 import { publishDescription, withdrawDescription } from "../../osc/described.ts";
 import { subscribeOsc, type OscArg } from "../../osc/index.ts";
 import { registerPanelControls, updatePanelControls } from "../../panes-visibility.ts";
+import { registerShareCompactor, registerSharePreparer } from "../../persistence/share-flush.ts";
 import { copyText, errorText } from "../../utils/file-io.ts";
 import { openRecipe, recipeName, recipeText, savePng, saveRecipe } from "./export.ts";
 import type { Dial } from "./generator.ts";
 import { conform } from "./generator.ts";
 import { type Applied, DEFAULT_PATTERN, findPattern, patterns, patternValues } from "./patterns.ts";
-import { defaultRecipe, type Layer, newLayer, type Recipe, tidy } from "./recipe.ts";
+import {
+  compactRecipeForShare,
+  defaultRecipe,
+  type Layer,
+  newLayer,
+  type Recipe,
+  tidy,
+} from "./recipe.ts";
 import { hasFlipJoin, type OneSidedRelief } from "./relief-geometry.ts";
 import { createStage, type Stage, type ViewPreset } from "./stage.ts";
 import { findSurface, surfaces } from "./surfaces.ts";
@@ -56,6 +64,15 @@ export interface ProceduralImageParams {
 }
 
 export const proceduralImageDefaults: ProceduralImageParams = {};
+
+registerShareCompactor("procedural-image", (params) => {
+  const out: Record<string, unknown> = { ...params };
+  if (out.controlsVisible === true) delete out.controlsVisible;
+  if (out.recipe && typeof out.recipe === "object") {
+    out.recipe = compactRecipeForShare(tidy(out.recipe));
+  }
+  return out;
+});
 
 const AMOUNT: Record<Applied, { label: string; max: number }> = {
   colour: { label: "Opacity", max: 100 },
@@ -1069,6 +1086,8 @@ export default function ProceduralImagePanel(props: IDockviewPanelProps<Procedur
       const next = stage.notes();
       setNotes((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
     }, 500);
+    const warnings = stage.replayWarnings();
+    if (warnings.length > 0) setNote(warnings.join(" "));
     return () => {
       window.clearInterval(ticker);
       observer.disconnect();
@@ -1500,6 +1519,31 @@ export default function ProceduralImagePanel(props: IDockviewPanelProps<Procedur
       window.clearTimeout(layoutTimerRef.current);
     };
   }, []);
+
+  // Flush debounced inner Dockview layout + live stage camera/light/replay snapshot before sharing.
+  useEffect(() => {
+    return registerSharePreparer(api.id, () => {
+      window.clearTimeout(layoutTimerRef.current);
+      const dock = innerApiRef.current;
+      if (
+        dock &&
+        controlsVisibleRef.current &&
+        PI_CONTROL_IDS.some((id) => Boolean(dock.getPanel(id)))
+      ) {
+        layoutRef.current = dock.toJSON();
+      }
+      const snapshot = stageRef.current?.capture(recipeRef.current) ?? recipeRef.current;
+      recipeRef.current = snapshot;
+      api.updateParameters({
+        recipe: snapshot,
+        selected:
+          snapshot.layers.find((l) => l.key === selected)?.key ??
+          snapshot.layers[snapshot.layers.length - 1]?.key,
+        layout: layoutRef.current,
+        controlsVisible: controlsVisibleRef.current,
+      });
+    });
+  }, [api, selected]);
 
   useEffect(() => {
     const unregister = registerPanelControls(api.id, {

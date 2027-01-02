@@ -84,6 +84,20 @@ import { createDebounce } from "../utils/debounce";
 import { errorText, inTauri, saveTextFile } from "../utils/file-io";
 import { isWebRuntime, type LayoutPreset } from "../persistence/presets";
 import { isSameOriginPath, upsertImportedWorkspace } from "../persistence/import-workspace";
+import { markSharedWebviewPending } from "../persistence/share-context";
+import { compactWithRegisteredCompactor, flushSharePreparers } from "../persistence/share-flush";
+import {
+  buildSinglePanelWorkspace,
+  decodeShareLink,
+  encodeShareLink,
+  findPrivateDependencies,
+  insertNewWorkspace,
+  isShareHash,
+  SHARE_LINK_WARN_LENGTH,
+  type PrivateDependencyWarning,
+} from "../persistence/share-link";
+import { getPanelControlsState, subscribePanesVisibility } from "../panes-visibility";
+import { copyTextToClipboard } from "../chrome/tab-context-menu";
 import { parseWorkspaceDocument, serializeWorkspaceDocument } from "../persistence/workspace-file";
 import {
   ShellConfigContext,
@@ -310,6 +324,60 @@ export function ExoskeletonShell({
   const [appState, setAppState] = useState<AppStateV8 | null | undefined>(undefined);
   const appStateRef = useRef<AppStateV8 | null>(null);
 
+  type ShareNoticeState =
+    | { kind: "info"; message: string }
+    | { kind: "error"; message: string }
+    | { kind: "over-limit"; message: string; workspace: Workspace }
+    | {
+        kind: "confirm-private";
+        message: string;
+        warnings: PrivateDependencyWarning[];
+        proceed: () => void;
+      };
+
+  interface SharedPanelViewState {
+    workspace: Workspace;
+    panelId: string;
+    componentKey: string;
+    title: string;
+    params: Record<string, unknown>;
+  }
+
+  const [shareNotice, setShareNotice] = useState<ShareNoticeState | null>(null);
+  const [sharedPanelView, setSharedPanelView] = useState<SharedPanelViewState | null>(null);
+  const [, bumpControls] = useState(0);
+  const sharedApiRef = useRef<DockviewApi | null>(null);
+  const noticeTimerRef = useRef<number>(0);
+
+  useEffect(() => subscribePanesVisibility(() => bumpControls((n) => n + 1)), []);
+  useEffect(() => () => window.clearTimeout(noticeTimerRef.current), []);
+
+  function showShareInfo(message: string) {
+    window.clearTimeout(noticeTimerRef.current);
+    setShareNotice({ kind: "info", message });
+    noticeTimerRef.current = window.setTimeout(() => {
+      setShareNotice((cur) => (cur?.kind === "info" && cur.message === message ? null : cur));
+    }, 5000);
+  }
+
+  function clearShareHash() {
+    if (typeof window === "undefined") return;
+    if (!isShareHash(window.location.hash)) return;
+    const url = new URL(window.location.href);
+    url.hash = "";
+    window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+  }
+
+  function markWebviewsInWorkspace(ws: Workspace) {
+    const check = (layout: Workspace["layout"] | undefined) => {
+      for (const [id, panel] of Object.entries(layout?.panels ?? {})) {
+        if (panel?.contentComponent === "webview") markSharedWebviewPending(id);
+      }
+    };
+    check(ws.layout);
+    check(ws.mobileLayout);
+  }
+
   useEffect(() => {
     if (appState !== undefined) {
       appStateRef.current = appState;
@@ -407,6 +475,84 @@ export function ExoskeletonShell({
     };
   }, [save]);
 
+  const applyShareHash = async (
+    hash: string,
+    loaded: AppStateV8 | null,
+    isCancelled?: () => boolean,
+  ): Promise<{ state: AppStateV8 | null; enteredPanelMode: boolean }> => {
+    try {
+      const decoded = await decodeShareLink(hash, {
+        knownPanels: new Set(Object.keys(components)),
+      });
+      if (isCancelled?.()) return { state: loaded, enteredPanelMode: false };
+      if (decoded.kind === "panel") {
+        const entries = Object.entries(decoded.workspace.layout?.panels ?? {});
+        const [panelId, panelData] = entries[0];
+        const compKey = String(panelData.contentComponent ?? panelId);
+        if (compKey === "webview") markSharedWebviewPending(panelId);
+        const rawParams =
+          panelData.params && typeof panelData.params === "object"
+            ? { ...(panelData.params as Record<string, unknown>) }
+            : {};
+        // Controls start closed in single-panel share mode.
+        rawParams.controlsVisible = false;
+        setSharedPanelView({
+          workspace: decoded.workspace,
+          panelId,
+          componentKey: compKey,
+          title: typeof panelData.title === "string" ? panelData.title : compKey,
+          params: rawParams,
+        });
+        return { state: loaded, enteredPanelMode: true };
+      }
+      // Full workspace share: always arrives as a brand-new workspace id so existing work is never overwritten.
+      markWebviewsInWorkspace(decoded.workspace);
+      const next = insertNewWorkspace(loaded, decoded.workspace);
+      await storage.save(next);
+      clearShareHash();
+      if (decoded.droppedPanels.length > 0) {
+        showShareInfo(
+          `Opened shared workspace "${decoded.workspace.name}" as a new workspace (${decoded.droppedPanels.length} unknown panel${decoded.droppedPanels.length === 1 ? "" : "s"} skipped).`,
+        );
+      } else {
+        showShareInfo(`Opened shared workspace "${decoded.workspace.name}" as a new workspace.`);
+      }
+      return { state: next, enteredPanelMode: false };
+    } catch (err) {
+      clearShareHash();
+      setShareNotice({
+        kind: "error",
+        message: `${err instanceof Error ? err.message : "That share link could not be opened."} Your saved workspaces were left untouched.`,
+      });
+      return { state: loaded, enteredPanelMode: false };
+    }
+  };
+  const applyShareHashRef = useRef(applyShareHash);
+  applyShareHashRef.current = applyShareHash;
+
+  useEffect(() => {
+    const onHashChange = () => {
+      if (!isShareHash(window.location.hash)) return;
+      void (async () => {
+        const current = (await storage.load()) ?? appStateRef.current;
+        const res = await applyShareHashRef.current(window.location.hash, current);
+        if (res.enteredPanelMode) return;
+        if (res.state && res.state !== current) {
+          save.cancel();
+          appStateRef.current = res.state;
+          setSharedPanelView(null);
+          setAppState(res.state);
+          const activeWs = getActiveWorkspace(res.state);
+          if (mainApiRef.current && activeWs) {
+            applyWs(mainApiRef.current, activeWs, res.state.version, res.state.preferences);
+          }
+        }
+      })();
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, [storage, save]);
+
   useEffect(() => {
     let cancelled = false;
 
@@ -448,6 +594,16 @@ export function ExoskeletonShell({
           } finally {
             stripImportParam();
           }
+        }
+      }
+
+      if (typeof window !== "undefined" && isShareHash(window.location.hash)) {
+        const res = await applyShareHashRef.current(window.location.hash, loaded, () => cancelled);
+        if (cancelled) return;
+        loaded = res.state;
+        if (res.enteredPanelMode) {
+          setAppState(loaded);
+          return;
         }
       }
 
@@ -962,6 +1118,163 @@ export function ExoskeletonShell({
     }
   }
 
+  function buildDefaultsByComponent(): Record<string, Record<string, unknown>> {
+    const out: Record<string, Record<string, unknown>> = {};
+    for (const entry of runtimeConfigRef.current.registry) {
+      if (entry.params && typeof entry.params === "object") {
+        out[entry.id] = entry.params as Record<string, unknown>;
+      }
+    }
+    return out;
+  }
+
+  function buildBundleIdsByPanel(): Record<string, string | undefined> {
+    const out: Record<string, string | undefined> = {};
+    for (const b of bundleDrawerDriver?.listPaneBindings() ?? []) {
+      out[b.panelId] = b.bundleId;
+    }
+    return out;
+  }
+
+  async function finalizeShare(kind: "workspace" | "panel", ws: Workspace, title: string) {
+    try {
+      const encoded = await encodeShareLink(ws, {
+        kind,
+        origin: window.location.origin,
+        pathname: window.location.pathname,
+        defaultsByComponent: buildDefaultsByComponent(),
+        compactParams: compactWithRegisteredCompactor,
+        resolveComponentKey,
+      });
+
+      const useShareSheet =
+        (isPhoneWidth() || window.matchMedia?.("(pointer: coarse)").matches) &&
+        typeof navigator !== "undefined" &&
+        typeof navigator.share === "function";
+
+      if (useShareSheet) {
+        try {
+          await navigator.share({ title, url: encoded.url });
+          if (encoded.overLimit) {
+            setShareNotice({
+              kind: "over-limit",
+              message: `Shared link is ${encoded.length.toLocaleString()} characters (over ${SHARE_LINK_WARN_LENGTH.toLocaleString()}). Some apps cut off long links, so you can also export it as .exo.json.`,
+              workspace: ws,
+            });
+          } else {
+            showShareInfo(`Shared link (${encoded.length.toLocaleString()} characters).`);
+          }
+          return;
+        } catch (err) {
+          if (err instanceof Error && err.name === "AbortError") return;
+          // Fall through to clipboard copy if share sheet rejects.
+        }
+      }
+
+      await copyTextToClipboard(encoded.url);
+      if (encoded.overLimit) {
+        setShareNotice({
+          kind: "over-limit",
+          message: `Copied share link (${encoded.length.toLocaleString()} characters). That is over ${SHARE_LINK_WARN_LENGTH.toLocaleString()} characters, so some apps may cut it off. Consider exporting .exo.json instead.`,
+          workspace: ws,
+        });
+      } else {
+        showShareInfo(`Copied share link (${encoded.length.toLocaleString()} characters).`);
+      }
+    } catch (err) {
+      setShareNotice({
+        kind: "error",
+        message: `Could not build share link: ${errorText(err)}`,
+      });
+    }
+  }
+
+  function triggerShareWithWarningCheck(kind: "workspace" | "panel", ws: Workspace, title: string) {
+    const warnings = findPrivateDependencies(ws, {
+      resolveComponentKey,
+      bundleIdsByPanel: buildBundleIdsByPanel(),
+    });
+    if (warnings.length === 0) {
+      void finalizeShare(kind, ws, title);
+      return;
+    }
+    setShareNotice({
+      kind: "confirm-private",
+      message: "The other person will not see everything in this link:",
+      warnings,
+      proceed: () => {
+        setShareNotice(null);
+        void finalizeShare(kind, ws, title);
+      },
+    });
+  }
+
+  function handleShareWorkspace() {
+    if (!appState) return;
+    flushSharePreparers();
+    const live = liveState();
+    closeMenu();
+    const activeWs = getActiveWorkspace(live ?? appState);
+    triggerShareWithWarningCheck("workspace", activeWs, activeWs.name);
+  }
+
+  function handleSharePanel(panel: IDockviewPanel) {
+    flushSharePreparers(panel.id);
+    const live = liveState();
+    const activeWs = live ? getActiveWorkspace(live) : null;
+    const serializedPanel = activeWs?.layout?.panels?.[panel.id];
+    const componentKey =
+      (serializedPanel?.contentComponent as string | undefined) ||
+      panel.view?.contentComponent ||
+      resolveComponentKey(panel.id) ||
+      panel.id;
+    const params =
+      (serializedPanel?.params as Record<string, unknown> | undefined) ??
+      ((panel.params ?? {}) as Record<string, unknown>);
+    const singleWs = buildSinglePanelWorkspace({
+      id: panel.id,
+      contentComponent: componentKey,
+      title: panel.title || componentKey,
+      params,
+    });
+    triggerShareWithWarningCheck("panel", singleWs, panel.title || componentKey);
+  }
+
+  async function handleExportSpecificWorkspace(ws: Workspace) {
+    const jsonStr = serializeWorkspaceDocument(ws);
+    const safeName = ws.name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    try {
+      await saveTextFile(jsonStr, `${safeName || "workspace"}.exo.json`, [
+        { name: "Exoskeleton workspace", extensions: ["json"] },
+      ]);
+      setShareNotice(null);
+    } catch (err) {
+      setShareNotice({
+        kind: "error",
+        message: `Failed to export workspace: ${errorText(err)}`,
+      });
+    }
+  }
+
+  async function openSharedPanelInFullApp() {
+    if (!sharedPanelView) return;
+    flushSharePreparers(sharedPanelView.panelId);
+    const loaded = (await storage.load()) ?? appStateRef.current;
+    // Strip the runtime forced controlsVisible: false override so normal controls open in full app.
+    const ws = structuredClone(sharedPanelView.workspace);
+    const p = ws.layout?.panels?.[sharedPanelView.panelId];
+    if (p?.params && "controlsVisible" in p.params) {
+      delete (p.params as Record<string, unknown>).controlsVisible;
+    }
+    const next = insertNewWorkspace(loaded, ws);
+    await storage.save(next);
+    appStateRef.current = next;
+    clearShareHash();
+    setSharedPanelView(null);
+    setAppState(next);
+    showShareInfo(`Opened "${sharedPanelView.title}" as a new workspace.`);
+  }
+
   async function handleExportWorkspace() {
     if (!appState) return;
     const live = liveState();
@@ -1053,6 +1366,7 @@ export function ExoskeletonShell({
       handleOpenWorkspaceInNewWindow(id, { stopPropagation() {} } as React.MouseEvent),
     exportWorkspace: handleExportWorkspace,
     importWorkspace: handleImportWorkspace,
+    shareWorkspace: handleShareWorkspace,
     resetLayout: () => {
       const api = mainApiRef.current;
       if (!api) return;
@@ -1153,6 +1467,99 @@ export function ExoskeletonShell({
     );
   }
 
+  const renderShareNotice = () => {
+    if (!shareNotice) return null;
+    const cls = `exo-share-notice${shareNotice.kind === "error" ? " exo-share-notice--error" : shareNotice.kind === "over-limit" || shareNotice.kind === "confirm-private" ? " exo-share-notice--warn" : ""}`;
+    return (
+      <div className={cls} role={shareNotice.kind === "error" ? "alert" : "status"}>
+        <p className="exo-share-notice__msg">{shareNotice.message}</p>
+        {shareNotice.kind === "confirm-private" && (
+          <ul className="exo-share-notice__list">
+            {shareNotice.warnings.map((w) => (
+              <li key={`${w.panelId}:${w.reason}`}>
+                <strong>{w.label}:</strong> {w.reason}
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="exo-share-notice__actions">
+          {shareNotice.kind === "confirm-private" && (
+            <button
+              type="button"
+              className="exo-share-notice__btn exo-share-notice__btn--primary"
+              onClick={shareNotice.proceed}
+            >
+              Copy link anyway
+            </button>
+          )}
+          {shareNotice.kind === "over-limit" && (
+            <button
+              type="button"
+              className="exo-share-notice__btn exo-share-notice__btn--primary"
+              onClick={() => void handleExportSpecificWorkspace(shareNotice.workspace)}
+            >
+              Export .exo.json
+            </button>
+          )}
+          <button
+            type="button"
+            className="exo-share-notice__btn"
+            onClick={() => setShareNotice(null)}
+          >
+            {shareNotice.kind === "confirm-private" ? "Cancel" : "Dismiss"}
+          </button>
+        </div>
+      </div>
+    );
+  };
+
+  if (sharedPanelView) {
+    const controlsState = getPanelControlsState(sharedPanelView.panelId);
+    return (
+      <ShellConfigContext.Provider value={runtimeConfig}>
+        <BundleDrawerContext.Provider value={bundleDrawerDriver}>
+          <div className={`app-frame exo-shared-panel${phone ? " exo-phone" : ""}`}>
+            <DockviewReact
+              key={`${sharedPanelView.workspace.id}:${sharedPanelView.panelId}`}
+              components={components as Record<string, FunctionComponent<IDockviewPanelProps>>}
+              theme={themeGithubDark}
+              hideBorders
+              onReady={(e: DockviewReadyEvent) => {
+                sharedApiRef.current = e.api;
+                const p = e.api.addPanel({
+                  id: sharedPanelView.panelId,
+                  component: sharedPanelView.componentKey,
+                  title: sharedPanelView.title,
+                  params: sharedPanelView.params,
+                });
+                p.group.header.hidden = true;
+              }}
+            />
+            <div className="exo-shared-panel-bar">
+              {controlsState && (
+                <button
+                  type="button"
+                  className="exo-shared-panel-btn"
+                  onClick={() => controlsState.toggleAll()}
+                >
+                  {controlsState.visible ? "Hide controls" : "Controls"}
+                </button>
+              )}
+              <button
+                type="button"
+                className="exo-shared-panel-btn"
+                onClick={() => void openSharedPanelInFullApp()}
+              >
+                Open in Exoskeleton
+              </button>
+            </div>
+            {renderShareNotice()}
+          </div>
+        </BundleDrawerContext.Provider>
+      </ShellConfigContext.Provider>
+    );
+  }
+
   return (
     <ShellConfigContext.Provider value={runtimeConfig}>
       <MenuContext.Provider value={menuActions}>
@@ -1171,6 +1578,7 @@ export function ExoskeletonShell({
                 buildTabContextMenuItems(params, {
                   bundleDrawerDriver,
                   duplicatePanel: (panel) => duplicatePanelFromMenu(params.api, panel),
+                  sharePanel: (panel) => handleSharePanel(panel),
                   resolveComponentKey,
                   getDefaultBundleId,
                   registry: runtimeConfigRef.current.registry,
@@ -1191,6 +1599,7 @@ export function ExoskeletonShell({
                   ⌬
                 </button>
               )}
+            {renderShareNotice()}
           </div>
         </BundleDrawerContext.Provider>
       </MenuContext.Provider>

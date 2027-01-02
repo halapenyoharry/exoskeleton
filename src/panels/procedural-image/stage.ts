@@ -55,6 +55,10 @@ export interface Stage {
   resize(width: number, height: number): void;
   /** A hidden tab draws nothing. */
   setVisible(visible: boolean): void;
+  /** Snapshot live camera orbit, light, drifted dial values, and step-by-step replay metadata. */
+  capture(recipe: Recipe): Recipe;
+  /** Plain warnings if any layer's replay was too long and started from step 0. */
+  replayWarnings(): string[];
   /** One line per layer that has something to say (a count, a generation). */
   notes(): Record<string, string>;
   png(): string;
@@ -738,7 +742,12 @@ export function createStage(
           had.layer = layer;
         } else {
           had?.source.dispose();
-          const source = findPattern(layer.pattern).open(layer.values, joins, proportion(next));
+          const source = findPattern(layer.pattern).open(
+            layer.values,
+            joins,
+            proportion(next),
+            layer.replay,
+          );
           live.set(layer.key, { layer, source, seen: -1 });
         }
       }
@@ -816,6 +825,35 @@ export function createStage(
         last = 0;
         frameHandle = requestAnimationFrame(frame);
       }
+    },
+    capture(current) {
+      const orbit = readOrbit();
+      const layers = current.layers.map((layer) => {
+        const item = live.get(layer.key);
+        if (!item) return layer;
+        const extraValues = item.source.snapshotValues?.();
+        const replay = item.source.snapshot?.();
+        const nextValues = extraValues ? { ...layer.values, ...extraValues } : layer.values;
+        return {
+          ...layer,
+          values: nextValues,
+          ...(replay ? { replay } : { replay: undefined }),
+        };
+      });
+      return {
+        ...current,
+        light: { ...lightState },
+        camera: { ...current.camera, orbit },
+        layers,
+      };
+    },
+    replayWarnings() {
+      const out: string[] = [];
+      for (const item of live.values()) {
+        const w = item.source.replayWarning?.();
+        if (w) out.push(w);
+      }
+      return out;
     },
     notes() {
       const out: Record<string, string> = {};

@@ -12,13 +12,39 @@
 // edge carries its place as pi:order. Keys of this panel's own are prefixed
 // "pi:"; the edge category and predicate use the i2t keys.
 import type { DialValue } from "./generator.ts";
-import { type Applied, DEFAULT_PATTERN, findPattern, patterns, patternValues } from "./patterns.ts";
+import {
+  type Applied,
+  DEFAULT_PATTERN,
+  findPattern,
+  patternDefaults,
+  patterns,
+  patternValues,
+} from "./patterns.ts";
 import {
   DEFAULT_ONE_SIDED_RELIEF,
   isOneSidedRelief,
   type OneSidedRelief,
 } from "./relief-geometry.ts";
 import { DEFAULT_SURFACE, findSurface } from "./surfaces.ts";
+
+export interface TurmiteReplay {
+  kind: "turmite";
+  steps: number;
+  starts: Array<{ i: number; j: number; dir: 0 | 1 | 2 | 3; atStep?: number }>;
+}
+
+export interface LifeReplay {
+  kind: "life";
+  generation: number;
+  stamps?: Array<{
+    at: number;
+    kind: "glider" | "ship" | "rpent" | "blob";
+    i: number;
+    j: number;
+  }>;
+}
+
+export type LayerReplay = TurmiteReplay | LifeReplay;
 
 export interface Layer {
   /** Stable within one recipe. */
@@ -29,6 +55,8 @@ export interface Layer {
   amount: number;
   on: boolean;
   values: Record<string, DialValue>;
+  /** Optional step-by-step replay metadata (never the cell grid). */
+  replay?: LayerReplay;
 }
 
 export interface LightSettings {
@@ -178,6 +206,129 @@ function tidyCamera(raw: unknown): CameraSettings {
   };
 }
 
+function tidyReplay(raw: unknown, patternId: string): LayerReplay | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const rec = raw as {
+    kind?: unknown;
+    steps?: unknown;
+    starts?: unknown;
+    generation?: unknown;
+    stamps?: unknown;
+  };
+  if (rec.kind === "turmite" && patternId === "turmite") {
+    const steps = Number(rec.steps);
+    if (!Number.isFinite(steps) || steps < 0) return undefined;
+    const rawStarts = Array.isArray(rec.starts) ? rec.starts : [];
+    const starts = rawStarts
+      .slice(0, 64)
+      .map((s) => {
+        if (!s || typeof s !== "object") return null;
+        const sr = s as { i?: unknown; j?: unknown; dir?: unknown; atStep?: unknown };
+        const i = Number(sr.i);
+        const j = Number(sr.j);
+        const dir = Number(sr.dir);
+        if (!Number.isFinite(i) || !Number.isFinite(j) || !Number.isFinite(dir)) return null;
+        const atStep = Number(sr.atStep);
+        return {
+          i: Math.max(0, Math.floor(i)),
+          j: Math.max(0, Math.floor(j)),
+          dir: (((Math.floor(dir) % 4) + 4) % 4) as 0 | 1 | 2 | 3,
+          ...(Number.isFinite(atStep) && atStep > 0 ? { atStep: Math.floor(atStep) } : {}),
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+    if (steps === 0 && starts.length <= 1) return undefined;
+    return { kind: "turmite", steps: Math.floor(steps), starts };
+  }
+  if (rec.kind === "life" && patternId === "life") {
+    const generation = Number(rec.generation);
+    if (!Number.isFinite(generation) || generation < 0) return undefined;
+    const validKinds = new Set(["glider", "ship", "rpent", "blob"]);
+    const rawStamps = Array.isArray(rec.stamps) ? rec.stamps : [];
+    const stamps = rawStamps
+      .slice(0, 256)
+      .map((s) => {
+        if (!s || typeof s !== "object") return null;
+        const sr = s as { at?: unknown; kind?: unknown; i?: unknown; j?: unknown };
+        const at = Number(sr.at);
+        const i = Number(sr.i);
+        const j = Number(sr.j);
+        if (
+          !Number.isFinite(at) ||
+          at < 0 ||
+          typeof sr.kind !== "string" ||
+          !validKinds.has(sr.kind) ||
+          !Number.isFinite(i) ||
+          !Number.isFinite(j)
+        ) {
+          return null;
+        }
+        return {
+          at: Math.floor(at),
+          kind: sr.kind as "glider" | "ship" | "rpent" | "blob",
+          i: Math.floor(i),
+          j: Math.floor(j),
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+    if (generation === 0 && stamps.length === 0) return undefined;
+    return {
+      kind: "life",
+      generation: Math.floor(generation),
+      ...(stamps.length > 0 ? { stamps } : {}),
+    };
+  }
+  return undefined;
+}
+
+/** Compact a procedural-image recipe by omitting every field equal to its default. */
+export function compactRecipeForShare(recipe: Recipe): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (recipe.surface !== DEFAULT_SURFACE) out.surface = recipe.surface;
+  if (recipe.turning) out.turning = true;
+  if (recipe.inside) out.inside = true;
+  if (recipe.oneSidedRelief !== DEFAULT_ONE_SIDED_RELIEF) {
+    out.oneSidedRelief = recipe.oneSidedRelief;
+  }
+  if (!recipe.running) out.running = false;
+  if (recipe.speed !== 1) out.speed = recipe.speed;
+
+  const light: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(recipe.light)) {
+    if (v !== DEFAULT_LIGHT[k as keyof LightSettings]) light[k] = v;
+  }
+  if (Object.keys(light).length > 0) out.light = light;
+
+  const camera: Record<string, unknown> = {};
+  if (recipe.camera.fov !== DEFAULT_CAMERA.fov) camera.fov = recipe.camera.fov;
+  if (recipe.camera.exposure !== DEFAULT_CAMERA.exposure) camera.exposure = recipe.camera.exposure;
+  if (recipe.camera.turnSpeed !== DEFAULT_CAMERA.turnSpeed)
+    camera.turnSpeed = recipe.camera.turnSpeed;
+  if (recipe.camera.orbit) camera.orbit = recipe.camera.orbit;
+  if (Object.keys(camera).length > 0) out.camera = camera;
+
+  out.layers = recipe.layers.map((layer) => {
+    const pattern = findPattern(layer.pattern);
+    const defs = patternDefaults(pattern);
+    const values: Record<string, DialValue> = {};
+    for (const [k, v] of Object.entries(layer.values)) {
+      if (v !== defs[k]) values[k] = v;
+    }
+    const compactLayer: Record<string, unknown> = {
+      key: layer.key,
+      pattern: layer.pattern,
+    };
+    if (layer.as !== pattern.applies[0]) compactLayer.as = layer.as;
+    if (layer.amount !== 100) compactLayer.amount = layer.amount;
+    if (!layer.on) compactLayer.on = false;
+    if (Object.keys(values).length > 0) compactLayer.values = values;
+    if (layer.replay) compactLayer.replay = layer.replay;
+    return compactLayer;
+  });
+
+  return out;
+}
+
 /** Make anything that claims to be a recipe safe to use: unknown surfaces
  *  and patterns fall back, values are checked against their dials. */
 export function tidy(raw: unknown): Recipe {
@@ -190,6 +341,7 @@ export function tidy(raw: unknown): Recipe {
     let key = typeof item.key === "string" && item.key ? item.key : newKey();
     if (seen.has(key)) key = newKey();
     seen.add(key);
+    const replay = tidyReplay(item.replay, pattern.id);
     layers.push({
       key,
       pattern: pattern.id,
@@ -197,6 +349,7 @@ export function tidy(raw: unknown): Recipe {
       amount: clamp(item.amount, 0, 200, 100),
       on: item.on !== false,
       values: patternValues(pattern, item.values),
+      ...(replay ? { replay } : {}),
     });
   }
   return {
@@ -264,6 +417,7 @@ export function toHypergraph(recipe: Recipe, title = "procedural image"): Recipe
         "pi:pattern": pattern.id,
         "pi:pattern_version": pattern.version,
         "pi:values": layer.values,
+        ...(layer.replay ? { "pi:replay": layer.replay } : {}),
       },
     });
     const edge = `layer:${layer.key}`;
@@ -328,6 +482,7 @@ export function fromHypergraph(doc: unknown): Recipe {
         amount: edge.attrs["pi:amount"],
         on: edge.attrs["pi:on"],
         values: attrs?.["pi:values"],
+        ...(attrs?.["pi:replay"] ? { replay: attrs["pi:replay"] } : {}),
       };
     });
   const clock = (g.metadata["pi:clock"] ?? {}) as { running?: boolean; speed?: number };

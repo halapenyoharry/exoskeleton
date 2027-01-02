@@ -1,6 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { IDockviewPanelProps } from "dockview-react";
+import { clearSharedWebviewPending, isSharedWebviewPending } from "../persistence/share-context";
+import { registerSharePreparer } from "../persistence/share-flush";
 import { normalizeWebviewUrl } from "./webview-url";
 import "./LanWebview.css";
 
@@ -20,8 +22,23 @@ export default function LanWebview(props: IDockviewPanelProps<LanWebviewParams>)
   const initialLoadedUrl = normalizeWebviewUrl(initialRawUrl) ?? FALLBACK_URL;
   const [url, setUrl] = useState(initialRawUrl);
   const [loadedUrl, setLoadedUrl] = useState(initialLoadedUrl);
+  const [awaitingTap, setAwaitingTap] = useState(() => isSharedWebviewPending(props.api.id));
   const [urlError, setUrlError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+
+  // Flush any valid typed URL before sharing so the link matches what is on screen.
+  useEffect(() => {
+    return registerSharePreparer(props.api.id, () => {
+      const normalized = normalizeWebviewUrl(url);
+      if (normalized) props.api.updateParameters({ url: normalized });
+    });
+  }, [props.api, url]);
+
+  function loadNow() {
+    clearSharedWebviewPending(props.api.id);
+    setAwaitingTap(false);
+    setReloadKey((k) => k + 1);
+  }
 
   function go() {
     const normalized = normalizeWebviewUrl(url);
@@ -32,6 +49,8 @@ export default function LanWebview(props: IDockviewPanelProps<LanWebviewParams>)
     setUrlError(null);
     setUrl(normalized);
     setLoadedUrl(normalized);
+    clearSharedWebviewPending(props.api.id);
+    setAwaitingTap(false);
     setReloadKey((k) => k + 1);
     // Write the new URL back into params so it'll be saved with the layout.
     props.api.updateParameters({ url: normalized });
@@ -89,13 +108,28 @@ export default function LanWebview(props: IDockviewPanelProps<LanWebviewParams>)
           "Many sites refuse to be shown inside another page — use Open beside to view them."}
       </div>
       <div className="panel-body">
-        <iframe
-          key={reloadKey}
-          className="webview-frame"
-          src={loadedUrl}
-          title="webview"
-          allow="clipboard-write; fullscreen"
-        />
+        {awaitingTap ? (
+          <section className="webview-consent" aria-label="Confirm shared web address">
+            <p className="webview-consent__title">Shared link wants to load:</p>
+            <p className="webview-consent__url">{loadedUrl}</p>
+            <div className="webview-consent__actions">
+              <button type="button" className="webview-consent__load" onClick={loadNow}>
+                Load this address
+              </button>
+              <button type="button" className="webview-open-beside" onClick={openBeside}>
+                Open beside
+              </button>
+            </div>
+          </section>
+        ) : (
+          <iframe
+            key={reloadKey}
+            className="webview-frame"
+            src={loadedUrl}
+            title="webview"
+            allow="clipboard-write; fullscreen"
+          />
+        )}
       </div>
     </>
   );

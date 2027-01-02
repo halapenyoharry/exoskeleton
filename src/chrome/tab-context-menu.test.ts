@@ -188,6 +188,28 @@ test("phone mode omits float and popout", () => {
   assert.equal(labels.includes("maximize"), true);
 });
 
+test("Share This Panel appears on grid tabs when wired and calls sharePanel", () => {
+  const env = makeMockEnv({
+    panels: [{ id: "editor", component: "editor" }],
+  });
+  let sharedId: string | null = null;
+  const items = buildTabContextMenuItems(
+    env.paramsFor(0),
+    makeDeps({
+      isPhone: false,
+      sharePanel: (panel) => {
+        sharedId = panel.id;
+      },
+    }),
+  );
+  const shareItem = items.find(
+    (i): i is ReactContextMenuItemConfig => typeof i === "object" && i.label === "Share This Panel",
+  );
+  assert.ok(shareItem);
+  shareItem.action?.();
+  assert.equal(sharedId, "editor");
+});
+
 test("uses built-in 'pin' when pinnedTabsService exists", () => {
   const env = makeMockEnv({
     panels: [{ id: "editor", component: "editor" }],

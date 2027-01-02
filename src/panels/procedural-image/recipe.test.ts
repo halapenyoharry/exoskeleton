@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { conform } from "./generator.ts";
 import { findPattern, patternDefaults, patterns } from "./patterns.ts";
 import {
+  compactRecipeForShare,
   DEFAULT_CAMERA,
   DEFAULT_LIGHT,
   defaultRecipe,
@@ -214,4 +215,26 @@ test("tidy clamps light and camera values and rejects malformed colour or orbit"
     camera: { orbit: { azimuth: Number.NaN, elevation: 20, distance: 10 } },
   });
   assert.equal(badOrbit.camera.orbit, null);
+});
+
+test("replay metadata round-trips through hypergraph and compactRecipeForShare omits defaults", () => {
+  const recipe = defaultRecipe();
+  recipe.surface = "mobius";
+  const layer = newLayer("turmite", "height");
+  layer.replay = {
+    kind: "turmite",
+    steps: 420,
+    starts: [{ i: 64, j: 32, dir: 0 }],
+  };
+  recipe.layers = [layer];
+  const g = toHypergraph(recipe);
+  assert.deepEqual(fromHypergraph(JSON.parse(JSON.stringify(g))), recipe);
+
+  const compact = compactRecipeForShare(recipe);
+  assert.equal(compact.surface, "mobius");
+  assert.equal("turning" in compact, false);
+  assert.equal("light" in compact, false);
+  assert.equal("camera" in compact, false);
+  const restored = tidy(compact);
+  assert.deepEqual(restored, recipe);
 });

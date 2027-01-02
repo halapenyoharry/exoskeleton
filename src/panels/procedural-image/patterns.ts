@@ -18,6 +18,7 @@ import { sketches } from "./generators/sketches/catalog.ts";
 import * as fractals from "./fractals.ts";
 import * as life from "./life.ts";
 import * as turmite from "./turmite.ts";
+import type { LayerReplay } from "./recipe.ts";
 import type { Joins } from "./surfaces.ts";
 
 export type Applied = "colour" | "height" | "parts";
@@ -52,6 +53,12 @@ export interface PatternSource {
   setJoins?(joins: Joins, proportion: number): void;
   /** The pointer touched the surface at (u, v). */
   touch?(u: number, v: number): void;
+  /** Step-by-step replay metadata (never the cell grid) for share links. */
+  snapshot?(): LayerReplay | undefined;
+  /** Current dial values that drifted interactively (e.g. fractal zoom/center). */
+  snapshotValues?(): Record<string, DialValue> | undefined;
+  /** Plain warning if a replay was too long and started from step 0. */
+  replayWarning?(): string | undefined;
   note?(): string;
   dispose(): void;
 }
@@ -64,7 +71,12 @@ export interface Pattern {
   applies: Applied[];
   /** Bumped when a change to the pattern's code changes what a recipe draws. */
   version: number;
-  open(values: Record<string, DialValue>, joins: Joins, proportion: number): PatternSource;
+  open(
+    values: Record<string, DialValue>,
+    joins: Joins,
+    proportion: number,
+    replay?: LayerReplay,
+  ): PatternSource;
 }
 
 export function patternDefaults(pattern: Pattern): Record<string, DialValue> {
@@ -321,7 +333,7 @@ const lifePattern: Pattern = {
     { id: "rpent", label: "Drop an R-pentomino", type: "trigger" },
     { id: "clear", label: "Clear", type: "trigger" },
   ],
-  open(initial, firstJoins, firstProportion) {
+  open(initial, firstJoins, firstProportion, initialReplay) {
     const values = { ...initial };
     let joins = firstJoins;
     let proportion = firstProportion;
@@ -331,6 +343,13 @@ const lifePattern: Pattern = {
     let count = 0;
     let last = -1;
     let dropped = 0;
+    let warning: string | undefined;
+    let stamps: Array<{
+      at: number;
+      kind: "glider" | "ship" | "rpent" | "blob";
+      i: number;
+      j: number;
+    }> = [];
 
     const paint = () => {
       const ctx = canvas.getContext("2d");
@@ -357,7 +376,7 @@ const lifePattern: Pattern = {
       ctx.putImageData(image, 0, 0);
       count++;
     };
-    const rebuild = () => {
+    const rebuild = (replay?: LayerReplay) => {
       // the dial counts cells along the longer way; the other way follows the
       // surface, so cells stay square on a strip as on a square
       const n = Number(values.grid);
@@ -368,6 +387,25 @@ const lifePattern: Pattern = {
       canvas.height = rows;
       table = life.neighbourTable(cols, rows, joins);
       life.randomize(grid, Number(values.seed), Number(values.fill) / 100);
+      stamps = [];
+      warning = undefined;
+      if (replay?.kind === "life") {
+        if (replay.generation > life.LIFE_MAX_REPLAY_GENERATIONS) {
+          warning = `Life replay was too long (${replay.generation.toLocaleString()} generations), so it started from the beginning.`;
+        } else {
+          const rule = (life.RULES[String(values.rule)] ?? life.RULES.life).rule;
+          const planned = [...(replay.stamps ?? [])].sort((a, b) => a.at - b.at);
+          stamps = planned.map((s) => ({ ...s }));
+          let idx = 0;
+          for (let gen = 0; gen <= replay.generation; gen++) {
+            while (idx < planned.length && planned[idx].at === gen) {
+              const s = planned[idx++];
+              life.stamp(grid, life.SHAPES[s.kind].cells, s.i, s.j, joins);
+            }
+            if (gen < replay.generation) life.step(grid, table, rule);
+          }
+        }
+      }
       paint();
     };
     const drop = (shape: keyof typeof life.SHAPES, howMany: number) => {
@@ -377,10 +415,18 @@ const lifePattern: Pattern = {
         const i = Math.floor(((dropped * 0.618034) % 1) * grid.cols);
         const j = Math.floor(((dropped * 0.754878) % 1) * grid.rows);
         life.stamp(grid, life.SHAPES[shape].cells, i, j, joins);
+        if (stamps.length < 256) {
+          stamps.push({
+            at: grid.generation,
+            kind: shape as "glider" | "ship" | "rpent" | "blob",
+            i,
+            j,
+          });
+        }
       }
       paint();
     };
-    rebuild();
+    rebuild(initialReplay);
 
     return {
       canvas,
@@ -395,6 +441,7 @@ const lifePattern: Pattern = {
         if (id === "scatter") rebuild();
         else if (id === "clear") {
           life.clear(grid);
+          stamps = [];
           paint();
         } else if (id === "gliders") drop("glider", 6);
         else if (id === "ships") drop("ship", 3);
@@ -423,9 +470,19 @@ const lifePattern: Pattern = {
         const i = Math.floor(u * grid.cols) - 1;
         const j = Math.floor(v * grid.rows) - 1;
         life.stamp(grid, life.SHAPES.blob.cells, i, j, joins);
+        if (stamps.length < 256) stamps.push({ at: grid.generation, kind: "blob", i, j });
         paint();
       },
-      note: () => `generation ${grid.generation} · ${life.population(grid)} alive`,
+      snapshot: () =>
+        grid.generation > 0 || stamps.length > 0
+          ? {
+              kind: "life",
+              generation: grid.generation,
+              ...(stamps.length > 0 ? { stamps: stamps.map((s) => ({ ...s })) } : {}),
+            }
+          : undefined,
+      replayWarning: () => warning,
+      note: () => warning ?? `generation ${grid.generation} · ${life.population(grid)} alive`,
       dispose() {},
     };
   },
@@ -482,7 +539,7 @@ const turmitePattern: Pattern = {
     { id: "restart", label: "Restart", type: "trigger" },
     { id: "clear", label: "Clear", type: "trigger" },
   ],
-  open(initial, firstJoins, firstProportion) {
+  open(initial, firstJoins, firstProportion, initialReplay) {
     const values = { ...initial };
     let joins = firstJoins;
     let proportion = firstProportion;
@@ -491,6 +548,7 @@ const turmitePattern: Pattern = {
     let count = 0;
     let last = -1;
     let activeRule = turmite.resolveRule(String(values.preset), String(values.rule));
+    let warning: string | undefined;
 
     const paint = () => {
       const ctx = canvas.getContext("2d");
@@ -518,7 +576,7 @@ const turmitePattern: Pattern = {
       count++;
     };
 
-    const rebuild = () => {
+    const rebuild = (replay?: LayerReplay) => {
       activeRule = turmite.resolveRule(String(values.preset), String(values.rule));
       const n = Number(values.grid);
       const cols = proportion >= 1 ? n : Math.max(8, Math.round(n * proportion));
@@ -526,12 +584,26 @@ const turmitePattern: Pattern = {
       field = turmite.makeField(cols, rows);
       canvas.width = cols;
       canvas.height = rows;
-      turmite.placeAnts(field, Number(values.ants));
+      warning = undefined;
+      if (replay?.kind === "turmite") {
+        const res = turmite.replayTurmiteField(
+          field,
+          activeRule,
+          joins,
+          replay.starts,
+          replay.steps,
+        );
+        if (res.capped) {
+          warning = `Replay was too long (${replay.steps.toLocaleString()} steps), so Langton's ant started from step 0.`;
+        }
+      } else {
+        turmite.placeAnts(field, Number(values.ants));
+      }
       last = -1;
       paint();
     };
 
-    rebuild();
+    rebuild(initialReplay);
 
     return {
       canvas,
@@ -565,7 +637,17 @@ const turmitePattern: Pattern = {
         turmite.addAntAt(field, u * field.cols, v * field.rows);
         paint();
       },
+      snapshot: () =>
+        field.steps > 0 || field.starts.length > Number(values.ants)
+          ? {
+              kind: "turmite",
+              steps: field.steps,
+              starts: field.starts.map((s) => ({ ...s })),
+            }
+          : undefined,
+      replayWarning: () => warning,
       note: () =>
+        warning ??
         `step ${field.steps} · ${field.ants.length} ${field.ants.length === 1 ? "walker" : "walkers"} · rule ${activeRule}`,
       dispose() {},
     };
@@ -768,6 +850,13 @@ const fractalPattern: Pattern = {
         activeZoom = Math.min(30, activeZoom + 1);
         renderNow();
       },
+      snapshotValues: () => ({
+        centerX: Number(activeCenterX.toFixed(6)),
+        centerY: Number(activeCenterY.toFixed(6)),
+        zoom: Number(activeZoom.toFixed(2)),
+        juliaRe: Number(activeJuliaRe.toFixed(4)),
+        juliaIm: Number(activeJuliaIm.toFixed(4)),
+      }),
       note: () => {
         const info =
           fractals.FRACTAL_KINDS.find((k) => k.value === String(values.kind)) ??

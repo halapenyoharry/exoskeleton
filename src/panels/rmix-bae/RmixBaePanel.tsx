@@ -17,6 +17,7 @@ import { argsToValue, findNode, panelBase, type OscNode } from "../../osc/descri
 import { publishDescription, withdrawDescription } from "../../osc/described.ts";
 import { sendOsc, subscribeOsc, type OscArg } from "../../osc/index.ts";
 import { registerPanelControls, updatePanelControls } from "../../panes-visibility.ts";
+import { registerSharePreparer } from "../../persistence/share-flush.ts";
 import { errorText } from "../../utils/file-io.ts";
 import {
   computeMembraneEnergyAndPeak,
@@ -240,6 +241,10 @@ export default function RmixBaePanel(props: IDockviewPanelProps<RmixBaeParams>) 
       },
     });
 
+    const unregisterShare = registerSharePreparer(panelId, () => {
+      syncFromHandle(true);
+    });
+
     syncFromHandle(false);
 
     // Sample membrane height map at ~25 Hz only while active/running.
@@ -399,6 +404,7 @@ export default function RmixBaePanel(props: IDockviewPanelProps<RmixBaeParams>) 
         document.removeEventListener("visibilitychange", onDocVisibility);
       }
       el.removeEventListener("click", onHostClick);
+      unregisterShare();
       unregisterControls();
       unregisterSoundNode();
       releasePianoBridge();

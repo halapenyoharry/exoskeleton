@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { makeField, parseRule, placeAnts, stepAnt, stepField } from "./turmite.ts";
+import {
+  addAntAt,
+  makeField,
+  parseRule,
+  placeAnts,
+  replayTurmiteField,
+  stepAnt,
+  stepField,
+  TURMITE_MAX_REPLAY_STEPS,
+} from "./turmite.ts";
 
 test("parseRule cleans invalid characters, clamps length, and falls back to RL", () => {
   assert.equal(parseRule("rl"), "RL");
@@ -72,4 +81,31 @@ test("classic RL builds a road and leaves a 40-cell box within 11,000 steps dete
     }
   }
   assert.ok(maxDist > 20, `Expected ant road to leave 40-cell box around start, got ${maxDist}`);
+});
+
+test("replayTurmiteField reproduces exact grid including mid-run added walker and respects cap", () => {
+  const joins = { u: "flip" as const, v: "open" as const };
+  const orig = makeField(48, 32);
+  placeAnts(orig, 1);
+  stepField(orig, "RLR", joins, 150);
+  addAntAt(orig, 12, 10);
+  stepField(orig, "RLR", joins, 220);
+
+  const replayed = makeField(48, 32);
+  const res = replayTurmiteField(replayed, "RLR", joins, orig.starts, orig.steps);
+  assert.deepEqual(res, { replayed: 370, capped: false });
+  assert.equal(replayed.steps, orig.steps);
+  assert.deepEqual(replayed.cells, orig.cells);
+  assert.deepEqual(replayed.ants, orig.ants);
+
+  const capped = makeField(48, 32);
+  const cappedRes = replayTurmiteField(
+    capped,
+    "RLR",
+    joins,
+    orig.starts,
+    TURMITE_MAX_REPLAY_STEPS + 1,
+  );
+  assert.equal(cappedRes.capped, true);
+  assert.equal(capped.steps, 0);
 });

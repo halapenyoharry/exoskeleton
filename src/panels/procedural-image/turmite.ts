@@ -14,13 +14,26 @@ export interface Ant {
   mirrored: boolean;
 }
 
+export interface AntStart {
+  i: number;
+  j: number;
+  dir: AntDir;
+  /** Step index when this walker entered the field (omitted / 0 for initial walkers). */
+  atStep?: number;
+}
+
 export interface TurmiteField {
   cols: number;
   rows: number;
   cells: Uint8Array;
   ants: Ant[];
+  /** Starting places of every walker (never mutated by stepping) for deterministic replay. */
+  starts: AntStart[];
   steps: number;
 }
+
+/** Upper bound for synchronous replay on link open so slow links never freeze the tab. */
+export const TURMITE_MAX_REPLAY_STEPS = 500_000;
 
 export interface TurmitePreset {
   value: string;
@@ -99,6 +112,7 @@ export function makeField(cols: number, rows: number): TurmiteField {
     rows: Math.max(4, Math.floor(rows)),
     cells: new Uint8Array(Math.max(4, Math.floor(cols)) * Math.max(4, Math.floor(rows))),
     ants: [],
+    starts: [],
     steps: 0,
   };
 }
@@ -107,36 +121,106 @@ export function makeField(cols: number, rows: number): TurmiteField {
 export function placeAnts(field: TurmiteField, count: number): void {
   const n = Math.max(1, Math.min(8, Math.floor(count)));
   field.ants = [];
+  field.starts = [];
   for (let k = 0; k < n; k++) {
-    if (k === 0) {
-      field.ants.push({
-        i: Math.floor(field.cols / 2),
-        j: Math.floor(field.rows / 2),
-        dir: 0,
-        mirrored: false,
-      });
-    } else {
-      const i = Math.floor(((k * 0.618034) % 1) * field.cols);
-      const j = Math.floor(((k * 0.754878) % 1) * field.rows);
-      field.ants.push({
-        i,
-        j,
-        dir: (k % 4) as AntDir,
-        mirrored: false,
-      });
-    }
+    const ant: Ant =
+      k === 0
+        ? {
+            i: Math.floor(field.cols / 2),
+            j: Math.floor(field.rows / 2),
+            dir: 0,
+            mirrored: false,
+          }
+        : {
+            i: Math.floor(((k * 0.618034) % 1) * field.cols),
+            j: Math.floor(((k * 0.754878) % 1) * field.rows),
+            dir: (k % 4) as AntDir,
+            mirrored: false,
+          };
+    field.ants.push(ant);
+    field.starts.push({ i: ant.i, j: ant.j, dir: ant.dir });
   }
 }
 
 export function addAntAt(field: TurmiteField, i: number, j: number): void {
   const x = Math.max(0, Math.min(field.cols - 1, Math.floor(i)));
   const y = Math.max(0, Math.min(field.rows - 1, Math.floor(j)));
+  const dir = (field.ants.length % 4) as AntDir;
   field.ants.push({
     i: x,
     j: y,
-    dir: (field.ants.length % 4) as AntDir,
+    dir,
     mirrored: false,
   });
+  field.starts.push(
+    field.steps > 0 ? { i: x, j: y, dir, atStep: field.steps } : { i: x, j: y, dir },
+  );
+}
+
+/** Replay a field from its starting walkers up to `targetSteps`. Never replays past `maxSteps`. */
+export function replayTurmiteField(
+  field: TurmiteField,
+  rule: string,
+  joins: Joins,
+  starts: readonly AntStart[],
+  targetSteps: number,
+  maxSteps = TURMITE_MAX_REPLAY_STEPS,
+): { replayed: number; capped: boolean } {
+  const clampedStarts: AntStart[] = starts.slice(0, 64).map((s) => ({
+    i: Math.max(0, Math.min(field.cols - 1, Math.floor(s.i))),
+    j: Math.max(0, Math.min(field.rows - 1, Math.floor(s.j))),
+    dir: (((Math.floor(s.dir) % 4) + 4) % 4) as AntDir,
+    ...(typeof s.atStep === "number" && s.atStep > 0 ? { atStep: Math.floor(s.atStep) } : {}),
+  }));
+  field.cells.fill(0);
+  field.ants = [];
+  field.starts = clampedStarts;
+  field.steps = 0;
+
+  // Spawn initial walkers (atStep omitted or 0).
+  for (const s of clampedStarts) {
+    if (!s.atStep) field.ants.push({ i: s.i, j: s.j, dir: s.dir, mirrored: false });
+  }
+  if (field.ants.length === 0 && clampedStarts.length === 0) {
+    placeAnts(field, 1);
+  }
+
+  const wanted = Math.max(0, Math.floor(targetSteps));
+  if (wanted === 0) return { replayed: 0, capped: false };
+  if (wanted > maxSteps) return { replayed: 0, capped: true };
+
+  // Group any mid-run walker additions by step so replay matches exact history.
+  const scheduled = new Map<number, AntStart[]>();
+  for (const s of clampedStarts) {
+    if (s.atStep && s.atStep > 0) {
+      const list = scheduled.get(s.atStep);
+      if (list) list.push(s);
+      else scheduled.set(s.atStep, [s]);
+    }
+  }
+  const safeRule = parseRule(rule);
+  if (scheduled.size === 0) {
+    stepField(field, safeRule, joins, wanted);
+    return { replayed: wanted, capped: false };
+  }
+  const checkpoints = [...scheduled.keys()].filter((k) => k <= wanted).sort((a, b) => a - b);
+  let cursor = 0;
+  for (const stepAt of checkpoints) {
+    if (stepAt > cursor) {
+      stepField(field, safeRule, joins, stepAt - cursor);
+      cursor = stepAt;
+    }
+    const arrivals = scheduled.get(stepAt);
+    if (arrivals) {
+      for (const s of arrivals) {
+        field.ants.push({ i: s.i, j: s.j, dir: s.dir, mirrored: false });
+      }
+    }
+  }
+  if (wanted > cursor) {
+    stepField(field, safeRule, joins, wanted - cursor);
+  }
+  return { replayed: wanted, capped: false };
 }
 
 function turnDelta(letter: string, mirrored: boolean): number {

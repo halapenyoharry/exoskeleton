@@ -18,6 +18,7 @@ export interface MenuActions {
   openWorkspaceInNewWindow: (id: string) => void;
   exportWorkspace: () => void;
   importWorkspace: () => void;
+  shareWorkspace: () => void;
   resetLayout: () => void;
   closeMenu: () => void;
   /** Phone deck mode: the menu also carries the status-bar toggle and Settings. */

@@ -19,6 +19,12 @@ export interface WorkspaceDocument {
 const SECRET_PARAM_KEYS = ["apiKey"] as const;
 
 /**
+ * Param keys stripped whenever a workspace is shared or imported from an
+ * untrusted source (local filesystem paths and credentials).
+ */
+export const UNTRUSTED_STRIP_KEYS = ["filePath", "sourcePath", ...SECRET_PARAM_KEYS] as const;
+
+/**
  * Serializes a Workspace object into a formatted `.exo.json` document string.
  * Secret panel params (see SECRET_PARAM_KEYS) are stripped first.
  */
@@ -26,7 +32,7 @@ export function serializeWorkspaceDocument(workspace: Workspace): string {
   const doc: WorkspaceDocument = {
     type: "exoskeleton-workspace",
     version: 8,
-    workspace: stripPanelParams(workspace, SECRET_PARAM_KEYS),
+    workspace: stripPanelParams(workspace, UNTRUSTED_STRIP_KEYS),
   };
   return JSON.stringify(doc, null, 2);
 }
@@ -77,7 +83,7 @@ export function parseWorkspaceDocument(raw: string): Workspace {
   // Secrets are dropped on import too: a document carrying someone else's
   // key would otherwise silently route this user's text through their
   // account (where the key owner can read request logs).
-  return stripPanelParams(ws as Workspace, ["filePath", ...SECRET_PARAM_KEYS]);
+  return stripPanelParams(ws as Workspace, UNTRUSTED_STRIP_KEYS);
 }
 
 /**
