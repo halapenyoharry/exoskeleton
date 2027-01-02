@@ -29,6 +29,8 @@ test("every dial's default is a value the dial itself allows", () => {
 test("greebles are parts; pictures can be colour or height; the shaders are colour only", () => {
   assert.deepEqual(findPattern("greeble-fill").applies, ["parts"]);
   assert.deepEqual(findPattern("life").applies, ["colour", "height"]);
+  assert.deepEqual(findPattern("turmite").applies, ["colour", "height"]);
+  assert.deepEqual(findPattern("fractals").applies, ["colour", "height"]);
   assert.deepEqual(findPattern("growth").applies, ["colour", "height"]);
   assert.deepEqual(findPattern("manifold-shaders").applies, ["colour"]);
 });

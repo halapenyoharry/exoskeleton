@@ -1,10 +1,16 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { chromium, devices } from "playwright-core";
 
 const PORT = process.env.PORT ?? process.argv[2] ?? "3807";
 const ORIGIN = `http://localhost:${PORT}`;
 const WS_ORIGIN = `ws://localhost:${PORT}`;
 const URL = `${ORIGIN}/`;
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const OUT = path.join(REPO_ROOT, "local", "smoke");
+fs.mkdirSync(OUT, { recursive: true });
 
 function isLocalUrl(u) {
   return (
@@ -85,6 +91,74 @@ try {
     assert.equal(await reliefSelect.inputValue(), mode);
   }
   console.log("KLEIN_RELIEF_MODES_VERIFIED: true");
+
+  // A2. Langton's ant pattern: runs steps, renders non-uniform canvas, save screenshot
+  await surfaceSelect.selectOption("plane");
+  await page.waitForTimeout(250);
+  const patternSelect = page.locator(".pi-root #pi-pattern");
+  if (!(await patternSelect.isVisible().catch(() => false))) {
+    await page.locator('.pi-root .dv-tab[data-tab-panel-id="pattern"]').first().click();
+    await page.waitForTimeout(250);
+  }
+  await patternSelect.waitFor({ state: "visible", timeout: 8000 });
+  await patternSelect.selectOption("turmite");
+  await page.waitForTimeout(1800);
+  const turmiteNotes = await page.locator(".pi-root .pi-note").allTextContents();
+  const turmiteNote = turmiteNotes.find((t) => /step\s+\d+/.test(t)) ?? "";
+  console.log("TURMITE_NOTE:", turmiteNote);
+  const stepMatch = /step\s+(\d+)/.exec(turmiteNote);
+  assert(stepMatch && Number(stepMatch[1]) > 0, `Expected turmite steps > 0, got "${turmiteNote}"`);
+
+  async function countCanvasDistinctColors() {
+    const pngBuf = await page.locator(".pi-root canvas").first().screenshot();
+    const b64 = pngBuf.toString("base64");
+    return await page.evaluate(async (src) => {
+      const img = new Image();
+      await new Promise((resolve, reject) => {
+        img.onload = resolve;
+        img.onerror = reject;
+        img.src = `data:image/png;base64,${src}`;
+      });
+      const tmp = document.createElement("canvas");
+      tmp.width = 64;
+      tmp.height = 64;
+      const ctx = tmp.getContext("2d");
+      if (!ctx) return 0;
+      ctx.drawImage(img, 0, 0, 64, 64);
+      const data = ctx.getImageData(0, 0, 64, 64).data;
+      const colors = new Set();
+      for (let i = 0; i < data.length; i += 4) {
+        colors.add(`${data[i] >> 4},${data[i + 1] >> 4},${data[i + 2] >> 4}`);
+      }
+      return colors.size;
+    }, b64);
+  }
+
+  await page.screenshot({ path: path.join(OUT, "procedural-turmite-desktop.png") });
+  const turmiteDistinct = await countCanvasDistinctColors();
+  console.log("TURMITE_DISTINCT_COLORS:", turmiteDistinct);
+  assert(
+    turmiteDistinct > 1,
+    `Expected Langton's ant canvas to have >1 colour, got ${turmiteDistinct}`,
+  );
+
+  // A3. Fractals pattern: renders Mandelbrot, note shows zoom, non-uniform canvas, save screenshot
+  await patternSelect.selectOption("fractals");
+  await page.waitForTimeout(1200);
+  const fractalNotes = await page.locator(".pi-root .pi-note").allTextContents();
+  const fractalNote = fractalNotes.find((t) => /zoom/i.test(t)) ?? "";
+  console.log("FRACTAL_NOTE:", fractalNote);
+  assert(
+    /Mandelbrot/i.test(fractalNote),
+    `Expected fractal note to mention Mandelbrot, got "${fractalNote}"`,
+  );
+  await page.screenshot({ path: path.join(OUT, "procedural-fractals-desktop.png") });
+  const fractalDistinct = await countCanvasDistinctColors();
+  console.log("FRACTAL_DISTINCT_COLORS:", fractalDistinct);
+  assert(
+    fractalDistinct > 4,
+    `Expected Fractals canvas to have >4 colours, got ${fractalDistinct}`,
+  );
 
   // Wait for App.tsx's debounced save (400ms) to flush before editing localStorage
   // so beforeunload does not overwrite our injected webview panel on reload.

@@ -15,7 +15,9 @@ import { generate, type GreebleDescription } from "./generators/greeble/core.ts"
 import { greebleKinds, greebleParams } from "./generators/greeble/index.ts";
 import { recursiveSubdivision, subdivisionSvg } from "./generators/recursive-subdivision.ts";
 import { sketches } from "./generators/sketches/catalog.ts";
+import * as fractals from "./fractals.ts";
 import * as life from "./life.ts";
+import * as turmite from "./turmite.ts";
 import type { Joins } from "./surfaces.ts";
 
 export type Applied = "colour" | "height" | "parts";
@@ -429,6 +431,354 @@ const lifePattern: Pattern = {
   },
 };
 
+// ── Langton's ant (generalized turn-list walker) ──────────────────────────
+
+const turmitePattern: Pattern = {
+  id: "turmite",
+  title: "Langton's ant",
+  summary:
+    "One walker with a list of lefts and rights, one letter per colour. Each step turns, changes the cell's colour, and moves forward. Click the surface to add a walker.",
+  applies: ["colour", "height"],
+  version: 1,
+  dials: [
+    {
+      id: "preset",
+      label: "Turn list",
+      type: "choice",
+      default: "RL",
+      options: turmite.TURMITE_PRESETS.map((p) => ({ value: p.value, label: p.label })),
+    },
+    {
+      id: "rule",
+      label: "Custom list",
+      type: "text",
+      default: "RL",
+      hint: "letters L R N U, one per colour, used when Turn list is custom",
+    },
+    {
+      id: "grid",
+      label: "Cells the long way",
+      type: "choice",
+      default: "256",
+      options: ["64", "128", "256", "512"].map((value) => ({ value, label: value })),
+    },
+    { id: "ants", label: "Walkers", type: "range", min: 1, max: 8, step: 1, default: 1 },
+    {
+      id: "rate",
+      label: "Steps a second",
+      type: "range",
+      min: 1,
+      max: 5000,
+      step: 1,
+      default: 300,
+    },
+    {
+      id: "palette",
+      label: "Palette",
+      type: "choice",
+      default: "wool",
+      options: turmite.TURMITE_PALETTES.map((p) => ({ value: p.value, label: p.label })),
+    },
+    { id: "restart", label: "Restart", type: "trigger" },
+    { id: "clear", label: "Clear", type: "trigger" },
+  ],
+  open(initial, firstJoins, firstProportion) {
+    const values = { ...initial };
+    let joins = firstJoins;
+    let proportion = firstProportion;
+    let field = turmite.makeField(1, 1);
+    const canvas = document.createElement("canvas");
+    let count = 0;
+    let last = -1;
+    let activeRule = turmite.resolveRule(String(values.preset), String(values.rule));
+
+    const paint = () => {
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      const palette = String(values.palette) as turmite.TurmitePaletteId;
+      const states = activeRule.length;
+      const image = ctx.createImageData(field.cols, field.rows);
+      for (let i = 0; i < field.cells.length; i++) {
+        const [r, g, b] = turmite.colourForState(field.cells[i] % states, states, palette);
+        const o = i * 4;
+        image.data[o] = r;
+        image.data[o + 1] = g;
+        image.data[o + 2] = b;
+        image.data[o + 3] = 255;
+      }
+      // Draw each walker as a bright pixel.
+      for (const ant of field.ants) {
+        const o = (ant.j * field.cols + ant.i) * 4;
+        image.data[o] = 255;
+        image.data[o + 1] = 88;
+        image.data[o + 2] = 74;
+        image.data[o + 3] = 255;
+      }
+      ctx.putImageData(image, 0, 0);
+      count++;
+    };
+
+    const rebuild = () => {
+      activeRule = turmite.resolveRule(String(values.preset), String(values.rule));
+      const n = Number(values.grid);
+      const cols = proportion >= 1 ? n : Math.max(8, Math.round(n * proportion));
+      const rows = proportion >= 1 ? Math.max(8, Math.round(n / proportion)) : n;
+      field = turmite.makeField(cols, rows);
+      canvas.width = cols;
+      canvas.height = rows;
+      turmite.placeAnts(field, Number(values.ants));
+      last = -1;
+      paint();
+    };
+
+    rebuild();
+
+    return {
+      canvas,
+      crisp: true,
+      spans: true,
+      set(id, value) {
+        values[id] = value;
+        if (id === "grid" || id === "preset" || id === "rule" || id === "ants") rebuild();
+        else paint();
+      },
+      trigger(id) {
+        if (id === "restart" || id === "clear") rebuild();
+      },
+      version: () => count,
+      tick(seconds) {
+        if (last < 0 || seconds < last) last = seconds;
+        const due = Math.min(20000, Math.floor((seconds - last) * Number(values.rate)));
+        if (due < 1) return;
+        last = seconds;
+        turmite.stepField(field, activeRule, joins, due);
+        paint();
+      },
+      setJoins(next, nextProportion) {
+        joins = next;
+        if (Math.abs(nextProportion - proportion) > 0.01) {
+          proportion = nextProportion;
+          rebuild();
+        }
+      },
+      touch(u, v) {
+        turmite.addAntAt(field, u * field.cols, v * field.rows);
+        paint();
+      },
+      note: () =>
+        `step ${field.steps} · ${field.ants.length} ${field.ants.length === 1 ? "walker" : "walkers"} · rule ${activeRule}`,
+      dispose() {},
+    };
+  },
+};
+
+// ── fractals (escape-time sets and chaos-game shapes) ─────────────────────
+
+const fractalPattern: Pattern = {
+  id: "fractals",
+  title: "Fractals",
+  summary:
+    "Escape-time sets (Mandelbrot, Julia, Burning Ship, Tricorn, Multibrot) and chaos-game shapes (Sierpiński triangle, Barnsley fern, Heighway dragon). Click the surface to zoom in there.",
+  applies: ["colour", "height"],
+  version: 1,
+  dials: [
+    {
+      id: "kind",
+      label: "Fractal",
+      type: "choice",
+      default: "mandelbrot",
+      options: fractals.FRACTAL_KINDS.map((k) => ({ value: k.value, label: k.label })),
+    },
+    {
+      id: "centerX",
+      label: "Centre X",
+      type: "range",
+      min: -2,
+      max: 2,
+      step: 0.0001,
+      default: -0.5,
+    },
+    {
+      id: "centerY",
+      label: "Centre Y",
+      type: "range",
+      min: -2,
+      max: 2,
+      step: 0.0001,
+      default: 0,
+    },
+    {
+      id: "zoom",
+      label: "Zoom (log₂)",
+      type: "range",
+      min: 0,
+      max: 30,
+      step: 0.1,
+      default: 0,
+    },
+    {
+      id: "iterations",
+      label: "Iterations",
+      type: "choice",
+      default: "256",
+      options: ["64", "128", "256", "512", "1024"].map((value) => ({ value, label: value })),
+    },
+    {
+      id: "juliaRe",
+      label: "Julia real",
+      type: "range",
+      min: -1.5,
+      max: 1.5,
+      step: 0.001,
+      default: -0.8,
+    },
+    {
+      id: "juliaIm",
+      label: "Julia imaginary",
+      type: "range",
+      min: -1.5,
+      max: 1.5,
+      step: 0.001,
+      default: 0.156,
+    },
+    {
+      id: "palette",
+      label: "Palette",
+      type: "choice",
+      default: "aurora",
+      options: fractals.FRACTAL_PALETTES.map((p) => ({ value: p.value, label: p.label })),
+    },
+    { id: "cycles", label: "Colour cycles", type: "range", min: 1, max: 16, step: 0.5, default: 3 },
+    {
+      id: "resolution",
+      label: "Resolution",
+      type: "choice",
+      default: "512",
+      options: ["256", "512", "1024"].map((value) => ({ value, label: value })),
+    },
+    { id: "seed", label: "Seed", type: "seed", default: 1977 },
+    { id: "drift", label: "Slow drift", type: "toggle", default: false },
+    { id: "resetView", label: "Reset view", type: "trigger" },
+  ],
+  open(initial) {
+    const values = { ...initial };
+    const canvas = document.createElement("canvas");
+    let count = 0;
+    let dirty = true;
+    let lastDrift = -1;
+    let activeZoom = Number(values.zoom);
+    let activeCenterX = Number(values.centerX);
+    let activeCenterY = Number(values.centerY);
+    let activeJuliaRe = Number(values.juliaRe);
+    let activeJuliaIm = Number(values.juliaIm);
+
+    const resetForKind = (kindId: string) => {
+      const info =
+        fractals.FRACTAL_KINDS.find((k) => k.value === kindId) ?? fractals.FRACTAL_KINDS[0];
+      activeCenterX = info.defaultCenterX;
+      activeCenterY = info.defaultCenterY;
+      activeZoom = 0;
+      values.centerX = activeCenterX;
+      values.centerY = activeCenterY;
+      values.zoom = 0;
+    };
+
+    const renderNow = () => {
+      const res = Math.max(64, Math.min(1024, Number(values.resolution) || 512));
+      if (canvas.width !== res || canvas.height !== res) {
+        canvas.width = res;
+        canvas.height = res;
+      }
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      const image = ctx.createImageData(res, res);
+      fractals.renderFractal(
+        {
+          kind: String(values.kind) as fractals.FractalKind,
+          centerX: activeCenterX,
+          centerY: activeCenterY,
+          zoom: activeZoom,
+          iterations: Number(values.iterations) || 256,
+          juliaRe: activeJuliaRe,
+          juliaIm: activeJuliaIm,
+          palette: String(values.palette) as fractals.FractalPaletteId,
+          cycles: Number(values.cycles) || 3,
+          seed: Number(values.seed) || 1977,
+        },
+        res,
+        res,
+        image.data,
+      );
+      ctx.putImageData(image, 0, 0);
+      dirty = false;
+      count++;
+    };
+
+    renderNow();
+
+    return {
+      canvas,
+      crisp: false,
+      spans: true,
+      set(id, value) {
+        values[id] = value;
+        if (id === "kind") resetForKind(String(value));
+        else if (id === "centerX") activeCenterX = Number(value);
+        else if (id === "centerY") activeCenterY = Number(value);
+        else if (id === "zoom") activeZoom = Number(value);
+        else if (id === "juliaRe") activeJuliaRe = Number(value);
+        else if (id === "juliaIm") activeJuliaIm = Number(value);
+        dirty = true;
+      },
+      trigger(id) {
+        if (id === "resetView") {
+          resetForKind(String(values.kind));
+          activeJuliaRe = Number(values.juliaRe);
+          activeJuliaIm = Number(values.juliaIm);
+          dirty = true;
+          renderNow();
+        }
+      },
+      version: () => count,
+      tick(seconds) {
+        if (dirty) {
+          renderNow();
+          lastDrift = seconds;
+          return;
+        }
+        if (values.drift !== true) return;
+        if (lastDrift < 0 || seconds < lastDrift) lastDrift = seconds;
+        if (seconds - lastDrift < 1 / 8) return;
+        lastDrift = seconds;
+        const kind = String(values.kind) as fractals.FractalKind;
+        if (kind === "julia") {
+          const angle = seconds * 0.35;
+          activeJuliaRe = 0.7885 * Math.cos(angle);
+          activeJuliaIm = 0.7885 * Math.sin(angle);
+        } else if (!fractals.isChaosFractal(kind)) {
+          activeZoom = (activeZoom + 0.06) % 14;
+        }
+        renderNow();
+      },
+      touch(u, v) {
+        const kind = String(values.kind) as fractals.FractalKind;
+        const span = fractals.fractalSpan(kind, activeZoom);
+        activeCenterX += (u - 0.5) * span;
+        activeCenterY += (v - 0.5) * span;
+        activeZoom = Math.min(30, activeZoom + 1);
+        renderNow();
+      },
+      note: () => {
+        const info =
+          fractals.FRACTAL_KINDS.find((k) => k.value === String(values.kind)) ??
+          fractals.FRACTAL_KINDS[0];
+        return `${info.label} · zoom ${activeZoom.toFixed(1)}`;
+      },
+      dispose() {},
+    };
+  },
+};
+
 // ── every pattern, in the order the picker shows them ────────────────────
 
 const MOVING = new Set(["crystalline", "topological-layer"]);
@@ -436,6 +786,8 @@ const MOVING = new Set(["crystalline", "topological-layer"]);
 export const patterns: Pattern[] = [
   ...greebles,
   lifePattern,
+  turmitePattern,
+  fractalPattern,
   shaders,
   subdivision,
   ...sketches.map((g) => fromGenerator(g, MOVING.has(g.id))),
