@@ -53,7 +53,77 @@ try {
   await page.waitForTimeout(250);
   await page.locator(".menu-panel button", { hasText: "procedural-image" }).first().click();
   await page.waitForSelector("#pi-surface", { timeout: 10000 });
+  await page.waitForTimeout(1200);
+
+  // A0. Light & Camera pane + default greeble luminance check
+  async function measureCanvasLuminance() {
+    const pngBuf = await page.locator(".pi-root canvas").first().screenshot();
+    const b64 = pngBuf.toString("base64");
+    const stats = await page.evaluate(async (src) => {
+      const img = new Image();
+      await new Promise((resolve, reject) => {
+        img.onload = resolve;
+        img.onerror = reject;
+        img.src = `data:image/png;base64,${src}`;
+      });
+      const tmp = document.createElement("canvas");
+      tmp.width = img.width;
+      tmp.height = img.height;
+      const ctx = tmp.getContext("2d");
+      if (!ctx) return { meanLum: 0, nonBgMeanLum: 0 };
+      ctx.drawImage(img, 0, 0);
+      const data = ctx.getImageData(0, 0, tmp.width, tmp.height).data;
+      let sum = 0;
+      let nonBgSum = 0;
+      let nonBgCount = 0;
+      const px = tmp.width * tmp.height;
+      for (let i = 0; i < data.length; i += 4) {
+        const l = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+        sum += l;
+        if (l > 20) {
+          nonBgSum += l;
+          nonBgCount++;
+        }
+      }
+      return {
+        meanLum: +(sum / px).toFixed(2),
+        nonBgMeanLum: nonBgCount ? +(nonBgSum / nonBgCount).toFixed(2) : 0,
+      };
+    }, b64);
+    return { pngBuf, ...stats };
+  }
+
+  const defaultShot = await measureCanvasLuminance();
+  fs.writeFileSync(path.join(OUT, "procedural-light-default.png"), defaultShot.pngBuf);
+  console.log("LIGHT_DEFAULT_LUM:", defaultShot.meanLum, "NON_BG:", defaultShot.nonBgMeanLum);
+  // 85% of measured dev baseline (80.81) => 68.69 (vs main baseline 49.0)
+  assert(
+    defaultShot.meanLum >= 68,
+    `Expected default greeble mean luminance >= 68, got ${defaultShot.meanLum}`,
+  );
+
+  const elevationInput = page.locator(".pi-root #pi-light-elevation");
+  if (!(await elevationInput.isVisible().catch(() => false))) {
+    await page.locator('.pi-root .dv-tab[data-tab-panel-id="camera"]').first().click();
+    await page.waitForTimeout(250);
+  }
+  await elevationInput.waitFor({ state: "visible", timeout: 8000 });
+  await elevationInput.fill("15");
+  await elevationInput.dispatchEvent("input");
+  await elevationInput.dispatchEvent("change");
+  await page.locator(".pi-root button", { hasText: /^Top$/ }).first().click();
   await page.waitForTimeout(600);
+  const topShot = await measureCanvasLuminance();
+  fs.writeFileSync(path.join(OUT, "procedural-light-top.png"), topShot.pngBuf);
+  console.log("LIGHT_TOP_LUM:", topShot.meanLum, "NON_BG:", topShot.nonBgMeanLum);
+  assert(
+    !defaultShot.pngBuf.equals(topShot.pngBuf),
+    "Expected canvas to change after changing light elevation and clicking Top view",
+  );
+  await page.locator(".pi-root button", { hasText: "Reset view" }).first().click();
+  await page.waitForTimeout(250);
+  await page.locator('.pi-root .dv-tab[data-tab-panel-id="surface"]').first().click();
+  await page.waitForTimeout(250);
 
   // Find the Surface select in procedural-image
   const surfaceSelect = page.locator("#pi-surface");

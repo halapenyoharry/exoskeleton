@@ -367,7 +367,11 @@ try {
   await page.waitForTimeout(600);
 
   const piTabsBefore = await page.locator(".pi-root .dv-tab").count();
-  assert.equal(piTabsBefore, 4, "procedural-image starts with view, surface, pattern, save");
+  assert.equal(
+    piTabsBefore,
+    5,
+    "procedural-image starts with view, surface, pattern, camera, save",
+  );
 
   const piOuterTab = page
     .locator('.dv-groupview:not(.dv-groupview-edge) .dv-tab[data-tab-panel-id="procedural-image"]')
@@ -380,14 +384,20 @@ try {
     "Clicking active procedural-image tab must leave only view panel",
   );
 
-  // Check R1 menu shows Show controls + Show surface/pattern/save
+  // Check R1 menu shows Show controls + Show surface/pattern/camera/save
   await piOuterTab.click({ button: "right" });
   await page.waitForSelector(".dv-context-menu", { state: "visible", timeout: 4000 });
   const piMenuItems = await page
     .locator(".dv-context-menu .dv-context-menu-item")
     .allTextContents();
   console.log("PI_R1_MENU_ITEMS:", piMenuItems);
-  for (const label of ["Show controls", "Show surface", "Show pattern", "Show save"]) {
+  for (const label of [
+    "Show controls",
+    "Show surface",
+    "Show pattern",
+    "Show camera",
+    "Show save",
+  ]) {
     assert.ok(
       piMenuItems.some((s) => s.trim() === label),
       `Expected "${label}" in PI R1 menu`,
@@ -396,7 +406,7 @@ try {
   await page.keyboard.press("Escape");
   await page.waitForSelector(".dv-context-menu", { state: "detached", timeout: 3000 });
 
-  // Reload with procedural-image hidden -> stays hidden -> click active tab -> restores all 3!
+  // Reload with procedural-image hidden -> stays hidden -> click active tab -> restores all 4!
   await page.waitForTimeout(700);
   await page.reload({ waitUntil: "networkidle" });
   await page.waitForSelector(".pi-root", { timeout: 10000 });
@@ -413,8 +423,8 @@ try {
   await page.waitForTimeout(400);
   assert.equal(
     await page.locator(".pi-root .dv-tab").count(),
-    4,
-    "Clicking active procedural-image tab after reload must restore all 3 control panels",
+    5,
+    "Clicking active procedural-image tab after reload must restore all 4 control panels",
   );
 
   // Verify PanelMenuButton (≡) remains reachable in editor header while controls are hidden

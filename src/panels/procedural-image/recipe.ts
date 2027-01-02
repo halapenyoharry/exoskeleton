@@ -31,6 +31,48 @@ export interface Layer {
   values: Record<string, DialValue>;
 }
 
+export interface LightSettings {
+  azimuth: number;
+  elevation: number;
+  intensity: number;
+  colour: string;
+  ambient: number;
+  shadows: boolean;
+  follow: boolean;
+  marker: boolean;
+}
+
+export interface CameraOrbit {
+  azimuth: number;
+  elevation: number;
+  distance: number;
+}
+
+export interface CameraSettings {
+  fov: number;
+  exposure: number;
+  turnSpeed: number;
+  orbit: CameraOrbit | null;
+}
+
+export const DEFAULT_LIGHT: LightSettings = {
+  azimuth: -40,
+  elevation: 42,
+  intensity: 2.6,
+  colour: "#fff1dc",
+  ambient: 0.38,
+  shadows: true,
+  follow: false,
+  marker: true,
+};
+
+export const DEFAULT_CAMERA: CameraSettings = {
+  fov: 38,
+  exposure: 1.15,
+  turnSpeed: 0.9,
+  orbit: null,
+};
+
 export interface Recipe {
   surface: string;
   /** The surface turns slowly on its own. */
@@ -42,6 +84,10 @@ export interface Recipe {
   /** The clock patterns read: running or held, and how fast. */
   running: boolean;
   speed: number;
+  /** Scene lighting shared by the surface mesh, parts, and manifold shaders. */
+  light: LightSettings;
+  /** Camera field of view, exposure, auto-turn speed, and optional saved orbit. */
+  camera: CameraSettings;
   /** Bottom first. */
   layers: Layer[];
 }
@@ -75,6 +121,8 @@ export function defaultRecipe(): Recipe {
     oneSidedRelief: DEFAULT_ONE_SIDED_RELIEF,
     running: true,
     speed: 1,
+    light: { ...DEFAULT_LIGHT },
+    camera: { ...DEFAULT_CAMERA },
     layers: [newLayer(DEFAULT_PATTERN)],
   };
 }
@@ -83,6 +131,52 @@ const clamp = (n: unknown, lo: number, hi: number, fallback: number) => {
   const x = Number(n);
   return Number.isFinite(x) ? Math.max(lo, Math.min(hi, x)) : fallback;
 };
+
+const HEX_COLOUR = /^#[0-9a-fA-F]{6}$/;
+
+function tidyLight(raw: unknown): LightSettings {
+  const l = (raw && typeof raw === "object" ? raw : {}) as Partial<LightSettings>;
+  return {
+    azimuth: clamp(l.azimuth, -180, 180, DEFAULT_LIGHT.azimuth),
+    elevation: clamp(l.elevation, 5, 89, DEFAULT_LIGHT.elevation),
+    intensity: clamp(l.intensity, 0, 6, DEFAULT_LIGHT.intensity),
+    colour:
+      typeof l.colour === "string" && HEX_COLOUR.test(l.colour)
+        ? l.colour.toLowerCase()
+        : DEFAULT_LIGHT.colour,
+    ambient: clamp(l.ambient, 0, 2.5, DEFAULT_LIGHT.ambient),
+    shadows: l.shadows !== false,
+    follow: l.follow === true,
+    marker: l.marker !== false,
+  };
+}
+
+function tidyOrbit(raw: unknown): CameraOrbit | null {
+  if (!raw || typeof raw !== "object") return null;
+  const o = raw as Partial<CameraOrbit>;
+  const azimuth = Number(o.azimuth);
+  const elevation = Number(o.elevation);
+  const distance = Number(o.distance);
+  if (!Number.isFinite(azimuth) || !Number.isFinite(elevation) || !Number.isFinite(distance)) {
+    return null;
+  }
+  const wrappedAzimuth = ((((azimuth + 180) % 360) + 360) % 360) - 180;
+  return {
+    azimuth: wrappedAzimuth,
+    elevation: Math.max(-85, Math.min(85, elevation)),
+    distance: Math.max(2, Math.min(45, distance)),
+  };
+}
+
+function tidyCamera(raw: unknown): CameraSettings {
+  const c = (raw && typeof raw === "object" ? raw : {}) as Partial<CameraSettings>;
+  return {
+    fov: clamp(c.fov, 15, 90, DEFAULT_CAMERA.fov),
+    exposure: clamp(c.exposure, 0.3, 3, DEFAULT_CAMERA.exposure),
+    turnSpeed: clamp(c.turnSpeed, -5, 5, DEFAULT_CAMERA.turnSpeed),
+    orbit: tidyOrbit(c.orbit),
+  };
+}
 
 /** Make anything that claims to be a recipe safe to use: unknown surfaces
  *  and patterns fall back, values are checked against their dials. */
@@ -114,6 +208,8 @@ export function tidy(raw: unknown): Recipe {
       : DEFAULT_ONE_SIDED_RELIEF,
     running: r.running !== false,
     speed: clamp(r.speed, 0, 3, 1),
+    light: tidyLight(r.light),
+    camera: tidyCamera(r.camera),
     layers,
   };
 }
@@ -193,6 +289,11 @@ export function toHypergraph(recipe: Recipe, title = "procedural image"): Recipe
       "pi:format": RECIPE_FORMAT,
       "pi:format_version": 1,
       "pi:clock": { running: recipe.running, speed: recipe.speed },
+      "pi:light": { ...recipe.light },
+      "pi:camera": {
+        ...recipe.camera,
+        orbit: recipe.camera.orbit ? { ...recipe.camera.orbit } : null,
+      },
     },
     nodes,
     edges,
@@ -239,6 +340,8 @@ export function fromHypergraph(doc: unknown): Recipe {
       : DEFAULT_ONE_SIDED_RELIEF,
     running: clock.running,
     speed: clock.speed,
+    light: g.metadata["pi:light"] as Recipe["light"],
+    camera: g.metadata["pi:camera"] as Recipe["camera"],
     layers: layers as Layer[],
   });
 }
