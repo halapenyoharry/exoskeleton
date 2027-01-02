@@ -174,7 +174,7 @@ export function createStage(
   sc.near = 1;
   sc.far = 44;
   key.shadow.bias = -0.0004;
-  key.shadow.normalBias = 0.02;
+  key.shadow.normalBias = 0.04;
   scene.add(key);
   scene.add(key.target);
 
@@ -324,6 +324,7 @@ export function createStage(
     side: THREE.DoubleSide,
   });
   const mesh = new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(geometry, plain);
+  mesh.castShadow = true;
   mesh.receiveShadow = true;
   mesh.frustumCulled = false;
   scene.add(mesh);

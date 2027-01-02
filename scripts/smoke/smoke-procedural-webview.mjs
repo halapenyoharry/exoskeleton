@@ -212,6 +212,88 @@ try {
     `Expected Langton's ant canvas to have >1 colour, got ${turmiteDistinct}`,
   );
 
+  // A2b. Langton's ant as height casts visible shadows onto the plane
+  await page.locator(".pi-root #pi-as").selectOption("height");
+  await page.locator(".pi-root #pi-grid").selectOption("64");
+  const turmiteAnts = page.locator(".pi-root #pi-ants");
+  await turmiteAnts.fill("4");
+  await turmiteAnts.dispatchEvent("input");
+  await turmiteAnts.dispatchEvent("change");
+  const turmiteRate = page.locator(".pi-root #pi-rate");
+  await turmiteRate.fill("2000");
+  await turmiteRate.dispatchEvent("input");
+  await turmiteRate.dispatchEvent("change");
+  const turmiteAmount = page.locator(".pi-root #pi-amount");
+  await turmiteAmount.fill("160");
+  await turmiteAmount.dispatchEvent("input");
+  await turmiteAmount.dispatchEvent("change");
+  await page.waitForTimeout(1200);
+
+  await page.locator('.pi-root .dv-tab[data-tab-panel-id="surface"]').first().click();
+  await page.waitForTimeout(200);
+  await page.locator(".pi-root #pi-running").uncheck();
+  await page.waitForTimeout(800);
+
+  await page.locator('.pi-root .dv-tab[data-tab-panel-id="camera"]').first().click();
+  await page.waitForTimeout(200);
+  await elevationInput.fill("25");
+  await elevationInput.dispatchEvent("input");
+  await elevationInput.dispatchEvent("change");
+  await page.waitForTimeout(400);
+
+  const reliefOnBuf = await page.locator(".pi-root canvas").first().screenshot();
+  fs.writeFileSync(path.join(OUT, "procedural-relief-shadows-on.png"), reliefOnBuf);
+  await page.locator(".pi-root #pi-light-shadows").uncheck();
+  await page.waitForTimeout(400);
+  const reliefOffBuf = await page.locator(".pi-root canvas").first().screenshot();
+  fs.writeFileSync(path.join(OUT, "procedural-relief-shadows-off.png"), reliefOffBuf);
+
+  const shadowDiff = await page.evaluate(
+    async ([a, b]) => {
+      const load = (src) =>
+        new Promise((resolve, reject) => {
+          const img = new Image();
+          img.onload = () => resolve(img);
+          img.onerror = reject;
+          img.src = `data:image/png;base64,${src}`;
+        });
+      const [ia, ib] = await Promise.all([load(a), load(b)]);
+      const tmp = document.createElement("canvas");
+      tmp.width = ia.width;
+      tmp.height = ia.height;
+      const ctx = tmp.getContext("2d");
+      if (!ctx) return { count: 0, px: 0, pct: 0 };
+      ctx.drawImage(ia, 0, 0);
+      const da = ctx.getImageData(0, 0, tmp.width, tmp.height).data;
+      ctx.drawImage(ib, 0, 0);
+      const db = ctx.getImageData(0, 0, tmp.width, tmp.height).data;
+      let count = 0;
+      const px = tmp.width * tmp.height;
+      for (let i = 0; i < da.length; i += 4) {
+        const la = 0.2126 * da[i] + 0.7152 * da[i + 1] + 0.0722 * da[i + 2];
+        const lb = 0.2126 * db[i] + 0.7152 * db[i + 1] + 0.0722 * db[i + 2];
+        if (Math.abs(la - lb) > 8) count++;
+      }
+      return { count, px, pct: +((count / px) * 100).toFixed(2) };
+    },
+    [reliefOnBuf.toString("base64"), reliefOffBuf.toString("base64")],
+  );
+  console.log("RELIEF_SHADOW_DIFF_PX:", JSON.stringify(shadowDiff));
+  assert(
+    shadowDiff.count >= shadowDiff.px * 0.005,
+    `Expected >= 0.5% pixels to differ with relief shadows toggled, got ${shadowDiff.count}/${shadowDiff.px} (${shadowDiff.pct}%)`,
+  );
+
+  // Restore shadows, clock, and colour mode for subsequent checks
+  await page.locator(".pi-root #pi-light-shadows").check();
+  await page.locator('.pi-root .dv-tab[data-tab-panel-id="surface"]').first().click();
+  await page.waitForTimeout(200);
+  await page.locator(".pi-root #pi-running").check();
+  await page.locator('.pi-root .dv-tab[data-tab-panel-id="pattern"]').first().click();
+  await page.waitForTimeout(200);
+  await page.locator(".pi-root #pi-as").selectOption("colour");
+  await page.waitForTimeout(200);
+
   // A3. Fractals pattern: renders Mandelbrot, note shows zoom, non-uniform canvas, save screenshot
   await patternSelect.selectOption("fractals");
   await page.waitForTimeout(1200);
